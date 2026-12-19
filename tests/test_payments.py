@@ -1,0 +1,175 @@
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+import config
+import db
+import rules
+import seed
+from app import create_app
+
+
+class TestPaymentsAndPayouts(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_pay.db"
+        seed.seed_db(self.db_path)
+        self.today = date.today().isoformat()
+        conn = db.get_db(self.db_path)
+        try:
+            self.staff_id = conn.execute(
+                "SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'"
+            ).fetchone()["id"]
+            self.owner_id = conn.execute(
+                "SELECT id FROM users WHERE phone = 'OPEN-OWNER-1'"
+            ).fetchone()["id"]
+            self.learner1_id = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            self.learner2_id = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-02'"
+            ).fetchone()["id"]
+            self.inst_id = conn.execute(
+                "SELECT instructor_id FROM instructor_shifts WHERE shift_date = ? AND shift = 'morning' LIMIT 1",
+                (self.today,),
+            ).fetchone()["instructor_id"]
+            self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+        finally:
+            conn.close()
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_pay_07_gst_18_percent_on_school_fee_only(self):
+        bill = rules.compute_bill(school_fee=1000.0, govt_rto_fee=500.0)
+        self.assertEqual(bill["school_fee"], 1000.0)
+        self.assertEqual(bill["gst_amount"], 180.0)
+        self.assertEqual(bill["govt_rto_fee"], 500.0)
+        self.assertEqual(bill["total_due"], 1680.0)
+
+        # Decimal rounding check
+        bill2 = rules.compute_bill(school_fee=333.33, govt_rto_fee=250.0)
+        self.assertEqual(bill2["gst_amount"], 60.0)
+        self.assertEqual(bill2["total_due"], 643.33)
+
+    def test_req_pay_01_02_03_cash_receipt_columns_and_sequence(self):
+        conn = db.get_db(self.db_path)
+        try:
+            r1 = rules.record_payment(
+                conn,
+                actor_id=self.staff_id,
+                learner_id=self.learner1_id,
+                school_fee=1000.0,
+                govt_rto_fee=500.0,
+                amount_paid=1000.0,
+                method="cash",
+                paid_date="2026-12-19",
+            )
+            r2 = rules.record_payment(
+                conn,
+                actor_id=self.staff_id,
+                learner_id=self.learner1_id,
+                school_fee=0.0,
+                govt_rto_fee=0.0,
+                amount_paid=680.0,
+                method="cash",
+                paid_date="2026-12-19",
+            )
+            self.assertTrue(r1["ok"])
+            self.assertTrue(r2["ok"])
+            p1 = r1["payment"]
+            p2 = r2["payment"]
+            self.assertEqual(p1["receipt_no"], "FG-20261219-0001")
+            self.assertEqual(p2["receipt_no"], "FG-20261219-0002")
+            self.assertEqual(p1["school_fee"], 1000.0)
+            self.assertEqual(p1["gst_amount"], 180.0)
+            self.assertEqual(p1["govt_rto_fee"], 500.0)
+            self.assertEqual(p1["method"], "cash")
+            self.assertEqual(p1["recorded_by"], self.staff_id)
+
+            logs = conn.execute(
+                "SELECT COUNT(*) FROM activity_logs WHERE action = 'record_payment'"
+            ).fetchone()[0]
+            self.assertEqual(logs, 2)
+        finally:
+            conn.close()
+
+    def test_req_pay_05_balance_due_after_partial_payment(self):
+        conn = db.get_db(self.db_path)
+        try:
+            rules.record_payment(
+                conn, self.staff_id, self.learner1_id, 1000.0, 500.0, 1000.0, "cash", "2026-12-19"
+            )
+            history = rules.get_learner_payment_history(conn, self.learner1_id)
+            self.assertEqual(history["total_due"], 1680.0)
+            self.assertEqual(history["total_paid"], 1000.0)
+            self.assertEqual(history["balance_due"], 680.0)
+            self.assertEqual(history["payments"][0]["method_label"], "Cash")
+        finally:
+            conn.close()
+
+    def test_req_pay_04_learner_sees_own_payments_only_and_403_for_other(self):
+        conn = db.get_db(self.db_path)
+        try:
+            rules.record_payment(
+                conn, self.staff_id, self.learner1_id, 1000.0, 0.0, 1180.0, "cash", "2026-12-19"
+            )
+        finally:
+            conn.close()
+
+        app = create_app(db_path=self.db_path, testing=True)
+        client = app.test_client()
+        client.post("/login", data={"phone": "OPEN-LEARNER-01", "password": config.DEMO_PASSWORD})
+
+        own = client.get(f"/learners/{self.learner1_id}/payments")
+        self.assertEqual(own.status_code, 200)
+        self.assertIn("Cash", own.get_data(as_text=True))
+
+        other = client.get(f"/learners/{self.learner2_id}/payments")
+        self.assertEqual(other.status_code, 403)
+
+    def test_req_pay_06_instructor_payout_only_completed_and_requires_rate(self):
+        conn = db.get_db(self.db_path)
+        try:
+            # Book two 45-min car lessons (1.5h total), mark only one completed (0.75h)
+            l1 = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1, self.today, "08:00"
+            )["lesson"]["id"]
+            rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1, self.today, "09:00"
+            )
+            conn.execute("UPDATE lessons SET status = 'completed' WHERE id = ?", (l1,))
+            conn.commit()
+
+            # Missing hourly_rate returns an error (not 0)
+            missing_rate = rules.calculate_instructor_payout(
+                conn, self.inst_id, self.today[:7]
+            )
+            self.assertFalse(missing_rate["ok"])
+            self.assertEqual(missing_rate["status"], 409)
+
+            # With rate set, payout = 0.75 * 400 = 300.0 (test fixture rate)
+            conn.execute("UPDATE users SET hourly_rate = 400 WHERE id = ?", (self.inst_id,))
+            conn.commit()
+            payout = rules.calculate_instructor_payout(conn, self.inst_id, self.today[:7])
+            self.assertTrue(payout["ok"])
+            self.assertAlmostEqual(payout["hours"], 0.75)
+            self.assertAlmostEqual(payout["payout"], 300.0)
+        finally:
+            conn.close()
+
+    def test_razorpay_blocked_while_flag_false(self):
+        conn = db.get_db(self.db_path)
+        try:
+            res = rules.record_payment(
+                conn, self.staff_id, self.learner1_id, 1000.0, 0.0, 1180.0, "razorpay", "2026-12-19"
+            )
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["status"], 409)
+        finally:
+            conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

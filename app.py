@@ -243,6 +243,58 @@ def create_app(db_path=None, testing=False):
             conn.close()
         return jsonify(res), res["status"]
 
+    @app.route("/payments", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def record_payment_route():
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.record_payment(
+                conn,
+                actor_id=g.current_user["id"],
+                learner_id=int(data["learner_id"]),
+                school_fee=float(data.get("school_fee", 0)),
+                govt_rto_fee=float(data.get("govt_rto_fee", 0)),
+                amount_paid=float(data["amount_paid"]),
+                method=data.get("method", "cash"),
+                paid_date=data.get("paid_date"),
+            )
+        finally:
+            conn.close()
+        return jsonify(res), res["status"]
+
+    @app.route("/learners/<int:learner_id>/payments")
+    @require_role("owner", "office_staff", "learner", "parent")
+    def learner_payments_route(learner_id):
+        conn = _get_conn(app)
+        try:
+            learner = conn.execute("SELECT id, user_id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+            if learner is None:
+                return render_template("error.html", code=404, message="Learner not found."), 404
+            if g.current_user["role"] == "learner" and learner["user_id"] != g.current_user["id"]:
+                return render_template("error.html", code=403, message="You can view only your own payments."), 403
+            history = rules.get_learner_payment_history(conn, learner_id)
+        finally:
+            conn.close()
+        if request.args.get("format") == "json":
+            return jsonify(history), 200
+        return render_template("payments.html", history=history, user=g.current_user), 200
+
+    @app.route("/instructors/<int:instructor_id>/payout")
+    @require_role("owner")
+    def instructor_payout_route(instructor_id):
+        month = request.args.get("month")
+        if not month:
+            from datetime import date
+
+            month = date.today().isoformat()[:7]
+        conn = _get_conn(app)
+        try:
+            res = rules.calculate_instructor_payout(conn, instructor_id, month)
+        finally:
+            conn.close()
+        return jsonify(res), res["status"]
+
     return app
 
 

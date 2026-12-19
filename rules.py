@@ -489,3 +489,170 @@ def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_t
         result["learner_id"] = matches[0]["learner_id"]
         result["instructor_id"] = matches[0]["instructor_id"]
     return result
+
+
+METHOD_LABELS = {
+    "cash": "Cash",
+    "card": "Card",
+    "upi": "UPI",
+    "razorpay": "Razorpay",
+}
+
+
+def compute_bill(school_fee, govt_rto_fee=0.0):
+    """Compute GST at config.GST_RATE on school_fee only; govt_rto_fee is never taxed."""
+    school_val = round(float(school_fee), 2)
+    govt_val = round(float(govt_rto_fee), 2)
+    gst_val = round(school_val * config.GST_RATE, 2)
+    total_due = round(school_val + gst_val + govt_val, 2)
+    return {
+        "school_fee": school_val,
+        "gst_amount": gst_val,
+        "govt_rto_fee": govt_val,
+        "total_due": total_due,
+    }
+
+
+def _next_receipt_no(conn, paid_date_str):
+    ymd = paid_date_str.replace("-", "")
+    prefix = f"FG-{ymd}-"
+    row = conn.execute(
+        """
+        SELECT receipt_no FROM payments
+        WHERE receipt_no LIKE ?
+        ORDER BY receipt_no DESC
+        LIMIT 1
+        """,
+        (f"{prefix}%",),
+    ).fetchone()
+    if row is None:
+        seq = 1
+    else:
+        seq = int(row["receipt_no"].split("-")[-1]) + 1
+    return f"{prefix}{seq:04d}"
+
+
+def record_payment(
+    conn,
+    actor_id,
+    learner_id,
+    school_fee,
+    govt_rto_fee,
+    amount_paid,
+    method="cash",
+    paid_date=None,
+):
+    """Record a split-fee payment with unique FG-YYYYMMDD-NNNN receipt number atomically."""
+    if method == "razorpay" and not config.ONLINE_PAYMENTS_ENABLED:
+        return {"ok": False, "status": 409, "error": "Online payments are disabled"}
+    if method not in METHOD_LABELS:
+        return {"ok": False, "status": 409, "error": "Unsupported payment method"}
+    if amount_paid is None or float(amount_paid) <= 0:
+        return {"ok": False, "status": 409, "error": "amount_paid must be greater than 0"}
+
+    learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return {"ok": False, "status": 404, "error": "Learner not found"}
+
+    paid_date_str = paid_date if paid_date is not None else date.today().isoformat()
+    bill = compute_bill(school_fee, govt_rto_fee)
+    paid_val = round(float(amount_paid), 2)
+
+    try:
+        receipt_no = _next_receipt_no(conn, paid_date_str)
+        cursor = conn.execute(
+            """
+            INSERT INTO payments (
+                learner_id, receipt_no, school_fee, gst_amount, govt_rto_fee,
+                amount_paid, method, recorded_by, paid_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                learner_id,
+                receipt_no,
+                bill["school_fee"],
+                bill["gst_amount"],
+                bill["govt_rto_fee"],
+                paid_val,
+                method,
+                actor_id,
+                paid_date_str,
+            ),
+        )
+        payment_id = cursor.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "record_payment",
+            f"payment_id={payment_id} receipt_no={receipt_no} learner_id={learner_id} method={method} amount_paid={paid_val}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    payment = dict(conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone())
+    payment["method_label"] = METHOD_LABELS.get(payment["method"], payment["method"])
+    return {"ok": True, "status": 200, "payment": payment}
+
+
+def get_learner_payment_history(conn, learner_id):
+    """Return a learner's payments with Cash labels plus total due, total paid, and balance."""
+    rows = conn.execute(
+        "SELECT * FROM payments WHERE learner_id = ? ORDER BY paid_at DESC, id DESC",
+        (learner_id,),
+    ).fetchall()
+    payments = []
+    total_due = 0.0
+    total_paid = 0.0
+    for row in rows:
+        item = dict(row)
+        item["method_label"] = METHOD_LABELS.get(item["method"], item["method"])
+        item["row_total_due"] = round(item["school_fee"] + item["gst_amount"] + item["govt_rto_fee"], 2)
+        total_due += item["school_fee"] + item["gst_amount"] + item["govt_rto_fee"]
+        total_paid += item["amount_paid"]
+        payments.append(item)
+    total_due = round(total_due, 2)
+    total_paid = round(total_paid, 2)
+    return {
+        "learner_id": learner_id,
+        "payments": payments,
+        "total_due": total_due,
+        "total_paid": total_paid,
+        "balance_due": round(total_due - total_paid, 2),
+    }
+
+
+def calculate_instructor_payout(conn, instructor_id, year_month):
+    """Compute payout = completed hours * hourly_rate for YYYY-MM. Missing rate returns 409."""
+    instructor = conn.execute(
+        "SELECT id, name, hourly_rate FROM users WHERE id = ? AND role = 'instructor'",
+        (instructor_id,),
+    ).fetchone()
+    if instructor is None:
+        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    if instructor["hourly_rate"] is None:
+        return {"ok": False, "status": 409, "error": "Instructor hourly_rate is missing"}
+
+    lessons = conn.execute(
+        """
+        SELECT start_time, end_time FROM lessons
+        WHERE instructor_id = ? AND status = 'completed'
+          AND lesson_date LIKE ?
+        """,
+        (instructor_id, f"{year_month}-%"),
+    ).fetchall()
+    total_minutes = sum(_to_minutes(row["end_time"]) - _to_minutes(row["start_time"]) for row in lessons)
+    hours = round(total_minutes / 60.0, 2)
+    payout = round(hours * float(instructor["hourly_rate"]), 2)
+    return {
+        "ok": True,
+        "status": 200,
+        "instructor_id": instructor_id,
+        "month": year_month,
+        "completed_lessons": len(lessons),
+        "hours": hours,
+        "hourly_rate": float(instructor["hourly_rate"]),
+        "payout": payout,
+    }
