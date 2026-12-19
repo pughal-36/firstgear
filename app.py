@@ -2,6 +2,7 @@ from functools import wraps
 
 from flask import (
     Flask,
+    flash,
     g,
     jsonify,
     redirect,
@@ -19,6 +20,27 @@ import rules
 
 def _get_conn(app):
     return db.get_db(app.config["DB_PATH"])
+
+
+def _wants_json():
+    if request.is_json or request.args.get("format") == "json":
+        return True
+    accept = request.headers.get("Accept", "")
+    return "application/json" in accept and "text/html" not in accept
+
+
+def _get_nav_links(role):
+    """Return role-filtered navigation items (REQ-NAV-01). Only implemented routes are listed."""
+    links = [{"label": "Dashboard", "url": "/dashboard"}]
+    if role == "owner":
+        links.extend(
+            [
+                {"label": "Owner", "url": "/owner"},
+                {"label": "Staff", "url": "/staff"},
+                {"label": "Backups", "url": "/backups"},
+            ]
+        )
+    return links
 
 
 def require_role(*allowed_roles):
@@ -67,7 +89,7 @@ def wrapped_app_ref():
     return current_app
 
 
-def create_app(db_path=None, testing=False, demo_logins_enabled=None):
+def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_dir=None, uploads_dir=None, clock=None):
     app = Flask(__name__)
     app.config["SECRET_KEY"] = config.SECRET_KEY
     app.config["ONLINE_PAYMENTS_ENABLED"] = config.ONLINE_PAYMENTS_ENABLED
@@ -77,7 +99,18 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None):
     )
     app.config["DEMO_ACCOUNTS"] = dict(config.DEMO_ACCOUNTS)
     app.config["DB_PATH"] = db_path if db_path is not None else db.DATABASE
+    app.config["BACKUPS_DIR"] = backups_dir if backups_dir is not None else config.BACKUPS_DIR
+    app.config["UPLOADS_DIR"] = uploads_dir if uploads_dir is not None else config.UPLOADS_DIR
+    app.config["CLOCK"] = clock
+    app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_BYTES
     app.config["TESTING"] = testing
+
+    @app.context_processor
+    def inject_nav():
+        user = g.get("current_user")
+        if not user:
+            return {"nav_links": []}
+        return {"nav_links": _get_nav_links(user["role"])}
 
     @app.route("/health")
     def health():
@@ -341,17 +374,79 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None):
     @app.route("/instructors/<int:instructor_id>/payout")
     @require_role("owner")
     def instructor_payout_route(instructor_id):
-        month = request.args.get("month")
-        if not month:
-            from datetime import date
-
-            month = date.today().isoformat()[:7]
+        month = request.args.get("month") or rules.today_ist(app.config["CLOCK"])[:7]
         conn = _get_conn(app)
         try:
             res = rules.calculate_instructor_payout(conn, instructor_id, month)
         finally:
             conn.close()
         return jsonify(res), res["status"]
+
+    @app.route("/staff", methods=["GET", "POST"])
+    @require_role("owner")
+    def staff_page():
+        conn = _get_conn(app)
+        try:
+            if request.method == "POST":
+                data = request.get_json(silent=True) if request.is_json else request.form
+                res = rules.create_staff_account(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    name=data.get("name"),
+                    phone=data.get("phone"),
+                    password=data.get("password"),
+                    role=data.get("role"),
+                    gender=data.get("gender"),
+                    hourly_rate=data.get("hourly_rate"),
+                )
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if res["ok"]:
+                    flash(f"Created {res['user']['role']} account for {res['user']['name']}.", "success")
+                    return redirect(url_for("staff_page"))
+                flash(res["error"], "danger")
+                staff_rows = conn.execute(
+                    """
+                    SELECT id, name, phone, role, gender, hourly_rate
+                    FROM users WHERE role IN ('owner', 'office_staff', 'instructor')
+                    ORDER BY role, id
+                    """
+                ).fetchall()
+                return (
+                    render_template("staff.html", user=g.current_user, staff=[dict(r) for r in staff_rows]),
+                    res["status"],
+                )
+
+            staff_rows = conn.execute(
+                """
+                SELECT id, name, phone, role, gender, hourly_rate
+                FROM users WHERE role IN ('owner', 'office_staff', 'instructor')
+                ORDER BY role, id
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+        return render_template("staff.html", user=g.current_user, staff=[dict(r) for r in staff_rows]), 200
+
+    @app.route("/backups", methods=["GET", "POST"])
+    @require_role("owner")
+    def backups_page():
+        if request.method == "POST":
+            res = rules.create_backup(
+                db_path=app.config["DB_PATH"],
+                backups_dir=app.config["BACKUPS_DIR"],
+                actor_id=g.current_user["id"],
+                clock=app.config["CLOCK"],
+            )
+            if _wants_json():
+                return jsonify(res), res["status"]
+            flash(f"Backup created: {res['filename']}", "success")
+            return redirect(url_for("backups_page"))
+
+        backups = rules.list_backups(app.config["BACKUPS_DIR"])
+        if _wants_json():
+            return jsonify({"backups": backups}), 200
+        return render_template("backups.html", user=g.current_user, backups=backups), 200
 
     return app
 

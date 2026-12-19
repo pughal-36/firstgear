@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Database Backups — FirstGear{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h4 mb-0">Database Backups</h1>
+  <form method="post" action="{{ url_for('backups_page') }}" class="m-0">
+    <button type="submit" class="btn btn-primary btn-sm">Create Backup Now</button>
+  </form>
+</div>
+
+<p class="text-muted small">Backups are saved locally to <code>backups/</code> (git-ignored) as timestamped SQLite snapshots.</p>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0">
+      <thead>
+        <tr>
+          <th>Filename</th>
+          <th>Created (IST)</th>
+          <th class="text-end">Size (bytes)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in backups %}
+        <tr>
+          <td><code>{{ b.filename }}</code></td>
+          <td>{{ b.modified_at }}</td>
+          <td class="text-end">{{ b.size_bytes }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="text-muted text-center">No backups created yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

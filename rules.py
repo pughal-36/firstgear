@@ -1,6 +1,25 @@
-from datetime import date, datetime, timedelta
+import sqlite3
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from werkzeug.security import generate_password_hash
 
 import config
+
+IST = timezone(timedelta(hours=config.IST_OFFSET_HOURS, minutes=config.IST_OFFSET_MINUTES))
+
+
+def now_ist(clock=None):
+    """Return current datetime in fixed Asia/Kolkata offset (+05:30). See D-20."""
+    raw = clock() if clock is not None else datetime.now(IST)
+    if raw.tzinfo is None:
+        return raw.replace(tzinfo=IST)
+    return raw.astimezone(IST)
+
+
+def today_ist(clock=None):
+    """Return YYYY-MM-DD date string in Asia/Kolkata (+05:30)."""
+    return now_ist(clock).date().isoformat()
 
 
 def _to_minutes(hhmm):
@@ -14,11 +33,11 @@ def compute_end_time(start_time, duration_minutes):
     return (start_dt + timedelta(minutes=duration_minutes)).strftime("%H:%M")
 
 
-def log_activity(conn, actor_id, action, details):
+def log_activity(conn, actor_id, action, details, clock=None):
     """Write an audit row inside the caller's active transaction."""
     conn.execute(
         "INSERT INTO activity_logs (actor_id, action, details, created_at) VALUES (?, ?, ?, ?)",
-        (actor_id, action, details, datetime.now().isoformat(timespec="seconds")),
+        (actor_id, action, details, now_ist(clock).replace(microsecond=0).isoformat()),
     )
 
 
@@ -198,16 +217,21 @@ def book_lesson(
     return result
 
 
-def cancel_lesson(conn, actor_id, lesson_id, now=None):
+def cancel_lesson(conn, actor_id, lesson_id, now=None, clock=None):
     """Cancel a booked lesson; >=3h ahead restores count and frees slot, <3h keeps both."""
-    current_dt = now if now is not None else datetime.now()
+    if now is not None:
+        current_dt = now.replace(tzinfo=IST) if now.tzinfo is None else now.astimezone(IST)
+    else:
+        current_dt = now_ist(clock)
     lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
     if lesson is None:
         return {"ok": False, "status": 404, "error": "Lesson not found"}
     if lesson["status"] != "booked":
         return {"ok": False, "status": 409, "error": "Only booked lessons can be cancelled"}
 
-    start_dt = datetime.strptime(f"{lesson['lesson_date']} {lesson['start_time']}", "%Y-%m-%d %H:%M")
+    start_dt = datetime.strptime(
+        f"{lesson['lesson_date']} {lesson['start_time']}", "%Y-%m-%d %H:%M"
+    ).replace(tzinfo=IST)
     hours_until = (start_dt - current_dt).total_seconds() / 3600.0
     restore_count = False
 
@@ -417,7 +441,7 @@ def ll_expiry_date(ll_issue_date_str):
 
 def ll_expiry_status(ll_issue_date_str, today=None):
     """Return expiry date, days remaining, and warning flag (<= 14 days remaining)."""
-    current = today if today is not None else date.today()
+    current = today if today is not None else today_ist()
     if isinstance(current, str):
         current = date.fromisoformat(current)
     expiry = date.fromisoformat(ll_expiry_date(ll_issue_date_str))
@@ -554,7 +578,7 @@ def record_payment(
     if learner is None:
         return {"ok": False, "status": 404, "error": "Learner not found"}
 
-    paid_date_str = paid_date if paid_date is not None else date.today().isoformat()
+    paid_date_str = paid_date if paid_date is not None else today_ist()
     bill = compute_bill(school_fee, govt_rto_fee)
     paid_val = round(float(amount_paid), 2)
 
@@ -719,3 +743,160 @@ def get_owner_monthly_summary(conn, year_month):
         "income_per_course": [dict(row) for row in income_rows],
         "cost_per_car": cost_per_car,
     }
+
+
+def create_backup(db_path, backups_dir=None, actor_id=None, clock=None):
+    """Write a timestamped SQLite backup file into backups_dir and log activity."""
+    src_path = Path(db_path)
+    target_dir = Path(backups_dir) if backups_dir is not None else Path(config.BACKUPS_DIR)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    ts = now_ist(clock).strftime("%Y%m%d-%H%M%S")
+    dest_path = target_dir / f"firstgear-{ts}.db"
+    suffix = 1
+    while dest_path.exists():
+        dest_path = target_dir / f"firstgear-{ts}-{suffix}.db"
+        suffix += 1
+
+    src_conn = sqlite3.connect(src_path)
+    dest_conn = sqlite3.connect(dest_path)
+    try:
+        src_conn.backup(dest_conn)
+        if actor_id is not None:
+            src_conn.row_factory = sqlite3.Row
+            log_activity(src_conn, actor_id, "backup_database", f"file={dest_path.name}", clock=clock)
+            src_conn.commit()
+    finally:
+        dest_conn.close()
+        src_conn.close()
+
+    return {
+        "ok": True,
+        "status": 200,
+        "filename": dest_path.name,
+        "path": str(dest_path),
+        "size_bytes": dest_path.stat().st_size,
+    }
+
+
+def list_backups(backups_dir=None):
+    """Return metadata for backup files sorted newest first."""
+    target_dir = Path(backups_dir) if backups_dir is not None else Path(config.BACKUPS_DIR)
+    if not target_dir.exists():
+        return []
+    files = sorted(target_dir.glob("firstgear-*.db"), key=lambda p: p.name, reverse=True)
+    items = []
+    for f in files:
+        stat = f.stat()
+        items.append(
+            {
+                "filename": f.name,
+                "size_bytes": stat.st_size,
+                "modified_at": datetime.fromtimestamp(stat.st_mtime, tz=IST).strftime("%Y-%m-%d %H:%M:%S IST"),
+            }
+        )
+    return items
+
+
+def create_staff_account(conn, actor_id, name, phone, password, role, gender=None, hourly_rate=None):
+    """Create an office_staff or instructor account with unique phone and audit log."""
+    name = (name or "").strip()
+    phone = (phone or "").strip()
+    password = password or ""
+    role = (role or "").strip()
+    gender = (gender or "").strip().lower() or None
+
+    if role not in ("office_staff", "instructor"):
+        return {"ok": False, "status": 409, "error": "Role must be office_staff or instructor"}
+    if not name or not phone or not password:
+        return {"ok": False, "status": 409, "error": "Name, phone, and password are required"}
+    if gender is not None and gender not in ("female", "male", "other"):
+        return {"ok": False, "status": 409, "error": "Invalid gender value"}
+
+    rate_val = None
+    if hourly_rate not in (None, ""):
+        try:
+            rate_val = float(hourly_rate)
+            if rate_val < 0:
+                return {"ok": False, "status": 409, "error": "Hourly rate cannot be negative"}
+        except ValueError:
+            return {"ok": False, "status": 409, "error": "Invalid hourly rate"}
+
+    existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
+    if existing is not None:
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+
+    pw_hash = generate_password_hash(password)
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO users (name, phone, password_hash, role, gender, hourly_rate)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (name, phone, pw_hash, role, gender, rate_val),
+        )
+        user_id = cursor.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "create_staff",
+            f"user_id={user_id} role={role} phone={phone}",
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+    except Exception:
+        conn.rollback()
+        raise
+
+    user = dict(
+        conn.execute(
+            "SELECT id, name, phone, role, gender, hourly_rate FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    )
+    return {"ok": True, "status": 200, "user": user}
+
+
+def get_linked_learner_ids_for_parent(conn, parent_user_id):
+    """Return list of learner IDs linked to parent_user_id via guardians."""
+    rows = conn.execute(
+        "SELECT learner_id FROM guardians WHERE parent_user_id = ? ORDER BY learner_id",
+        (parent_user_id,),
+    ).fetchall()
+    return [row["learner_id"] for row in rows]
+
+
+def can_access_learner(conn, user, learner_id, allow_staff=True, allow_instructor=False):
+    """Server-side authorization check for learner-scoped data (D-23)."""
+    role = user["role"]
+    if role == "owner":
+        return True
+    if role == "office_staff" and allow_staff:
+        return True
+    if role == "instructor" and allow_instructor:
+        return True
+    if role == "learner":
+        row = conn.execute("SELECT user_id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+        return row is not None and row["user_id"] == user["id"]
+    if role == "parent":
+        row = conn.execute(
+            "SELECT id FROM guardians WHERE parent_user_id = ? AND learner_id = ?",
+            (user["id"], learner_id),
+        ).fetchone()
+        return row is not None
+    return False
+
+
+def get_primary_learner_id_for_user(conn, user):
+    """Return the own learner id (for learner) or first linked learner id (for parent)."""
+    if user["role"] == "learner":
+        row = conn.execute("SELECT id FROM learners WHERE user_id = ? ORDER BY id LIMIT 1", (user["id"],)).fetchone()
+        return row["id"] if row else None
+    if user["role"] == "parent":
+        row = conn.execute(
+            "SELECT learner_id FROM guardians WHERE parent_user_id = ? ORDER BY learner_id LIMIT 1",
+            (user["id"],),
+        ).fetchone()
+        return row["learner_id"] if row else None
+    return None

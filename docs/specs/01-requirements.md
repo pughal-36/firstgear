@@ -10,8 +10,8 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-AUTH-01 | Users log in with phone and password. | Wrong password returns 401. Correct password sets `session['user_id']`. | Done |
 | REQ-AUTH-02 | Role-restricted pages. | Instructor opening an owner page returns 403. Logged-out request returns 401. | Done |
 | REQ-AUTH-03 | Login page offers one-click demo logins for each role when the demo flag is on. | Five buttons (owner, office, instructor, learner, parent). Flag off: no buttons, and `/demo-login/<role>` returns 404. | Done |
-| REQ-NAV-01 | Each role sees only its own menu. A link to a page the role cannot open is not shown. Direct URL access still returns 403. | Navbar/dashboard show only role-permitted links; direct forbidden URL returns 403. | Draft |
-| REQ-STAFF-01 | Owner creates office staff and instructor accounts. Phone unique. Non-owner gets 403. Writes `activity_logs`. | Duplicate phone returns 409. Non-owner returns 403. Valid create writes user and `activity_logs`. | Draft |
+| REQ-NAV-01 | Each role sees only its own menu. A link to a page the role cannot open is not shown. Direct URL access still returns 403. | Navbar/dashboard show only role-permitted links; direct forbidden URL returns 403. | Done |
+| REQ-STAFF-01 | Owner creates office staff and instructor accounts. Phone unique. Non-owner gets 403. Writes `activity_logs`. | Duplicate phone returns 409. Non-owner returns 403. Valid create writes user and `activity_logs`. | Done |
 
 ## Booking and calendar
 
@@ -102,8 +102,8 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 |---|---|---|---|
 | REQ-SET-01 | App runs offline. | Pages load with Wi-Fi off. Bootstrap loads from `static/`. | Done |
 | REQ-SET-02 | Seed script creates courses, demo users, and vehicles. | Re-running it rebuilds the database. | Done |
-| REQ-SET-03 | "Now" is Asia/Kolkata fixed +05:30 (D-20). Tested with a fixed clock. | Fixed clock test checks 3-hour cancellation rule in IST. | Draft |
-| REQ-BKP-01 | One-click backup to `backups/` with a timestamped filename. Git-ignored. | Backup opens as a valid SQLite DB; `backups/` in `.gitignore`; non-owner gets 403. | Draft |
+| REQ-SET-03 | "Now" is Asia/Kolkata fixed +05:30 (D-20). Tested with a fixed clock. | Fixed clock test checks 3-hour cancellation rule in IST. | Done |
+| REQ-BKP-01 | One-click backup to `backups/` with a timestamped filename. Git-ignored. | Backup opens as a valid SQLite DB; `backups/` in `.gitignore`; non-owner gets 403. | Done |
 | REQ-SEED-03 | Demo seed: a 7 AM rush on `DEMO_DATE` with at least 15 learners booked across instructors and cars, one instructor with a lunch block, and Car 7 with lessons on `DEMO_DATE` ready for the breakdown demo. Placeholder data only (D-29). | Seed passes assertions for 15+ learners at 07:00, lunch block, Car 7 lessons, linked parent, and placeholder labels. | Draft |
 | REQ-UI-01 | Minimalist login page with product caption, form, and a labelled demo section. | Page loads offline. No demo password appears in the HTML. | Done |
 | REQ-UI-02 | Every page uses local Bootstrap, has no `http://` or `https://` reference, and returns 200 for allowed roles. | Automated check across all screens verifies 200, 403/401, and zero external URLs. | Draft |

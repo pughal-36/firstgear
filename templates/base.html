@@ -7,22 +7,45 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
   </head>
   <body class="bg-light">
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 d-print-none">
       <div class="container">
         <a class="navbar-brand fw-semibold" href="{{ url_for('index') }}">FirstGear</a>
         {% if g.get('current_user') %}
-        <div class="d-flex align-items-center gap-3 text-light">
-          <span class="small">{{ g.current_user.name }} ({{ g.current_user.role }})</span>
-          <form method="post" action="{{ url_for('logout') }}" class="m-0">
-            <button type="submit" class="btn btn-outline-light btn-sm">Log out</button>
-          </form>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation">
+          <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="mainNav">
+          <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+            {% for item in nav_links %}
+            <li class="nav-item">
+              <a class="nav-link{% if request.path == item.url %} active{% endif %}" href="{{ item.url }}">{{ item.label }}</a>
+            </li>
+            {% endfor %}
+          </ul>
+          <div class="d-flex align-items-center gap-3 text-light">
+            <span class="small">{{ g.current_user.name }} ({{ g.current_user.role }})</span>
+            <form method="post" action="{{ url_for('logout') }}" class="m-0">
+              <button type="submit" class="btn btn-outline-light btn-sm">Log out</button>
+            </form>
+          </div>
         </div>
         {% endif %}
       </div>
     </nav>
     <main class="container pb-5">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+          <div class="alert alert-{{ category }} alert-dismissible fade show py-2 small d-print-none" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+          </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
       {% block content %}{% endblock %}
     </main>
     <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+    {% block scripts %}{% endblock %}
   </body>
 </html>

@@ -40,3 +40,24 @@ SHIFT_WINDOWS = {
 
 OPERATING_START = "06:00"
 OPERATING_END = "20:00"
+
+# Fixed Asia/Kolkata timezone offset (D-20, REQ-SET-03).
+IST_OFFSET_HOURS = 5
+IST_OFFSET_MINUTES = 30
+
+# Calendar grid and lunch block rules (D-22).
+SLOT_STEP_MINUTES = 15
+LUNCH_BLOCK_MINUTES = 60
+
+# In-app reminders window in days (D-18, D-28).
+REMINDER_WINDOW_DAYS = 14
+
+# Fixed demo date for reproducible Round 2 walkthrough (D-29, REQ-SEED-03).
+DEMO_DATE = os.environ.get("FIRSTGEAR_DEMO_DATE", "2026-12-19")
+
+# Document and signature uploads (REQ-DOC-01, REQ-DOC-02, D-24).
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = ("pdf", "jpg", "jpeg", "png")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
+BACKUPS_DIR = os.path.join(BASE_DIR, "backups")

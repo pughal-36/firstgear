@@ -1,6 +1,7 @@
 .venv/
 instance/
 uploads/
+backups/
 __pycache__/
 *.pyc
 *.db

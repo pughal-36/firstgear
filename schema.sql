@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS learners (
   remaining_lessons INTEGER,
   ll_number TEXT,
   ll_issue_date TEXT,
-  test_date TEXT
+  test_date TEXT,
+  signature_path TEXT
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (
@@ -105,4 +106,40 @@ CREATE TABLE IF NOT EXISTS activity_logs (
   action TEXT NOT NULL,
   details TEXT,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS instructor_blocks (
+  id INTEGER PRIMARY KEY,
+  instructor_id INTEGER NOT NULL REFERENCES users(id),
+  block_date TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  block_type TEXT NOT NULL CHECK (block_type IN ('lunch','unavailable'))
+);
+
+CREATE TABLE IF NOT EXISTS enquiries (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('call','walk-in','WhatsApp')),
+  interest TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new'
+    CHECK (status IN ('new','trial booked','enrolled','lost')),
+  learner_id INTEGER REFERENCES learners(id),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS guardians (
+  id INTEGER PRIMARY KEY,
+  parent_user_id INTEGER NOT NULL REFERENCES users(id),
+  learner_id INTEGER NOT NULL REFERENCES learners(id),
+  UNIQUE (parent_user_id, learner_id)
+);
+
+CREATE TABLE IF NOT EXISTS learner_documents (
+  id INTEGER PRIMARY KEY,
+  learner_id INTEGER NOT NULL REFERENCES learners(id),
+  doc_type TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  uploaded_at TEXT NOT NULL
 );
