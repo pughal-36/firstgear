@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Register — FirstGear{% endblock %}
 {% block content %}
 <div class="row g-4 py-2">
@@ -51,58 +52,61 @@
         <h1 class="h4 fw-bold mb-1">Create Account</h1>
         <p class="text-muted small mb-3">Learners and parents only. Office staff verify documents and approve before login (D-32, D-50).</p>
 
-        {% if error %}
-        <div class="alert alert-danger py-2 small" role="alert">{{ error }}</div>
-        {% endif %}
+        {{ fh.form_alerts(error, file_notice) }}
 
         <form id="signature-form" method="post" action="{{ url_for('register_page') }}" enctype="multipart/form-data">
           <div class="row g-2 mb-2">
             <div class="col-md-6">
               <label for="name" class="form-label small mb-1">Full Name</label>
-              <input type="text" class="form-control form-control-sm" id="name" name="name" required>
+              <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'name') }}" id="name" name="name" value="{{ fh.val(form_data, 'name') }}" required>
+              {{ fh.field_error(field_errors, 'name') }}
             </div>
             <div class="col-md-6">
               <label for="phone" class="form-label small mb-1">Phone (unique)</label>
-              <input type="text" class="form-control form-control-sm" id="phone" name="phone" required>
+              <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'phone') }}" id="phone" name="phone" value="{{ fh.val(form_data, 'phone') }}" required>
+              {{ fh.field_error(field_errors, 'phone') }}
             </div>
           </div>
 
           <div class="row g-2 mb-2">
             <div class="col-md-4">
               <label for="role" class="form-label small mb-1">Account Type</label>
-              <select class="form-select form-select-sm" id="role" name="role" required>
-                <option value="learner">Learner</option>
-                <option value="parent">Parent</option>
+              <select class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'role') }}" id="role" name="role" required>
+                <option value="learner"{% if fh.val(form_data, 'role', 'learner') == 'learner' %} selected{% endif %}>Learner</option>
+                <option value="parent"{% if fh.val(form_data, 'role') == 'parent' %} selected{% endif %}>Parent</option>
               </select>
+              {{ fh.field_error(field_errors, 'role') }}
             </div>
             <div class="col-md-4">
               <label for="gender" class="form-label small mb-1">Gender (optional)</label>
-              <select class="form-select form-select-sm" id="gender" name="gender">
+              <select class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'gender') }}" id="gender" name="gender">
                 <option value="">Not specified</option>
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-                <option value="other">Other</option>
+                <option value="female"{% if fh.val(form_data, 'gender')|lower == 'female' %} selected{% endif %}>Female</option>
+                <option value="male"{% if fh.val(form_data, 'gender')|lower == 'male' %} selected{% endif %}>Male</option>
+                <option value="other"{% if fh.val(form_data, 'gender')|lower == 'other' %} selected{% endif %}>Other</option>
               </select>
+              {{ fh.field_error(field_errors, 'gender') }}
             </div>
             <div class="col-md-4">
               <label for="password" class="form-label small mb-1">Password</label>
-              <input type="password" class="form-control form-control-sm" id="password" name="password" required>
+              <input type="password" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'password') }}" id="password" name="password" required>
+              {{ fh.field_error(field_errors, 'password') }}
             </div>
           </div>
 
           <div class="mb-2">
             <label for="pickup_address" class="form-label small mb-1">Pickup Address</label>
-            <textarea class="form-control form-control-sm" id="pickup_address" name="pickup_address" rows="2"></textarea>
+            <textarea class="form-control form-control-sm" id="pickup_address" name="pickup_address" rows="2">{{ fh.val(form_data, 'pickup_address') }}</textarea>
           </div>
 
           <div class="row g-2 mb-2">
             <div class="col-md-6">
               <label for="guardian_name" class="form-label small mb-1">Guardian Name (optional)</label>
-              <input type="text" class="form-control form-control-sm" id="guardian_name" name="guardian_name">
+              <input type="text" class="form-control form-control-sm" id="guardian_name" name="guardian_name" value="{{ fh.val(form_data, 'guardian_name') }}">
             </div>
             <div class="col-md-6">
               <label for="guardian_phone" class="form-label small mb-1">Guardian Phone (optional)</label>
-              <input type="text" class="form-control form-control-sm" id="guardian_phone" name="guardian_phone">
+              <input type="text" class="form-control form-control-sm" id="guardian_phone" name="guardian_phone" value="{{ fh.val(form_data, 'guardian_phone') }}">
             </div>
           </div>
 
@@ -110,30 +114,31 @@
             <div class="col-md-4">
               <label for="preferred_vehicle_type" class="form-label small mb-1">Vehicle Type</label>
               <select class="form-select form-select-sm" id="preferred_vehicle_type" name="preferred_vehicle_type">
-                <option value="car">Car</option>
-                <option value="scooter">Scooter</option>
+                <option value="car"{% if fh.val(form_data, 'preferred_vehicle_type', 'car') == 'car' %} selected{% endif %}>Car</option>
+                <option value="scooter"{% if fh.val(form_data, 'preferred_vehicle_type') == 'scooter' %} selected{% endif %}>Scooter</option>
               </select>
             </div>
             <div class="col-md-4">
               <label for="course_id" class="form-label small mb-1">Course Plan</label>
-              <select class="form-select form-select-sm" id="course_id" name="course_id">
+              <select class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'course_id') }}" id="course_id" name="course_id">
                 <option value="">— Select plan —</option>
                 {% for c in courses %}
-                <option value="{{ c.id }}">{{ c.name }} ({{ c.fee_paise|rupees }})</option>
+                <option value="{{ c.id }}"{% if fh.val(form_data, 'course_id') == (c.id|string) %} selected{% endif %}>{{ c.name }} ({{ c.fee_paise|rupees }})</option>
                 {% endfor %}
               </select>
+              {{ fh.field_error(field_errors, 'course_id') }}
             </div>
             <div class="col-md-4">
               <label for="preferred_time_window" class="form-label small mb-1">Preferred Window</label>
               <select class="form-select form-select-sm" id="preferred_time_window" name="preferred_time_window">
-                <option value="morning">Morning (06:00–13:00)</option>
-                <option value="evening">Evening (13:00–20:00)</option>
+                <option value="morning"{% if fh.val(form_data, 'preferred_time_window', 'morning') == 'morning' %} selected{% endif %}>Morning (06:00–13:00)</option>
+                <option value="evening"{% if fh.val(form_data, 'preferred_time_window') == 'evening' %} selected{% endif %}>Evening (13:00–20:00)</option>
               </select>
             </div>
           </div>
 
           <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" id="prefer_female_instructor" name="prefer_female_instructor" value="1">
+            <input class="form-check-input" type="checkbox" id="prefer_female_instructor" name="prefer_female_instructor" value="1"{{ fh.checked(form_data, 'prefer_female_instructor') }}>
             <label class="form-check-label small" for="prefer_female_instructor">Prefer woman instructor (optional)</label>
           </div>
 
@@ -141,50 +146,59 @@
             <div class="col-md-4">
               <label for="has_existing_ll" class="form-label small mb-1">Existing Learner Licence?</label>
               <select class="form-select form-select-sm" id="has_existing_ll" name="has_existing_ll">
-                <option value="no">No</option>
-                <option value="yes">Yes</option>
+                <option value="no"{% if fh.val(form_data, 'has_existing_ll', 'no') != 'yes' %} selected{% endif %}>No</option>
+                <option value="yes"{% if fh.val(form_data, 'has_existing_ll') == 'yes' %} selected{% endif %}>Yes</option>
               </select>
             </div>
             <div class="col-md-4 ll-fields d-none">
               <label for="ll_number" class="form-label small mb-1">LL Number</label>
-              <input type="text" class="form-control form-control-sm" id="ll_number" name="ll_number">
+              <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'll_number') }}" id="ll_number" name="ll_number" value="{{ fh.val(form_data, 'll_number') }}">
+              {{ fh.field_error(field_errors, 'll_number') }}
             </div>
             <div class="col-md-4 ll-fields d-none">
               <label for="ll_issue_date" class="form-label small mb-1">LL Issue Date</label>
-              <input type="date" class="form-control form-control-sm" id="ll_issue_date" name="ll_issue_date">
+              <input type="date" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'll_number') }}" id="ll_issue_date" name="ll_issue_date" value="{{ fh.val(form_data, 'll_issue_date') }}">
             </div>
           </div>
 
           <hr class="my-2">
+          {% if file_notice %}
+          <div class="small text-warning-emphasis fw-semibold mb-1">{{ file_notice }}</div>
+          {% endif %}
           <div class="row g-2 mb-2">
             <div class="col-md-4">
               <label for="id_proof" class="form-label small mb-1">ID Proof</label>
-              <input type="file" class="form-control form-control-sm" id="id_proof" name="id_proof" accept=".pdf,.jpg,.jpeg,.png">
+              <input type="file" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'id_proof') }}" id="id_proof" name="id_proof" accept=".pdf,.jpg,.jpeg,.png">
+              {{ fh.field_error(field_errors, 'id_proof') }}
             </div>
             <div class="col-md-4">
               <label for="address_proof" class="form-label small mb-1">Address Proof</label>
-              <input type="file" class="form-control form-control-sm" id="address_proof" name="address_proof" accept=".pdf,.jpg,.jpeg,.png">
+              <input type="file" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'address_proof') }}" id="address_proof" name="address_proof" accept=".pdf,.jpg,.jpeg,.png">
+              {{ fh.field_error(field_errors, 'address_proof') }}
             </div>
             <div class="col-md-4">
               <label for="photo" class="form-label small mb-1">Photo</label>
-              <input type="file" class="form-control form-control-sm" id="photo" name="photo" accept=".pdf,.jpg,.jpeg,.png">
+              <input type="file" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'photo') }}" id="photo" name="photo" accept=".pdf,.jpg,.jpeg,.png">
+              {{ fh.field_error(field_errors, 'photo') }}
             </div>
           </div>
 
           <div class="mb-2">
             <label class="form-label small mb-1">Signature (required for Two-Wheeler, Car Learner, Car + Licence)</label>
-            <input type="hidden" id="signature_data" name="signature_data" value="">
+            <input type="hidden" id="signature_data" name="signature_data" value="{{ fh.val(form_data, 'signature_data') }}">
             <div class="border rounded bg-white p-1 mb-1">
               <canvas id="signature-canvas" width="460" height="120" class="w-100" style="touch-action: none; cursor: crosshair;"></canvas>
             </div>
+            {{ fh.field_error(field_errors, 'signature_data') }}
             <button type="button" id="signature-clear" class="btn btn-outline-secondary btn-sm">Clear Signature</button>
           </div>
 
           <div class="form-check mb-3">
-            <input class="form-check-input" type="checkbox" id="consent_accepted" name="consent_accepted" value="1">
+            <input class="form-check-input{{ fh.invalid_cls(field_errors, 'consent_accepted') }}" type="checkbox" id="consent_accepted" name="consent_accepted" value="1"{{ fh.checked(form_data, 'consent_accepted') }}>
             <label class="form-check-label small" for="consent_accepted">
               I confirm my details are accurate and understand that submitting locks my enrolment for office review (D-49).
             </label>
+            {{ fh.field_error(field_errors, 'consent_accepted') }}
           </div>
 
           <button type="submit" class="btn btn-primary btn-sm w-100">Submit Registration</button>

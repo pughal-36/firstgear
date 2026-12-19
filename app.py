@@ -394,13 +394,13 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     if safe_name is None:
                         err = f"{label} must be PDF, JPG, or PNG."
                         if _wants_json():
-                            return jsonify({"ok": False, "error": err}), 409
-                        return render_template("register.html", error=err, courses=courses), 409
+                            return jsonify({"ok": False, "error": err}), 400
+                        return _render_form_error("register.html", data, err, error_field=field, status=400, has_files=True, courses=courses)
                     if len(raw_bytes) > config.MAX_UPLOAD_BYTES:
                         err = f"{label} exceeds 5 MB limit."
                         if _wants_json():
-                            return jsonify({"ok": False, "error": err}), 409
-                        return render_template("register.html", error=err, courses=courses), 409
+                            return jsonify({"ok": False, "error": err}), 400
+                        return _render_form_error("register.html", data, err, error_field=field, status=400, has_files=True, courses=courses)
                     uploaded_docs[field] = (label, fobj.filename, raw_bytes)
 
             def _truthy(val):
@@ -432,7 +432,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             if not res["ok"]:
                 if _wants_json():
                     return jsonify(res), res["status"]
-                return render_template("register.html", error=res["error"], courses=courses), res["status"]
+                return _render_form_error("register.html", data, res["error"], status=400, has_files=True, courses=courses)
         finally:
             conn.close()
 

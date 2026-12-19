@@ -20,6 +20,15 @@
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
+  if (hiddenInput && hiddenInput.value && hiddenInput.value.indexOf("data:image/") === 0) {
+    var savedImg = new Image();
+    savedImg.onload = function () {
+      ctx.drawImage(savedImg, 0, 0, canvas.width, canvas.height);
+      hasStroke = true;
+    };
+    savedImg.src = hiddenInput.value;
+  }
+
   function getPoint(evt) {
     var rect = canvas.getBoundingClientRect();
     var scaleX = canvas.width / rect.width;
