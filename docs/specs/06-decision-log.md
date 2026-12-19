@@ -35,6 +35,13 @@
 | D-32 | Step 2 | Self-registration: learners and parents register from the login page with name, phone, and password. Status is `pending` until office staff approve or reject. Pending users cannot log in (`403`). Staff and instructors are created by owner only. No OTP. | Controlled onboarding offline (`REQ-REG-01`, `REQ-REG-02`) | Locked |
 | D-33 | Step 2 | Instructor "current session" card on dashboard shows the current lesson and next lesson, or "No lesson now." | Quick glance for instructors (`REQ-SESS-01`) | Locked |
 | D-34 | Step 2 | Owner panel has no calendar. Remove calendar links and calendar access from the owner role. | Simplifies owner panel to dashboard, staff, vehicles, reports (`REQ-OWN-03`) | Locked |
+| D-35 | Step 1 | Demo learner logins and the seeded demo learner are removed. Owner, office, instructor and parent demo logins stay. Learners are created through registration or staff creation. | Prevents fake learner login; learners register or get enrolled (`REQ-SEED-05`) | Locked |
+| D-36 | Step 1 | Learner dashboard template and route removed. Learner features live on the learner timeline (`/timeline`), bookings (`/my/lessons`), and payments (`/my/payments`). | Cleaner learner UX with no empty dashboard (`REQ-LES-01`) | Locked |
+| D-37 | Step 1 | Demo clock (`/demo-clock`) available only when `DEMO_LOGINS_ENABLED` is on (`404` when off). Owner and office only. Sets/resets a fixed `Asia/Kolkata (+05:30)` datetime used by every "now" in the app. | Deterministic jury demos for cancellation, reminders, session card, and challans (`REQ-DEM-01`) | Locked |
+| D-38 | Step 1 | Registration requires documents (ID, address proof, photo) and drawn signature for `Car Learner` and `Car + Licence`; `Refresher` needs ID only; `Scooter Learner` (Two-Wheeler) documents are optional. | Matches onboarding paperwork rules (`REQ-REG-04`) | Locked |
+| D-39 | Step 1 | Lesson plans: each course has a fixed list of rows in `lesson_plans` (Car Learner: 20, Car + Licence: 20, Scooter Learner / Two-Wheeler: 10, Refresher: 5 topics with `lesson_no` 1–5). All seeded `status = 'draft'` (owner to confirm). | Structured curriculum timeline (`REQ-LES-01`) | Locked |
+| D-40 | Step 1 | Assessment request: learner requests an assessment for any lesson; office sees open requests and closes them with a note (`assessment_requests`). Both actions write `activity_logs`. | Formal readiness check (`REQ-LES-02`) | Locked |
+| D-41 | Step 1 | Instructor notes: free text per lesson plus 1–5 skill ratings (`lesson_ratings`) for `steering`, `reverse parking`, `hill start`, `clutch`, `brake`. | Structured skill tracking (`REQ-PROG-03`) | Locked |
 
 ## Open items (do not build until answered)
 1. GST rate per course.
