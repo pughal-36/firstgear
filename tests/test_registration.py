@@ -5,7 +5,7 @@ from pathlib import Path
 
 import config
 import db
-import seed
+import seed_demo
 from app import create_app
 
 
@@ -13,7 +13,7 @@ class TestRegistrationAndApproval(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_reg.db"
-        seed.seed_db(self.db_path)
+        seed_demo.seed_multi_actor_db(self.db_path)
         self.app = create_app(db_path=self.db_path, testing=True)
         self.client = self.app.test_client()
 

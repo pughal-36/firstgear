@@ -5,7 +5,7 @@ from pathlib import Path
 
 import config
 import db
-import seed
+import seed_demo
 from app import create_app
 
 LINK_OR_SCRIPT_TAG = re.compile(r"<(?:link|script)\b[^>]*>", re.IGNORECASE)
@@ -16,7 +16,7 @@ class TestOfflineReadiness(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_offline.db"
-        seed.seed_db(self.db_path)
+        seed_demo.seed_multi_actor_db(self.db_path)
         conn = db.get_db(self.db_path)
         try:
             self.learner_id = conn.execute(

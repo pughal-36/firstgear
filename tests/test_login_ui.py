@@ -8,7 +8,7 @@ import seed
 from app import create_app
 
 
-DEMO_ROLES = ("owner", "office_staff", "instructor", "learner", "parent")
+DEMO_ROLES = ("owner", "office_staff", "instructor", "parent")
 
 
 class TestLoginUIAndDemoAccess(unittest.TestCase):

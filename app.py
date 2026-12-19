@@ -1,3 +1,4 @@
+from datetime import datetime
 from functools import wraps
 from pathlib import Path
 
@@ -31,8 +32,28 @@ def _wants_json():
     return "application/json" in accept and "text/html" not in accept
 
 
-def _get_nav_links(role):
-    """Return role-filtered navigation items (REQ-NAV-01). Only implemented routes are listed."""
+def _get_clock(app):
+    """Return active clock callable: test override, demo clock, or None (real IST)."""
+    if app.config.get("CLOCK") is not None:
+        return app.config["CLOCK"]
+    iso = app.config.get("DEMO_CLOCK_ISO")
+    if iso:
+        fixed_dt = datetime.fromisoformat(iso)
+        return lambda: fixed_dt
+    return None
+
+
+def _get_nav_links(role, demo_clock_enabled=False):
+    """Return role-filtered navigation items (REQ-NAV-01, D-34, D-36)."""
+    if role == "learner":
+        return [
+            {"label": "My Lessons", "url": "/my/lessons"},
+            {"label": "Progress", "url": "/progress"},
+            {"label": "My Payments", "url": "/my/payments"},
+            {"label": "My RTO", "url": "/my/rto"},
+            {"label": "Documents", "url": "/my/documents"},
+        ]
+
     links = [{"label": "Dashboard", "url": "/dashboard"}]
     if role == "owner":
         links.extend(
@@ -51,6 +72,8 @@ def _get_nav_links(role):
                 {"label": "Backups", "url": "/backups"},
             ]
         )
+        if demo_clock_enabled:
+            links.append({"label": "Demo Clock", "url": "/demo-clock"})
     elif role == "office_staff":
         links.extend(
             [
@@ -66,21 +89,13 @@ def _get_nav_links(role):
                 {"label": "RTO", "url": "/rto"},
             ]
         )
+        if demo_clock_enabled:
+            links.append({"label": "Demo Clock", "url": "/demo-clock"})
     elif role == "instructor":
         links.extend(
             [
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Progress", "url": "/progress"},
-            ]
-        )
-    elif role == "learner":
-        links.extend(
-            [
-                {"label": "My Lessons", "url": "/my/lessons"},
-                {"label": "Progress", "url": "/progress"},
-                {"label": "My Payments", "url": "/my/payments"},
-                {"label": "My RTO", "url": "/my/rto"},
-                {"label": "Documents", "url": "/my/documents"},
             ]
         )
     elif role == "parent":
@@ -154,6 +169,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     app.config["BACKUPS_DIR"] = backups_dir if backups_dir is not None else config.BACKUPS_DIR
     app.config["UPLOADS_DIR"] = uploads_dir if uploads_dir is not None else config.UPLOADS_DIR
     app.config["CLOCK"] = clock
+    app.config["DEMO_CLOCK_ISO"] = None
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_BYTES
     app.config["TESTING"] = testing
     app.jinja_env.filters["rupees"] = rules.rupees
@@ -163,8 +179,11 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     def inject_nav():
         user = g.get("current_user")
         if not user:
-            return {"nav_links": []}
-        return {"nav_links": _get_nav_links(user["role"])}
+            return {"nav_links": [], "demo_clock_iso": app.config.get("DEMO_CLOCK_ISO")}
+        return {
+            "nav_links": _get_nav_links(user["role"], demo_clock_enabled=app.config["DEMO_LOGINS_ENABLED"]),
+            "demo_clock_iso": app.config.get("DEMO_CLOCK_ISO"),
+        }
 
     @app.route("/health")
     def health():
@@ -237,6 +256,8 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         session["user_id"] = user["id"]
         if request.is_json:
             return jsonify({"user_id": user["id"], "role": user["role"]}), 200
+        if user["role"] == "learner":
+            return redirect(url_for("my_lessons_page"))
         return redirect(url_for("dashboard"))
 
     @app.route("/register", methods=["GET", "POST"])
@@ -345,23 +366,82 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/dashboard")
     @require_role()
     def dashboard():
+        if g.current_user["role"] == "learner":
+            return render_template("error.html", code=404, message="Learner dashboard removed."), 404
         session_card = None
         if g.current_user["role"] == "instructor":
             conn = _get_conn(app)
             try:
                 session_card = rules.get_instructor_session_card(
-                    conn, g.current_user["id"], clock=app.config["CLOCK"]
+                    conn, g.current_user["id"], clock=_get_clock(app)
                 )
             finally:
                 conn.close()
         return render_template("dashboard.html", user=g.current_user, session_card=session_card), 200
 
+    @app.route("/demo-clock", methods=["GET", "POST"])
+    @require_role("owner", "office_staff")
+    def demo_clock_page():
+        if not app.config["DEMO_LOGINS_ENABLED"]:
+            return render_template("error.html", code=404, message="Demo clock is disabled."), 404
+        if request.method == "POST":
+            data = request.get_json(silent=True) if request.is_json else request.form
+            d_str = (data.get("date") or "").strip()
+            t_str = (data.get("time") or "").strip()
+            try:
+                dt = datetime.strptime(f"{d_str} {t_str}", "%Y-%m-%d %H:%M").replace(tzinfo=rules.IST)
+            except ValueError:
+                if _wants_json():
+                    return jsonify({"ok": False, "error": "Invalid date or time"}), 409
+                flash("Invalid date or time.", "danger")
+                return redirect(url_for("demo_clock_page"))
+            app.config["DEMO_CLOCK_ISO"] = dt.isoformat()
+            conn = _get_conn(app)
+            try:
+                rules.log_activity(conn, g.current_user["id"], "set_demo_clock", f"clock={app.config['DEMO_CLOCK_ISO']}", clock=_get_clock(app))
+                conn.commit()
+            finally:
+                conn.close()
+            if _wants_json():
+                return jsonify({"ok": True, "demo_clock": app.config["DEMO_CLOCK_ISO"]}), 200
+            flash(f"Demo clock set to {app.config['DEMO_CLOCK_ISO']}.", "info")
+            return redirect(url_for("demo_clock_page"))
+
+        now_val = rules.now_ist(_get_clock(app))
+        return (
+            render_template(
+                "demo_clock.html",
+                user=g.current_user,
+                demo_clock=app.config["DEMO_CLOCK_ISO"],
+                current_date=now_val.strftime("%Y-%m-%d"),
+                current_time=now_val.strftime("%H:%M"),
+            ),
+            200,
+        )
+
+    @app.route("/demo-clock/reset", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def demo_clock_reset():
+        if not app.config["DEMO_LOGINS_ENABLED"]:
+            return render_template("error.html", code=404, message="Demo clock is disabled."), 404
+        app.config["DEMO_CLOCK_ISO"] = None
+        conn = _get_conn(app)
+        try:
+            rules.log_activity(conn, g.current_user["id"], "reset_demo_clock", "clock=real")
+            conn.commit()
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify({"ok": True, "demo_clock": None}), 200
+        flash("Demo clock reset to real Asia/Kolkata time.", "success")
+        return redirect(url_for("demo_clock_page"))
+
     @app.route("/owner")
     @require_role("owner")
     def owner_home():
         period = request.args.get("period", "month")
-        month = request.args.get("month") or rules.today_ist(app.config["CLOCK"])[:7]
-        ref_date = rules.today_ist(app.config["CLOCK"])
+        month = request.args.get("month") or rules.today_ist(_get_clock(app))[:7]
+        ref_date = rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
             summary = rules.get_owner_dashboard_metrics(conn, period=period, ref_date=ref_date, year_month=month if period == "month" else None)
@@ -376,8 +456,8 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @require_role("owner")
     def owner_reports_page():
         period = request.args.get("period", "month")
-        month = request.args.get("month") or rules.today_ist(app.config["CLOCK"])[:7]
-        ref_date = rules.today_ist(app.config["CLOCK"])
+        month = request.args.get("month") or rules.today_ist(_get_clock(app))[:7]
+        ref_date = rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
             summary = rules.get_owner_dashboard_metrics(conn, period=period, ref_date=ref_date, year_month=month if period == "month" else None)
@@ -438,7 +518,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     return jsonify({"ok": False, "error": "Lesson not found"}), 404
                 if lesson["learner_id"] != own_id:
                     return jsonify({"ok": False, "error": "Forbidden"}), 403
-            res = rules.cancel_lesson(conn, actor_id=g.current_user["id"], lesson_id=lesson_id, clock=app.config["CLOCK"])
+            res = rules.cancel_lesson(conn, actor_id=g.current_user["id"], lesson_id=lesson_id, clock=_get_clock(app))
         finally:
             conn.close()
         if _wants_json():
@@ -511,7 +591,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 return jsonify({"error": "Forbidden"}), 403
             rto = None
             if learner["ll_issue_date"]:
-                rto = rules.ll_expiry_status(learner["ll_issue_date"], today=rules.today_ist(app.config["CLOCK"]))
+                rto = rules.ll_expiry_status(learner["ll_issue_date"], today=rules.today_ist(_get_clock(app)))
         finally:
             conn.close()
         return jsonify({"learner_id": learner_id, "stage": learner["stage"], "rto": rto}), 200
@@ -613,7 +693,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 user=g.current_user,
                 learners=learners,
                 payments=payments,
-                today=rules.today_ist(app.config["CLOCK"]),
+                today=rules.today_ist(_get_clock(app)),
                 online_enabled=app.config["ONLINE_PAYMENTS_ENABLED"],
             ),
             200,
@@ -665,7 +745,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/instructors/<int:instructor_id>/payout")
     @require_role("owner")
     def instructor_payout_route(instructor_id):
-        month = request.args.get("month") or rules.today_ist(app.config["CLOCK"])[:7]
+        month = request.args.get("month") or rules.today_ist(_get_clock(app))[:7]
         conn = _get_conn(app)
         try:
             res = rules.calculate_instructor_payout(conn, instructor_id, month)
@@ -727,7 +807,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 db_path=app.config["DB_PATH"],
                 backups_dir=app.config["BACKUPS_DIR"],
                 actor_id=g.current_user["id"],
-                clock=app.config["CLOCK"],
+                clock=_get_clock(app),
             )
             if _wants_json():
                 return jsonify(res), res["status"]
@@ -745,7 +825,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         view = request.args.get("view", "day")
         if view not in ("day", "week"):
             view = "day"
-        day_str = request.args.get("date") or rules.today_ist(app.config["CLOCK"])
+        day_str = request.args.get("date") or rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
             instructors = rules.list_available_instructors(conn)
@@ -795,7 +875,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 return jsonify({"ok": False, "error": "Forbidden"}), 403
             return render_template("error.html", code=403, message="You can block only your own schedule."), 403
 
-        block_date = data.get("block_date") or rules.today_ist(app.config["CLOCK"])
+        block_date = data.get("block_date") or rules.today_ist(_get_clock(app))
         start_time = data.get("start_time") or "12:00"
         block_type = data.get("block_type") or "lunch"
         conn = _get_conn(app)
@@ -869,7 +949,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     flash(res["error"], "danger")
                 return redirect(url_for("bookings_page", date=data.get("lesson_date")))
 
-            selected_date = request.args.get("date") or rules.today_ist(app.config["CLOCK"])
+            selected_date = request.args.get("date") or rules.today_ist(_get_clock(app))
             courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
             learners = [
                 dict(r)
@@ -937,7 +1017,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         try:
             learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
             if learner_id is None:
-                return render_template("my_lessons.html", user=g.current_user, learner=None, lessons=[], free_slots=[], selected_date=rules.today_ist(app.config["CLOCK"]), read_only=True), 200
+                return render_template("my_lessons.html", user=g.current_user, learner=None, lessons=[], free_slots=[], selected_date=rules.today_ist(_get_clock(app)), read_only=True), 200
             return _render_learner_lessons(conn, app, learner_id, read_only=(g.current_user["role"] == "parent"))
         finally:
             conn.close()
@@ -1025,7 +1105,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     phone=data.get("phone"),
                     source=data.get("source"),
                     interest=data.get("interest"),
-                    clock=app.config["CLOCK"],
+                    clock=_get_clock(app),
                 )
                 if _wants_json():
                     return jsonify(res), res["status"]
@@ -1060,7 +1140,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 vehicles=vehicles,
                 sources=rules.ENQUIRY_SOURCES,
                 statuses=rules.ENQUIRY_STATUSES,
-                today=rules.today_ist(app.config["CLOCK"]),
+                today=rules.today_ist(_get_clock(app)),
             ),
             200,
         )
@@ -1248,7 +1328,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                         filename=uploaded.filename,
                         file_bytes=uploaded.read(),
                         uploads_dir=app.config["UPLOADS_DIR"],
-                        clock=app.config["CLOCK"],
+                        clock=_get_clock(app),
                     )
                 if _wants_json():
                     return jsonify(res), res["status"]
@@ -1307,7 +1387,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 learner_id=learner_id,
                 data_url=data.get("signature_data"),
                 uploads_dir=app.config["UPLOADS_DIR"],
-                clock=app.config["CLOCK"],
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -1490,7 +1570,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/vehicles")
     @require_role("owner", "office_staff")
     def vehicles_page():
-        today_str = request.args.get("today") or rules.today_ist(app.config["CLOCK"])
+        today_str = request.args.get("today") or rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
             vehicles = rules.get_vehicle_papers(conn, today=today_str)
@@ -1544,7 +1624,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/reminders")
     @require_role("owner", "office_staff")
     def reminders_page():
-        today_str = request.args.get("today") or rules.today_ist(app.config["CLOCK"])
+        today_str = request.args.get("today") or rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
             data = rules.get_reminders(conn, today=today_str)
@@ -1555,7 +1635,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/rto")
     @require_role("owner", "office_staff")
     def rto_page():
-        today_str = rules.today_ist(app.config["CLOCK"])
+        today_str = rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
             learner_rows = conn.execute(
@@ -1612,7 +1692,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/my/rto")
     @require_role("learner", "parent")
     def my_rto_page():
-        today_str = rules.today_ist(app.config["CLOCK"])
+        today_str = rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
             lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
@@ -1659,7 +1739,7 @@ def _render_learner_lessons(conn, app, learner_id, read_only=False):
         """,
         (learner_id,),
     ).fetchone()
-    selected_date = request.args.get("date") or rules.today_ist(app.config["CLOCK"])
+    selected_date = request.args.get("date") or rules.today_ist(_get_clock(app))
     female_only = bool(learner["prefer_female_instructor"]) or request.args.get("female_only") in ("1", "true", "yes", "on")
     free_slots = rules.find_free_slots(conn, selected_date, learner["course_id"], female_only=female_only) if not read_only else []
     lessons = [

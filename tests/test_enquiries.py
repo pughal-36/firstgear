@@ -7,7 +7,7 @@ from pathlib import Path
 import config
 import db
 import rules
-import seed
+import seed_demo
 from app import create_app
 
 
@@ -15,7 +15,7 @@ class TestEnquiriesAndTrials(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_enquiries.db"
-        seed.seed_db(self.db_path)
+        seed_demo.seed_multi_actor_db(self.db_path)
         self.future_date = (date.today() + timedelta(days=2)).isoformat()
         conn = db.get_db(self.db_path)
         try:

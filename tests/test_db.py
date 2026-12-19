@@ -53,13 +53,13 @@ class TestSetupAndSeed(unittest.TestCase):
         seed.seed_db(self.db_path)
         first_counts = self._read_counts()
 
-        # D-30 / REQ-SEED-04: base seed has 4 courses, 5 demo logins, 18 vehicles, 1 learner, 0 lessons/payments
+        # D-30 / D-35 / REQ-SEED-04: base seed has 4 courses, 4 demo logins, 18 vehicles, 0 learners/lessons/payments
         self.assertEqual(first_counts["courses"], 4)
         self.assertEqual(first_counts["cars"], 12)
         self.assertEqual(first_counts["scooters"], 6)
         self.assertEqual(first_counts["instructors"], 1)
-        self.assertEqual(first_counts["roles"], 5)
-        self.assertEqual(first_counts["learners"], 1)
+        self.assertEqual(first_counts["roles"], 4)
+        self.assertEqual(first_counts["learners"], 0)
         self.assertEqual(first_counts["lessons"], 0)
         self.assertEqual(first_counts["payments"], 0)
         self.assertEqual(first_counts["shifts"], 1)
@@ -84,7 +84,7 @@ class TestSetupAndSeed(unittest.TestCase):
             self.assertEqual(courses["Car Learner"]["lesson_minutes"], 45)
             self.assertEqual(courses["Car Learner"]["total_lessons"], 20)
             self.assertEqual(courses["Scooter Learner"]["lesson_minutes"], 30)
-            self.assertEqual(courses["Scooter Learner"]["total_lessons"], 20)
+            self.assertEqual(courses["Scooter Learner"]["total_lessons"], 10)
             self.assertEqual(courses["Refresher"]["lesson_minutes"], 60)
             self.assertIsNone(courses["Refresher"]["total_lessons"])
             self.assertIsNone(courses["Refresher"]["vehicle_type"])

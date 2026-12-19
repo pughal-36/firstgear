@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Demo Clock — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Demo Clock (Asia/Kolkata +05:30)</h1>
+<p class="text-muted small mb-4">Available only when demo mode is enabled (D-37). Every &ldquo;now&rdquo; in cancellation, reminders, session card, and RTO checks uses this time.</p>
+
+<div class="card shadow-sm" style="max-width: 520px;">
+  <div class="card-body">
+    <div class="mb-3 small">
+      <strong>Active mode:</strong>
+      {% if demo_clock %}
+        <span class="badge text-bg-warning">Fixed: {{ demo_clock }}</span>
+      {% else %}
+        <span class="badge text-bg-success">Real IST clock ({{ current_date }} {{ current_time }})</span>
+      {% endif %}
+    </div>
+
+    <form method="post" action="{{ url_for('demo_clock_page') }}" class="row g-2 align-items-end mb-3">
+      <div class="col-5">
+        <label for="date" class="form-label small mb-1">Date</label>
+        <input type="date" id="date" name="date" value="{{ current_date }}" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-4">
+        <label for="time" class="form-label small mb-1">Time (IST)</label>
+        <input type="time" id="time" name="time" value="{{ current_time }}" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-3">
+        <button type="submit" class="btn btn-warning btn-sm w-100">Set Clock</button>
+      </div>
+    </form>
+
+    <form method="post" action="{{ url_for('demo_clock_reset') }}" class="m-0">
+      <button type="submit" class="btn btn-outline-secondary btn-sm">Reset to Real Clock</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

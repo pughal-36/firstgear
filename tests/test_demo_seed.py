@@ -42,9 +42,9 @@ class TestDemoSeed(unittest.TestCase):
             self.assertEqual(lunch[0]["start_time"], "11:00")
             self.assertEqual(lunch[0]["end_time"], "12:00")
 
-            # Linked parent exists
+            # D-35 / REQ-SEED-05: parent demo login has NO linked learner until staff link one
             guardians = conn.execute("SELECT COUNT(*) FROM guardians").fetchone()[0]
-            self.assertGreaterEqual(guardians, 1)
+            self.assertEqual(guardians, 0)
 
             # Car 07 has booked lessons on DEMO_DATE ready for breakdown demo
             car7 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 07'").fetchone()["id"]
@@ -91,7 +91,8 @@ class TestDemoSeed(unittest.TestCase):
         client.post("/demo-login/parent")
         self.assertEqual(client.get("/my/lessons").status_code, 200)
         self.assertEqual(client.get("/progress").status_code, 200)
-        self.assertEqual(client.get("/my/payments", follow_redirects=True).status_code, 200)
+        # Unlinked parent sees 404 on /my/payments until staff link a learner (REQ-SEED-05)
+        self.assertEqual(client.get("/my/payments").status_code, 404)
         self.assertEqual(client.get("/my/rto").status_code, 200)
         client.post("/logout")
 

@@ -18,11 +18,11 @@ DEMO_LOGINS_ENABLED = os.environ.get("FIRSTGEAR_DEMO_LOGINS", "1").strip().lower
 )
 
 # Maps allowed demo roles to seeded placeholder phones (no passwords stored here).
+# D-35: Demo learner login removed; learners register or are enrolled by office staff.
 DEMO_ACCOUNTS = {
     "owner": "OPEN-OWNER-1",
     "office_staff": "OPEN-STAFF-1",
     "instructor": "OPEN-INST-01",
-    "learner": "OPEN-LEARNER-01",
     "parent": "OPEN-PARENT-1",
 }
 

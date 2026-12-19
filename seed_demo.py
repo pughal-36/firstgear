@@ -11,9 +11,9 @@ import seed
 
 
 def _add_roster(conn, password_hash):
-    """Add extra instructors (02..10) and learners (02..04) with zero lessons."""
+    """Add extra instructors (02..10) and test learners (01..04) with zero lessons."""
     users = []
-    for i in range(2, 5):
+    for i in range(1, 5):
         users.append((f"Learner {i:02d} (OPEN)", f"OPEN-LEARNER-{i:02d}", password_hash, "learner", None, None, "approved"))
     for i in range(2, 11):
         gender = "female" if i <= 4 else "male"
@@ -30,6 +30,7 @@ def _add_roster(conn, password_hash):
     user_by_phone = {r["phone"]: r["id"] for r in conn.execute("SELECT id, phone FROM users").fetchall()}
 
     extra_learners = [
+        (user_by_phone["OPEN-LEARNER-01"], course_ids["Car Learner"], "enrolled", 0, 20, 20),
         (user_by_phone["OPEN-LEARNER-02"], course_ids["Car + Licence"], "enrolled", 1, 20, 0),
         (user_by_phone["OPEN-LEARNER-03"], course_ids["Scooter Learner"], "docs_collected", 0, 20, 20),
         (user_by_phone["OPEN-LEARNER-04"], course_ids["Refresher"], "enrolled", 0, None, None),
@@ -131,8 +132,7 @@ def seed_demo_db(db_path=None):
             )
         conn.commit()
 
-        # Link OPEN-PARENT-1 to OPEN-LEARNER-01 (D-23)
-        rules.link_guardian(conn, staff_id, user_by_phone["OPEN-PARENT-1"], learner_by_phone["OPEN-LEARNER-01"])
+        # D-35 / REQ-SEED-05: OPEN-PARENT-1 has NO linked learner until staff link one.
 
         # Vehicle papers alerts within 14-day window (D-18)
         due_soon = (demo_dt + timedelta(days=7)).isoformat()

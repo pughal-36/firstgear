@@ -8,7 +8,7 @@ from pathlib import Path
 import config
 import db
 import rules
-import seed
+import seed_demo
 from app import create_app
 
 
@@ -17,7 +17,7 @@ class TestFoundation(unittest.TestCase):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_foundation.db"
         self.backup_dir = Path(self.tmpdir.name) / "backups"
-        seed.seed_db(self.db_path)
+        seed_demo.seed_multi_actor_db(self.db_path)
         self.app = create_app(db_path=self.db_path, testing=True, backups_dir=self.backup_dir)
         self.client = self.app.test_client()
 

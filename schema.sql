@@ -145,3 +145,33 @@ CREATE TABLE IF NOT EXISTS learner_documents (
   file_path TEXT NOT NULL,
   uploaded_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS lesson_plans (
+  id INTEGER PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES courses(id),
+  lesson_no INTEGER NOT NULL,
+  lesson_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  goals TEXT,
+  status TEXT NOT NULL DEFAULT 'draft',
+  UNIQUE (course_id, lesson_no)
+);
+
+CREATE TABLE IF NOT EXISTS assessment_requests (
+  id INTEGER PRIMARY KEY,
+  learner_id INTEGER NOT NULL REFERENCES learners(id),
+  lesson_id INTEGER REFERENCES lessons(id),
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+  office_note TEXT,
+  created_at TEXT NOT NULL,
+  closed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS lesson_ratings (
+  id INTEGER PRIMARY KEY,
+  lesson_id INTEGER NOT NULL REFERENCES lessons(id),
+  skill TEXT NOT NULL,
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  UNIQUE (lesson_id, skill)
+);
