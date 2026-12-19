@@ -86,7 +86,7 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-PAY-05 | Balance due = total due minus total paid. | Partial payments show the correct balance. | Done |
 | REQ-PAY-06 | Instructor payout = completed lesson hours × `hourly_rate`. | Only `completed` lessons counted. | Done |
 | REQ-PAY-07 | Bill shows GST at 18% on the school fee, with government fees listed separately. | GST equals 18% of school fee to 2 decimals. `govt_rto_fee` has no GST. | Done |
-| REQ-PAY-UI-01 | Learner and parent payment history, with method "Cash" for cash rows, and balance due. | Learner and linked parent get 200; other learner gets 403. | Done |
+| REQ-PAY-UI-01 | Learner and parent payment history, with method "Cash" for cash rows, and balance due. | Learner and linked parent get 200; unlinked parent gets 200 empty state (D-56); other learner gets 403. | Done |
 | REQ-BILL-01 | Printable bill per payment: school fee, GST at 18% on school fee, government fee on separate lines, receipt number. | Authorized roles get 200; unauthorized role/learner gets 403. | Done |
 | REQ-PAY-ONLINE | Razorpay online payment. | Deferred. `ONLINE_PAYMENTS_ENABLED = False`. No Razorpay code runs. | Deferred |
 
@@ -106,7 +106,7 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-SET-02 | Seed script creates courses, demo users, and vehicles. | Re-running it rebuilds the database. | Done |
 | REQ-SET-03 | "Now" is Asia/Kolkata fixed +05:30 (D-20). Tested with a fixed clock. | Fixed clock test checks 3-hour cancellation rule in IST. | Done |
 | REQ-BKP-01 | One-click backup to `backups/` with a timestamped filename. Git-ignored. | Backup opens as a valid SQLite DB; `backups/` in `.gitignore`; non-owner gets 403. | Done |
-| REQ-SEED-03 | Demo seed: a 7 AM rush on `DEMO_DATE` with at least 15 learners booked across instructors and cars, one instructor with a lunch block, and Car 7 with lessons on `DEMO_DATE` ready for the breakdown demo. Placeholder data only (D-29). | Seed passes assertions for 15+ learners at 07:00, lunch block, Car 7 lessons, linked parent, and placeholder labels. | Done |
+| REQ-SEED-03 | Demo seed: a 7 AM rush on `DEMO_DATE` with at least 15 learners booked across instructors and cars, one instructor with a lunch block, and Car 7 with lessons on `DEMO_DATE` ready for the breakdown demo. Placeholder data only (D-29). | Seed passes assertions for 15+ learners at 07:00, lunch block, Car 7 lessons, assigned instructors (D-50), IST dates (D-54), and placeholder labels. | Done |
 | REQ-UI-01 | Minimalist login page with product caption, form, and a labelled demo section. | Page loads offline. No demo password appears in the HTML. | Done |
 | REQ-UI-02 | Every page uses local Bootstrap, has no `http://` or `https://` reference, and returns 200 for allowed roles. | Automated check across all screens verifies 200, 403/401, and zero external URLs. | Done |
 | REQ-REG-01 | Registration page on the login page. Creates a pending learner or parent. Duplicate phone returns 409. Pending users cannot log in (403 with a clear message). | Form creates `pending` user; duplicate phone -> 409; pending login -> 403. | Done |
@@ -114,13 +114,13 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-SESS-01 | Instructor dashboard shows the current session card and next lesson (D-33). Tested with a fixed clock. | Shows active lesson, next lesson, or "No lesson now." using fixed IST clock. | Done |
 | REQ-OWN-03 | Owner panel contains no calendar link or calendar route. Test that `/owner-calendar` and any calendar link return 404 or are absent. | Owner nav/dashboard have no `/calendar` link; `/owner-calendar` returns 404; owner `/calendar` returns 403. | Done |
 | REQ-MON-01 | All money columns are integer paise. Test that 3500.00 rupees is stored as 350000 and that totals never show floating-point drift (e.g. 3499.9999). | `*_paise` INTEGER columns; GST `(fee * 18 + 50) // 100`; `rupees(paise)` helper. | Done |
-| REQ-SEED-04 | `seed.py` loads only the base data. `seed_demo.py` adds demo scenarios. Running `seed.py` twice produces identical counts and no duplicates. | Base seed has 4 courses, 4 demo logins, 18 vehicles, 0 learners, 0 lessons/payments; idempotent. | Done |
+| REQ-SEED-04 | `seed.py` loads only the base data. `seed_demo.py` adds demo scenarios. Running `seed.py` twice produces identical counts and no duplicates. | Base seed has 4 courses, 4 demo logins, 18 vehicles, 0 learners, 0 lessons/payments; uses `rules.today_ist()` (D-54); idempotent. | Done |
 | REQ-DEM-01 | Demo clock set and reset, owner and office only, 404 when demo off. | Sets/resets fixed IST datetime used by app "now"; 404 when flag off; 403 for non-owner/office. | Done |
-| REQ-REG-03 | Registration shows the plan table with fees from `courses`. | Renders all 4 courses with `fee_paise` formatted via `rupees()`. | Done |
+| REQ-REG-03 | Registration shows the plan table with fees from `courses`. | Renders all 4 courses (`Two-Wheeler` renamed per D-52) with brief `fee_paise` (D-48) formatted via `rupees()`. | Done |
 | REQ-REG-04 | Registration requires documents, signature, and consent per D-49. Missing items block submission with a clear message. | Car Learner/Car+Licence require ID+address+photo+signature+consent; Two-Wheeler requires signature+consent (docs optional); Refresher needs ID+consent. | Done |
 | REQ-LES-01 | Lesson timeline per course, with the learner's current lesson marked. | Learner and instructor see ordered `lesson_plans` rows with current lesson highlighted. | Done |
 | REQ-LES-02 | Learner requests an assessment for a lesson. Office sees and closes requests. Each action writes `activity_logs`. | Create & close requests persist rows and write `activity_logs`; wrong role gets 403. | Done |
 | REQ-PROG-03 | Instructor skill ratings (1 to 5) saved with free-text notes per lesson. | Saves ratings in `lesson_ratings` (CHECK 1–5) for the 5 skills alongside notes. | Done |
 | REQ-SEED-05 | Demo seed contains no learner logins. Parent demo login has no linked learner until staff link one. | `learner` absent from `DEMO_ACCOUNTS`, `/demo-login/learner` returns 404, base parent has 0 links. | Done |
 | REQ-CLK-01 | Every mutating `rules.py` function accepts `clock=None` and uses it for all timestamps. | With a demo clock set to `2026-12-21 06:00`, a cancellation and a payment record show that date in `activity_logs`. | Done |
-| REQ-CLK-02 | `app.py` passes the demo clock to every mutating call. | Calling `/book` with the demo clock active writes `activity_logs.created_at` using the demo date. | Done |
+| REQ-CLK-02 | `app.py` passes the demo clock to every mutating call. | Calling booking (`POST /lessons` / `POST /bookings`) with the demo clock active writes `activity_logs.created_at` using the demo date (D-53). | Done |
