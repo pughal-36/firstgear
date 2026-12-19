@@ -43,6 +43,9 @@ def _get_nav_links(role):
                 {"label": "Enrolment", "url": "/enrol"},
                 {"label": "Progress", "url": "/progress"},
                 {"label": "Payments", "url": "/payments"},
+                {"label": "Vehicles", "url": "/vehicles"},
+                {"label": "Reminders", "url": "/reminders"},
+                {"label": "RTO", "url": "/rto"},
                 {"label": "Owner", "url": "/owner"},
                 {"label": "Reports", "url": "/owner/reports"},
                 {"label": "Staff", "url": "/staff"},
@@ -58,6 +61,9 @@ def _get_nav_links(role):
                 {"label": "Enrolment", "url": "/enrol"},
                 {"label": "Progress", "url": "/progress"},
                 {"label": "Payments", "url": "/payments"},
+                {"label": "Vehicles", "url": "/vehicles"},
+                {"label": "Reminders", "url": "/reminders"},
+                {"label": "RTO", "url": "/rto"},
             ]
         )
     elif role == "instructor":
@@ -73,6 +79,7 @@ def _get_nav_links(role):
                 {"label": "My Lessons", "url": "/my/lessons"},
                 {"label": "Progress", "url": "/progress"},
                 {"label": "My Payments", "url": "/my/payments"},
+                {"label": "My RTO", "url": "/my/rto"},
                 {"label": "Documents", "url": "/my/documents"},
             ]
         )
@@ -82,6 +89,7 @@ def _get_nav_links(role):
                 {"label": "Lessons", "url": "/my/lessons"},
                 {"label": "Progress", "url": "/progress"},
                 {"label": "Payments", "url": "/my/payments"},
+                {"label": "RTO", "url": "/my/rto"},
             ]
         )
     return links
@@ -359,7 +367,16 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             )
         finally:
             conn.close()
-        return jsonify(res), res["status"]
+        if _wants_json():
+            return jsonify(res), res["status"]
+        if res["ok"]:
+            flash(
+                f"Vehicle marked out_of_service; {len(res['reassignments'])} lesson(s) reassigned atomically.",
+                "warning",
+            )
+        else:
+            flash(res["error"], "danger")
+        return redirect(url_for("vehicles_page"))
 
     @app.route("/learners/<int:learner_id>/stage", methods=["POST"])
     @require_role("owner", "office_staff")
@@ -372,13 +389,16 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 actor_id=g.current_user["id"],
                 learner_id=learner_id,
                 new_stage=data["stage"],
-                ll_number=data.get("ll_number"),
-                ll_issue_date=data.get("ll_issue_date"),
-                test_date=data.get("test_date"),
+                ll_number=data.get("ll_number") or None,
+                ll_issue_date=data.get("ll_issue_date") or None,
+                test_date=data.get("test_date") or None,
             )
         finally:
             conn.close()
-        return jsonify(res), res["status"]
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("RTO stage updated." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("rto_page"))
 
     @app.route("/learners/<int:learner_id>/rto")
     @require_role("owner", "office_staff", "instructor", "learner", "parent")
@@ -413,7 +433,10 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             )
         finally:
             conn.close()
-        return jsonify(res), res["status"]
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash(f"Challan recorded: {res['match_status']}.", "info")
+        return redirect(url_for("rto_page"))
 
     @app.route("/payments", methods=["GET", "POST"])
     @require_role("owner", "office_staff")
@@ -1349,6 +1372,164 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             return jsonify(res), res["status"]
         flash("Skill notes saved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
         return redirect(url_for("progress_page"))
+
+    @app.route("/vehicles")
+    @require_role("owner", "office_staff")
+    def vehicles_page():
+        today_str = request.args.get("today") or rules.today_ist(app.config["CLOCK"])
+        conn = _get_conn(app)
+        try:
+            vehicles = rules.get_vehicle_papers(conn, today=today_str)
+            incidents = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT vi.*, v.label AS vehicle_label, bv.label AS backup_label
+                    FROM vehicle_incidents vi
+                    JOIN vehicles v ON v.id = vi.vehicle_id
+                    LEFT JOIN vehicles bv ON bv.id = vi.reassigned_to_vehicle_id
+                    ORDER BY vi.id DESC
+                    LIMIT 30
+                    """
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+        return (
+            render_template(
+                "vehicles.html",
+                user=g.current_user,
+                vehicles=vehicles,
+                incidents=incidents,
+                today=today_str,
+                window_days=config.REMINDER_WINDOW_DAYS,
+            ),
+            200,
+        )
+
+    @app.route("/vehicles/<int:vehicle_id>/papers", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def update_vehicle_papers_route(vehicle_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.update_vehicle_papers(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=vehicle_id,
+                insurance_expiry=data.get("insurance_expiry"),
+                next_service_date=data.get("next_service_date"),
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Vehicle papers updated." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("vehicles_page"))
+
+    @app.route("/reminders")
+    @require_role("owner", "office_staff")
+    def reminders_page():
+        today_str = request.args.get("today") or rules.today_ist(app.config["CLOCK"])
+        conn = _get_conn(app)
+        try:
+            data = rules.get_reminders(conn, today=today_str)
+        finally:
+            conn.close()
+        return render_template("reminders.html", user=g.current_user, reminders=data), 200
+
+    @app.route("/rto")
+    @require_role("owner", "office_staff")
+    def rto_page():
+        today_str = rules.today_ist(app.config["CLOCK"])
+        conn = _get_conn(app)
+        try:
+            learner_rows = conn.execute(
+                """
+                SELECT l.*, u.name, u.phone, c.name AS course_name
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                ORDER BY l.id
+                """
+            ).fetchall()
+            learners = []
+            for r in learner_rows:
+                item = dict(r)
+                item["allowed_next"] = rules.ALLOWED_STAGE_TRANSITIONS.get(item["stage"], ())
+                item["rto_info"] = (
+                    rules.ll_expiry_status(item["ll_issue_date"], today=today_str)
+                    if item["ll_issue_date"]
+                    else None
+                )
+                learners.append(item)
+            vehicles = [dict(r) for r in conn.execute("SELECT id, label, reg_no FROM vehicles ORDER BY id").fetchall()]
+            challans = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT ch.*, v.label AS vehicle_label,
+                           lu.name AS matched_learner_name, iu.name AS matched_instructor_name
+                    FROM challans ch
+                    JOIN vehicles v ON v.id = ch.vehicle_id
+                    LEFT JOIN lessons les ON les.id = ch.matched_lesson_id
+                    LEFT JOIN learners l ON l.id = les.learner_id
+                    LEFT JOIN users lu ON lu.id = l.user_id
+                    LEFT JOIN users iu ON iu.id = les.instructor_id
+                    ORDER BY ch.id DESC
+                    LIMIT 50
+                    """
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+        return (
+            render_template(
+                "rto.html",
+                user=g.current_user,
+                learners=learners,
+                vehicles=vehicles,
+                challans=challans,
+                today=today_str,
+            ),
+            200,
+        )
+
+    @app.route("/my/rto")
+    @require_role("learner", "parent")
+    def my_rto_page():
+        today_str = rules.today_ist(app.config["CLOCK"])
+        conn = _get_conn(app)
+        try:
+            lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
+            if lid is None:
+                return render_template("my_rto.html", user=g.current_user, learner=None, rto_info=None), 200
+            learner = conn.execute(
+                """
+                SELECT l.*, u.name, c.name AS course_name
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                WHERE l.id = ?
+                """,
+                (lid,),
+            ).fetchone()
+            rto_info = (
+                rules.ll_expiry_status(learner["ll_issue_date"], today=today_str)
+                if learner and learner["ll_issue_date"]
+                else None
+            )
+        finally:
+            conn.close()
+        return (
+            render_template(
+                "my_rto.html",
+                user=g.current_user,
+                learner=dict(learner) if learner else None,
+                rto_info=rto_info,
+            ),
+            200,
+        )
 
     return app
 

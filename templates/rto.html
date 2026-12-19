@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}RTO Stages &amp; Challans — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">RTO Stages &amp; Traffic Challan Tracing</h1>
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Learner RTO Pipeline</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr><th>Learner</th><th>Course</th><th>Stage</th><th>LL Info / Dates</th><th>Advance Stage</th></tr>
+      </thead>
+      <tbody>
+        {% for l in learners %}
+        <tr>
+          <td class="small fw-semibold">{{ l.name }}</td>
+          <td class="small">{{ l.course_name }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ l.stage }}</span></td>
+          <td class="small">
+            {% if l.rto_info %}
+              LL: {{ l.ll_number or 'N/A' }} · Eligible: {{ l.rto_info.test_eligible_date }} · Exp: {{ l.rto_info.expiry_date }}
+              {% if l.rto_info.warning %}<span class="badge text-bg-danger">Expiring ({{ l.rto_info.days_remaining }}d)</span>{% endif %}
+            {% else %}
+              <span class="text-muted">No LL issued</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if l.allowed_next %}
+            <form method="post" action="{{ url_for('update_learner_stage_route', learner_id=l.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+              <select name="stage" class="form-select form-select-sm" style="width: 135px;">
+                {% for st in l.allowed_next %}
+                <option value="{{ st }}">{{ st }}</option>
+                {% endfor %}
+              </select>
+              <input type="text" name="ll_number" placeholder="LL No" value="{{ l.ll_number or '' }}" class="form-control form-control-sm" style="width: 100px;">
+              <input type="date" name="ll_issue_date" value="{{ l.ll_issue_date or '' }}" class="form-control form-control-sm" style="width: 130px;">
+              <button type="submit" class="btn btn-primary btn-sm">Update</button>
+            </form>
+            {% else %}
+            <span class="small text-success">Complete</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center small">No learners found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Record &amp; Match Challan</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('record_challan_route') }}">
+          <div class="mb-2">
+            <label for="vehicle_id" class="form-label small mb-1">Vehicle</label>
+            <select id="vehicle_id" name="vehicle_id" class="form-select form-select-sm" required>
+              {% for v in vehicles %}
+              <option value="{{ v.id }}">{{ v.label }} ({{ v.reg_no }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="challan_date" class="form-label small mb-1">Date</label>
+              <input type="date" id="challan_date" name="challan_date" value="{{ today }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-6">
+              <label for="challan_time" class="form-label small mb-1">Time</label>
+              <input type="time" id="challan_time" name="challan_time" value="07:15" class="form-control form-control-sm" required>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label for="amount" class="form-label small mb-1">Fine Amount (₹)</label>
+            <input type="number" step="0.01" min="0" id="amount" name="amount" class="form-control form-control-sm" required>
+          </div>
+          <button type="submit" class="btn btn-warning btn-sm w-100">Match Challan</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Recorded Challans ({{ challans|length }})</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+          <thead><tr><th>Date</th><th>Time</th><th>Vehicle</th><th class="text-end">Amount</th><th>Matched Learner / Instructor</th></tr></thead>
+          <tbody>
+            {% for ch in challans %}
+            <tr>
+              <td class="small">{{ ch.challan_date }}</td>
+              <td class="small">{{ ch.challan_time }}</td>
+              <td class="small">{{ ch.vehicle_label }}</td>
+              <td class="small text-end">{{ "%.2f"|format(ch.amount) }}</td>
+              <td class="small">
+                {% if ch.matched_learner_name %}
+                  {{ ch.matched_learner_name }} / {{ ch.matched_instructor_name }}
+                {% else %}
+                  <span class="text-muted">No match</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-muted text-center small">No challans recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

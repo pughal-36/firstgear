@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}RTO Status — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">RTO Status</h1>
+{% if not learner %}
+<div class="alert alert-info">No learner profile is linked to this account yet.</div>
+{% else %}
+<div class="card shadow-sm" style="max-width: 560px;">
+  <div class="card-body">
+    <h2 class="h5 mb-2">{{ learner.name }}</h2>
+    <p class="small text-muted mb-3">Course: {{ learner.course_name }}</p>
+    <ul class="list-group list-group-flush">
+      <li class="list-group-item d-flex justify-content-between"><span class="small">Current Stage</span><span class="badge text-bg-primary">{{ learner.stage }}</span></li>
+      <li class="list-group-item d-flex justify-content-between"><span class="small">Learner Licence No</span><span class="small fw-semibold">{{ learner.ll_number or 'Pending' }}</span></li>
+      <li class="list-group-item d-flex justify-content-between"><span class="small">LL Issue Date</span><span class="small">{{ learner.ll_issue_date or 'Pending' }}</span></li>
+      {% if rto_info %}
+      <li class="list-group-item d-flex justify-content-between"><span class="small">Driving Test Eligible</span><span class="small fw-semibold">{{ rto_info.test_eligible_date }}</span></li>
+      <li class="list-group-item d-flex justify-content-between">
+        <span class="small">LL Expiry Date</span>
+        <span class="small">
+          {{ rto_info.expiry_date }}
+          {% if rto_info.warning %}<span class="badge text-bg-danger">Expiring in {{ rto_info.days_remaining }}d</span>{% endif %}
+        </span>
+      </li>
+      {% endif %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

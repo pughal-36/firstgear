@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Fleet &amp; Vehicle Papers — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Fleet, Vehicle Papers &amp; Breakdown Recovery</h1>
+<p class="text-muted small mb-3">Insurance and service dates due within <strong>{{ window_days }} days</strong> (or overdue) are flagged (D-18).</p>
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Vehicles ({{ vehicles|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Vehicle</th>
+          <th>Type</th>
+          <th>Reg No</th>
+          <th>Status</th>
+          <th>Papers (Insurance / Service)</th>
+          <th>Breakdown Recovery</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in vehicles %}
+        <tr{% if v.flagged %} class="table-warning"{% elif v.status == 'out_of_service' %} class="table-danger"{% endif %}>
+          <td class="small fw-semibold">{{ v.label }}</td>
+          <td class="small">{{ v.vehicle_type }}</td>
+          <td class="small">{{ v.reg_no }}</td>
+          <td class="small">
+            <span class="badge {% if v.status == 'active' %}text-bg-success{% else %}text-bg-danger{% endif %}">{{ v.status }}</span>
+            {% if v.flagged %}<span class="badge text-bg-warning">Due Soon</span>{% endif %}
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('update_vehicle_papers_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+              <input type="date" name="insurance_expiry" value="{{ v.insurance_expiry or '' }}" class="form-control form-control-sm" style="width: 135px;" title="Insurance expiry">
+              <input type="date" name="next_service_date" value="{{ v.next_service_date or '' }}" class="form-control form-control-sm" style="width: 135px;" title="Next service date">
+              <button type="submit" class="btn btn-outline-primary btn-sm">Save</button>
+            </form>
+            <div class="small text-muted">
+              {% if v.insurance_days_left is not none %}Ins: {{ v.insurance_days_left }}d{% else %}Ins: OPEN{% endif %} ·
+              {% if v.service_days_left is not none %}Svc: {{ v.service_days_left }}d{% else %}Svc: OPEN{% endif %}
+            </div>
+          </td>
+          <td>
+            {% if v.status == 'active' %}
+            <form method="post" action="{{ url_for('vehicle_breakdown_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+              <input type="date" name="incident_date" value="{{ today }}" class="form-control form-control-sm" style="width: 130px;" required>
+              <input type="time" name="incident_time" value="07:00" class="form-control form-control-sm" style="width: 90px;" required>
+              <input type="text" name="notes" placeholder="Reason" class="form-control form-control-sm" style="width: 110px;">
+              <button type="submit" class="btn btn-danger btn-sm">Report Breakdown</button>
+            </form>
+            {% else %}
+            <span class="small text-muted">Out of service</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Recent Breakdown Incidents ({{ incidents|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0">
+      <thead><tr><th>Date</th><th>Time</th><th>Vehicle</th><th>First Backup</th><th>Notes</th></tr></thead>
+      <tbody>
+        {% for inc in incidents %}
+        <tr>
+          <td class="small">{{ inc.incident_date }}</td>
+          <td class="small">{{ inc.incident_time }}</td>
+          <td class="small">{{ inc.vehicle_label }}</td>
+          <td class="small">{{ inc.backup_label or '—' }}</td>
+          <td class="small">{{ inc.notes or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center small">No breakdown incidents logged.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

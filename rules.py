@@ -1948,3 +1948,113 @@ def get_all_instructor_payouts(conn, year_month):
                 }
             )
     return rows
+
+
+def get_vehicle_papers(conn, today=None, window_days=None):
+    """List vehicles with insurance/service dates and 14-day warning flags (REQ-VEH-01, D-18)."""
+    ref = date.fromisoformat(today) if today else date.fromisoformat(today_ist())
+    win = config.REMINDER_WINDOW_DAYS if window_days is None else int(window_days)
+    rows = conn.execute("SELECT * FROM vehicles ORDER BY id").fetchall()
+    items = []
+    for r in rows:
+        item = dict(r)
+        ins_days = None
+        ins_flag = False
+        if item["insurance_expiry"]:
+            ins_days = (date.fromisoformat(item["insurance_expiry"]) - ref).days
+            ins_flag = ins_days <= win
+        svc_days = None
+        svc_flag = False
+        if item["next_service_date"]:
+            svc_days = (date.fromisoformat(item["next_service_date"]) - ref).days
+            svc_flag = svc_days <= win
+        item["insurance_days_left"] = ins_days
+        item["insurance_flagged"] = ins_flag
+        item["service_days_left"] = svc_days
+        item["service_flagged"] = svc_flag
+        item["flagged"] = ins_flag or svc_flag
+        items.append(item)
+    return items
+
+
+def update_vehicle_papers(conn, actor_id, vehicle_id, insurance_expiry=None, next_service_date=None):
+    """Update vehicle insurance and service dates and log activity."""
+    vehicle = conn.execute("SELECT id, label FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None:
+        return {"ok": False, "status": 404, "error": "Vehicle not found"}
+    ins_val = (insurance_expiry or "").strip() or None
+    svc_val = (next_service_date or "").strip() or None
+    try:
+        conn.execute(
+            "UPDATE vehicles SET insurance_expiry = ?, next_service_date = ? WHERE id = ?",
+            (ins_val, svc_val, vehicle_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "update_vehicle_papers",
+            f"vehicle_id={vehicle_id} ins={ins_val or 'none'} svc={svc_val or 'none'}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ok": True, "status": 200}
+
+
+def get_reminders(conn, today=None, window_days=None):
+    """Return in-app reminders for tomorrow's lessons, expiring LLs, and vehicle papers (D-18, D-28)."""
+    ref = date.fromisoformat(today) if today else date.fromisoformat(today_ist())
+    win = config.REMINDER_WINDOW_DAYS if window_days is None else int(window_days)
+    tomorrow_str = (ref + timedelta(days=1)).isoformat()
+
+    lessons_tomorrow = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT les.*, lu.name AS learner_name, iu.name AS instructor_name, v.label AS vehicle_label
+            FROM lessons les
+            JOIN learners l ON l.id = les.learner_id
+            JOIN users lu ON lu.id = l.user_id
+            JOIN users iu ON iu.id = les.instructor_id
+            JOIN vehicles v ON v.id = les.vehicle_id
+            WHERE les.lesson_date = ? AND les.status = 'booked'
+            ORDER BY les.start_time, les.id
+            """,
+            (tomorrow_str,),
+        ).fetchall()
+    ]
+
+    learners_with_ll = conn.execute(
+        """
+        SELECT l.id, l.ll_number, l.ll_issue_date, l.stage, u.name AS learner_name
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        WHERE l.ll_issue_date IS NOT NULL AND l.stage != 'passed'
+        ORDER BY l.ll_issue_date
+        """
+    ).fetchall()
+    expiring_licences = []
+    for row in learners_with_ll:
+        st = ll_expiry_status(row["ll_issue_date"], today=ref.isoformat())
+        if st["days_remaining"] <= win:
+            expiring_licences.append(
+                {
+                    "learner_id": row["id"],
+                    "learner_name": row["learner_name"],
+                    "ll_number": row["ll_number"] or "N/A",
+                    "expiry_date": st["expiry_date"],
+                    "days_remaining": st["days_remaining"],
+                }
+            )
+
+    vehicle_alerts = [v for v in get_vehicle_papers(conn, today=ref.isoformat(), window_days=win) if v["flagged"]]
+
+    return {
+        "today": ref.isoformat(),
+        "tomorrow": tomorrow_str,
+        "window_days": win,
+        "lessons_tomorrow": lessons_tomorrow,
+        "expiring_licences": expiring_licences,
+        "vehicle_alerts": vehicle_alerts,
+    }

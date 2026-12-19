@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}In-App Reminders — FirstGear{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0">In-App Reminders</h1>
+  <form method="get" action="{{ url_for('reminders_page') }}" class="d-flex gap-2 align-items-center m-0">
+    <label for="today" class="small text-muted mb-0">Reference date:</label>
+    <input type="date" id="today" name="today" value="{{ reminders.today }}" class="form-control form-control-sm" style="width: 145px;">
+    <button type="submit" class="btn btn-primary btn-sm">Refresh</button>
+  </form>
+</div>
+<p class="text-muted small mb-4">In-app only (no SMS/WhatsApp/email, D-28). Warning window: <strong>{{ reminders.window_days }} days</strong> (D-18).</p>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Lessons Tomorrow ({{ reminders.tomorrow }})</div>
+      <ul class="list-group list-group-flush">
+        {% for les in reminders.lessons_tomorrow %}
+        <li class="list-group-item small">
+          <strong>{{ les.start_time }}–{{ les.end_time }}</strong> · {{ les.learner_name }}<br>
+          <span class="text-muted">{{ les.instructor_name }} · {{ les.vehicle_label }}</span>
+        </li>
+        {% else %}
+        <li class="list-group-item text-muted small">No lessons scheduled tomorrow.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Learner Licences Expiring (&le; {{ reminders.window_days }}d)</div>
+      <ul class="list-group list-group-flush">
+        {% for ll in reminders.expiring_licences %}
+        <li class="list-group-item small">
+          <strong>{{ ll.learner_name }}</strong> ({{ ll.ll_number }})<br>
+          <span class="text-danger">Expires {{ ll.expiry_date }} ({{ ll.days_remaining }} days left)</span>
+        </li>
+        {% else %}
+        <li class="list-group-item text-muted small">No learner licences expiring soon.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Vehicle Insurance / Service Due (&le; {{ reminders.window_days }}d)</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Vehicle</th><th>Alert</th></tr></thead>
+          <tbody>
+            {% for v in reminders.vehicle_alerts %}
+            <tr>
+              <td class="small fw-semibold">{{ v.label }}</td>
+              <td class="small">
+                {% if v.insurance_flagged %}<span class="badge text-bg-warning">Ins: {{ v.insurance_days_left }}d</span>{% endif %}
+                {% if v.service_flagged %}<span class="badge text-bg-danger">Svc: {{ v.service_days_left }}d</span>{% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="2" class="text-muted small text-center">All vehicle papers up to date.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

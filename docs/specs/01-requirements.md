@@ -58,20 +58,20 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-FLT-01 | One action marks a vehicle `out_of_service`. | Vehicle status updated. | Partial (missing fleet breakdown screen; API only) |
-| REQ-FLT-02 | Same-day lessons on that vehicle move to free backup vehicles of the same type. | Each affected lesson gets a new vehicle, or the whole action is rolled back and returns 409. | Partial (missing fleet breakdown screen; API only) |
-| REQ-FLT-03 | Breakdown writes a `vehicle_incidents` row and an `activity_logs` row. | Both rows exist after success. Neither exists after rollback. | Partial (missing fleet breakdown screen; API only) |
-| REQ-REM-01 | Reminders page (D-18, D-28): lessons tomorrow, licence expiry within 14 days, insurance or service due within 14 days. | Items appear on reminders page for the 14-day window using Asia/Kolkata date. | Draft |
-| REQ-VEH-01 | Vehicle papers page: insurance and service dates, flagged within 14 days. | Overdue or due-soon vehicles are flagged on `/vehicles` screen. | Draft |
+| REQ-FLT-01 | One action marks a vehicle `out_of_service`. | Vehicle status updated. | Done |
+| REQ-FLT-02 | Same-day lessons on that vehicle move to free backup vehicles of the same type. | Each affected lesson gets a new vehicle, or the whole action is rolled back and returns 409. | Done |
+| REQ-FLT-03 | Breakdown writes a `vehicle_incidents` row and an `activity_logs` row. | Both rows exist after success. Neither exists after rollback. | Done |
+| REQ-REM-01 | Reminders page (D-18, D-28): lessons tomorrow, licence expiry within 14 days, insurance or service due within 14 days. | Items appear on reminders page for the 14-day window using Asia/Kolkata date. | Done |
+| REQ-VEH-01 | Vehicle papers page: insurance and service dates, flagged within 14 days. | Overdue or due-soon vehicles are flagged on `/vehicles` screen. | Done |
 
 ## RTO stages and challans
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-RTO-01 | Stage order: `enrolled → docs_collected → ll_issued → ready_for_test → passed`, with `failed → ready_for_test` allowed after extra lessons. | Skipping a stage returns 409. | Partial (missing RTO management screen; API only) |
-| REQ-RTO-02 | Driving test eligible on `ll_issue_date + 30 days`. | Correct date across month and year boundaries. | Partial (missing RTO status screen; API only) |
-| REQ-RTO-03 | Licence expiry at `ll_issue_date + 180 days`. Warning shown when 14 days or fewer remain. | Warning flag correct on the boundary day. | Partial (missing RTO/reminders screen; API only) |
-| REQ-RTO-04 | Challan matches the lesson on that vehicle, date, and time. | Returns learner and instructor, or "no match". | Partial (missing challan matching screen; API only) |
+| REQ-RTO-01 | Stage order: `enrolled → docs_collected → ll_issued → ready_for_test → passed`, with `failed → ready_for_test` allowed after extra lessons. | Skipping a stage returns 409. | Done |
+| REQ-RTO-02 | Driving test eligible on `ll_issue_date + 30 days`. | Correct date across month and year boundaries. | Done |
+| REQ-RTO-03 | Licence expiry at `ll_issue_date + 180 days`. Warning shown when 14 days or fewer remain. | Warning flag correct on the boundary day. | Done |
+| REQ-RTO-04 | Challan matches the lesson on that vehicle, date, and time. | Returns learner and instructor, or "no match". | Done |
 
 ## Payments, bills, and payouts
 
@@ -106,4 +106,4 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-BKP-01 | One-click backup to `backups/` with a timestamped filename. Git-ignored. | Backup opens as a valid SQLite DB; `backups/` in `.gitignore`; non-owner gets 403. | Done |
 | REQ-SEED-03 | Demo seed: a 7 AM rush on `DEMO_DATE` with at least 15 learners booked across instructors and cars, one instructor with a lunch block, and Car 7 with lessons on `DEMO_DATE` ready for the breakdown demo. Placeholder data only (D-29). | Seed passes assertions for 15+ learners at 07:00, lunch block, Car 7 lessons, linked parent, and placeholder labels. | Draft |
 | REQ-UI-01 | Minimalist login page with product caption, form, and a labelled demo section. | Page loads offline. No demo password appears in the HTML. | Done |
-| REQ-UI-02 | Every page uses local Bootstrap, has no `http://` or `https://` reference, and returns 200 for allowed roles. | Automated check across all screens verifies 200, 403/401, and zero external URLs. | Draft |
+| REQ-UI-02 | Every page uses local Bootstrap, has no `http://` or `https://` reference, and returns 200 for allowed roles. | Automated check across all screens verifies 200, 403/401, and zero external URLs. | Done |
