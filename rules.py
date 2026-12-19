@@ -37,6 +37,43 @@ def compute_end_time(start_time, duration_minutes):
     return (start_dt + timedelta(minutes=duration_minutes)).strftime("%H:%M")
 
 
+def _validate_time_range(start_time, duration_minutes):
+    """Return (HH:MM end_time, None) if valid and end_time > start_time, else (None, error)."""
+    try:
+        dur = int(duration_minutes)
+    except (TypeError, ValueError):
+        return None, "Duration must be positive"
+    if dur <= 0:
+        return None, "Duration must be positive"
+    s_val = (start_time or "").strip()
+    try:
+        start_dt = datetime.strptime(s_val, "%H:%M")
+    except ValueError:
+        return None, "Invalid start_time format (expected HH:MM)"
+    end_dt = start_dt + timedelta(minutes=dur)
+    end_str = end_dt.strftime("%H:%M")
+    if end_dt.date() != start_dt.date() or end_str <= s_val:
+        return None, "end_time must be after start_time on the same day"
+    return end_str, None
+
+
+def _normalise_gender(gender):
+    """Normalise optional gender to lowercase ('male', 'female', 'other') or None."""
+    val = (gender or "").strip().lower() or None
+    if val is not None and val not in ("male", "female", "other"):
+        return None, False
+    return val, True
+
+
+def _as_flag(val):
+    """Convert truthy/bool/int inputs strictly into integer 1 or 0."""
+    if isinstance(val, bool):
+        return 1 if val else 0
+    if isinstance(val, int):
+        return 1 if val else 0
+    return 1 if str(val or "").strip().lower() in ("1", "true", "yes", "on") else 0
+
+
 def log_activity(conn, actor_id, action, details, clock=None):
     """Write an audit row inside the caller's active transaction."""
     conn.execute(
@@ -180,7 +217,9 @@ def book_lesson(
     if learner["course_vehicle_type"] is not None and vehicle["vehicle_type"] != learner["course_vehicle_type"]:
         return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
 
-    end_time = compute_end_time(start_time, learner["lesson_minutes"])
+    end_time, time_err = _validate_time_range(start_time, learner["lesson_minutes"])
+    if time_err:
+        return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(start_time, end_time):
         return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
 
@@ -629,8 +668,19 @@ def record_payment(
         return {"ok": False, "status": 409, "error": "Online payments are disabled"}
     if method not in METHOD_LABELS:
         return {"ok": False, "status": 409, "error": "Unsupported payment method"}
-    if amount_paid_paise is None or int(amount_paid_paise) <= 0:
-        return {"ok": False, "status": 409, "error": "amount_paid_paise must be greater than 0"}
+    for field_label, raw_val in (
+        ("school_fee_paise", school_fee_paise),
+        ("govt_rto_fee_paise", govt_rto_fee_paise),
+        ("amount_paid_paise", amount_paid_paise),
+    ):
+        if raw_val is None or isinstance(raw_val, (bool, float)):
+            return {"ok": False, "status": 400, "error": f"{field_label} must be an integer"}
+        try:
+            int_val = int(raw_val)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": 400, "error": f"{field_label} must be an integer"}
+        if int_val < 0 or (field_label == "amount_paid_paise" and int_val <= 0):
+            return {"ok": False, "status": 400, "error": "Payment amounts cannot be negative and amount paid must be greater than 0"}
 
     learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
     if learner is None:
@@ -861,14 +911,14 @@ def create_staff_account(conn, actor_id, name, phone, password, role, gender=Non
     phone = (phone or "").strip()
     password = password or ""
     role = (role or "").strip()
-    gender = (gender or "").strip().lower() or None
+    gender, gender_ok = _normalise_gender(gender)
 
     if role not in ("office_staff", "instructor"):
         return {"ok": False, "status": 409, "error": "Role must be office_staff or instructor"}
     if not name or not phone or not password:
         return {"ok": False, "status": 409, "error": "Name, phone, and password are required"}
-    if gender is not None and gender not in ("female", "male", "other"):
-        return {"ok": False, "status": 409, "error": "Invalid gender value"}
+    if not gender_ok:
+        return {"ok": False, "status": 400, "error": "Gender must be male, female, or other"}
 
     rate_val = None
     if hourly_rate not in (None, ""):
@@ -965,11 +1015,10 @@ def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, 
     """Add a lunch (default 60 min) or unavailable block inside the instructor's shift."""
     if block_type not in ("lunch", "unavailable"):
         return {"ok": False, "status": 409, "error": "Invalid block type"}
-    dur = int(duration_minutes) if duration_minutes else config.LUNCH_BLOCK_MINUTES
-    if dur <= 0:
-        return {"ok": False, "status": 409, "error": "Duration must be positive"}
-
-    end_time = compute_end_time(start_time, dur)
+    dur = int(duration_minutes) if duration_minutes not in (None, "") else config.LUNCH_BLOCK_MINUTES
+    end_time, time_err = _validate_time_range(start_time, dur)
+    if time_err:
+        return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(start_time, end_time):
         return {"ok": False, "status": 409, "error": "Block must be within 06:00 to 20:00"}
     if not _check_instructor_shift(conn, instructor_id, block_date, start_time, end_time):
@@ -1288,7 +1337,9 @@ def move_lesson(
     if learner["course_vehicle_type"] is not None and vehicle["vehicle_type"] != learner["course_vehicle_type"]:
         return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
 
-    new_end_time = compute_end_time(new_start_time, learner["lesson_minutes"])
+    new_end_time, time_err = _validate_time_range(new_start_time, learner["lesson_minutes"])
+    if time_err:
+        return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(new_start_time, new_end_time):
         return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
     if not _check_instructor_shift(conn, target_inst_id, new_date, new_start_time, new_end_time):
@@ -1423,7 +1474,9 @@ def book_trial_from_enquiry(
     if course["vehicle_type"] is not None and vehicle["vehicle_type"] != course["vehicle_type"]:
         return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
 
-    end_time = compute_end_time(start_time, course["lesson_minutes"])
+    end_time, time_err = _validate_time_range(start_time, course["lesson_minutes"])
+    if time_err:
+        return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(start_time, end_time):
         return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
     if not _check_instructor_shift(conn, instructor_id, lesson_date, start_time, end_time):
@@ -2164,17 +2217,20 @@ def get_reminders(conn, today=None, window_days=None):
     }
 
 
-def register_pending_user(conn, name, phone, password, role, clock=None):
+def register_pending_user(conn, name, phone, password, role, gender=None, clock=None):
     """Self-register a pending learner or parent account (D-32, REQ-REG-01)."""
     name = (name or "").strip()
     phone = (phone or "").strip()
     password = password or ""
     role = (role or "").strip()
+    gender_val, gender_ok = _normalise_gender(gender)
 
     if role not in ("learner", "parent"):
         return {"ok": False, "status": 409, "error": "Self-registration is allowed only for learner or parent"}
     if not name or not phone or not password:
         return {"ok": False, "status": 409, "error": "Name, phone, and password are required"}
+    if not gender_ok:
+        return {"ok": False, "status": 400, "error": "Gender must be male, female, or other"}
 
     existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
     if existing is not None:
@@ -2183,10 +2239,10 @@ def register_pending_user(conn, name, phone, password, role, clock=None):
     try:
         cursor = conn.execute(
             """
-            INSERT INTO users (name, phone, password_hash, role, approval_status)
-            VALUES (?, ?, ?, ?, 'pending')
+            INSERT INTO users (name, phone, password_hash, role, gender, approval_status)
+            VALUES (?, ?, ?, ?, ?, 'pending')
             """,
-            (name, phone, generate_password_hash(password), role),
+            (name, phone, generate_password_hash(password), role, gender_val),
         )
         user_id = cursor.lastrowid
         log_activity(conn, user_id, "register_user", f"user_id={user_id} role={role} status=pending", clock=clock)
@@ -2224,6 +2280,7 @@ def register_applicant(
     phone,
     password,
     role,
+    gender=None,
     course_id=None,
     pickup_address=None,
     guardian_name=None,
@@ -2245,11 +2302,15 @@ def register_applicant(
     phone = (phone or "").strip()
     password = password or ""
     role = (role or "").strip()
+    gender_val, gender_ok = _normalise_gender(gender)
+    has_ll_flag = _as_flag(has_existing_ll)
 
     if role not in ("learner", "parent"):
         return {"ok": False, "status": 409, "error": "Self-registration is allowed only for learner or parent"}
     if not name or not phone or not password:
         return {"ok": False, "status": 409, "error": "Name, phone, and password are required"}
+    if not gender_ok:
+        return {"ok": False, "status": 400, "error": "Gender must be male, female, or other"}
 
     existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
     if existing is not None:
@@ -2274,8 +2335,8 @@ def register_applicant(
 
         ll_num = (ll_number or "").strip() or None
         ll_date = (ll_issue_date or "").strip() or None
-        if has_existing_ll and (not ll_num or not ll_date):
-            return {"ok": False, "status": 409, "error": "LL number and issue date are required when you have an existing LL"}
+        if has_ll_flag and (not ll_num or not ll_date):
+            return {"ok": False, "status": 400, "error": "LL number and issue date are required when you have an existing LL"}
 
         req_docs, req_sig, req_consent = required_registration_items(selected_course["name"])
         doc_labels = {"id_proof": "ID proof", "address_proof": "address proof", "photo": "photo"}
@@ -2304,10 +2365,10 @@ def register_applicant(
     try:
         u_cur = conn.execute(
             """
-            INSERT INTO users (name, phone, password_hash, role, approval_status)
-            VALUES (?, ?, ?, ?, 'pending')
+            INSERT INTO users (name, phone, password_hash, role, gender, approval_status)
+            VALUES (?, ?, ?, ?, ?, 'pending')
             """,
-            (name, phone, generate_password_hash(password), role),
+            (name, phone, generate_password_hash(password), role, gender_val),
         )
         user_id = u_cur.lastrowid
 
@@ -2317,9 +2378,9 @@ def register_applicant(
             pickup = (pickup_address or "").strip() or None
             g_name = (guardian_name or "").strip() or None
             g_phone = (guardian_phone or "").strip() or None
-            ll_num = (ll_number or "").strip() or None if has_existing_ll else None
-            ll_date = (ll_issue_date or "").strip() or None if has_existing_ll else None
-            stage = "ll_issued" if has_existing_ll else "enrolled"
+            ll_num = (ll_number or "").strip() or None if has_ll_flag else None
+            ll_date = (ll_issue_date or "").strip() or None if has_ll_flag else None
+            stage = "ll_issued" if has_ll_flag else "enrolled"
 
             l_cur = conn.execute(
                 """
@@ -2346,7 +2407,7 @@ def register_applicant(
                     g_phone,
                     pv,
                     pw,
-                    1 if has_existing_ll else 0,
+                    has_ll_flag,
                     1 if consent_accepted else 0,
                     now_str if consent_accepted else None,
                     1 if consent_accepted else 0,

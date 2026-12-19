@@ -130,7 +130,7 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
         )
         self.assertEqual(no_consent.status_code, 409)
 
-        # Existing LL = yes without LL number / issue date -> 409
+        # Existing LL = yes without LL number / issue date -> 400 (REQ-DB-02, D-61)
         bad_ll = self.client.post(
             "/register",
             data={
@@ -149,7 +149,7 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
             content_type="multipart/form-data",
             headers={"Accept": "application/json"},
         )
-        self.assertEqual(bad_ll.status_code, 409)
+        self.assertEqual(bad_ll.status_code, 400)
 
         # Complete Car Learner registration persists all fields, locks enrolment, logs activity
         ok = self.client.post(

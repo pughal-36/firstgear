@@ -5,7 +5,15 @@ from pathlib import Path
 
 import config
 import db
+import rules
 import seed
+from app import create_app
+
+
+SIG_DATA_URL = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
 
 
 class TestDbIntegrity(unittest.TestCase):
@@ -166,6 +174,116 @@ class TestDbIntegrity(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
+
+    def test_req_db_02_app_normalises_gender_and_returns_400_for_invalid_inputs(self):
+        conn = db.get_db(self.db_path)
+        try:
+            tw_id = conn.execute("SELECT id FROM courses WHERE name = 'Two-Wheeler'").fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            veh_id = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter' ORDER BY id LIMIT 1").fetchone()["id"]
+        finally:
+            conn.close()
+
+        app = create_app(db_path=self.db_path, testing=True)
+        client = app.test_client()
+
+        # Gender 'Female' from /register form is normalised to 'female' and succeeds
+        ok_resp = client.post(
+            "/register",
+            data={
+                "name": "Gender Mixed Case (OPEN)",
+                "phone": "OPEN-REG-G1",
+                "password": "pw123",
+                "role": "learner",
+                "gender": "Female",
+                "course_id": tw_id,
+                "has_existing_ll": "no",
+                "signature_data": SIG_DATA_URL,
+                "consent_accepted": "1",
+            },
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(ok_resp.status_code, 200, ok_resp.get_data(as_text=True))
+
+        conn = db.get_db(self.db_path)
+        try:
+            u = conn.execute("SELECT gender FROM users WHERE phone = 'OPEN-REG-G1'").fetchone()
+            self.assertEqual(u["gender"], "female")
+        finally:
+            conn.close()
+
+        # Invalid gender -> 400 (not 500)
+        bad_gender = client.post(
+            "/register",
+            data={
+                "name": "Bad Gender",
+                "phone": "OPEN-REG-GBAD",
+                "password": "pw123",
+                "role": "learner",
+                "gender": "robot",
+                "course_id": tw_id,
+                "has_existing_ll": "no",
+                "signature_data": SIG_DATA_URL,
+                "consent_accepted": "1",
+            },
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(bad_gender.status_code, 400)
+
+        # has_existing_ll=yes without ll_number -> 400 (not 500)
+        bad_ll = client.post(
+            "/register",
+            data={
+                "name": "LL Missing",
+                "phone": "OPEN-REG-LLBAD",
+                "password": "pw123",
+                "role": "learner",
+                "course_id": tw_id,
+                "has_existing_ll": "yes",
+                "signature_data": SIG_DATA_URL,
+                "consent_accepted": "1",
+            },
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(bad_ll.status_code, 400)
+
+        # Negative payment and bad time order -> 400
+        client.post("/login", data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
+        conn = db.get_db(self.db_path)
+        try:
+            lid = conn.execute("SELECT id FROM learners LIMIT 1").fetchone()["id"]
+            conn.execute("UPDATE learners SET assigned_instructor_id = ? WHERE id = ?", (inst_id, lid))
+            conn.commit()
+        finally:
+            conn.close()
+
+        bad_pay = client.post(
+            "/payments",
+            json={
+                "learner_id": lid,
+                "school_fee_paise": -100,
+                "govt_rto_fee_paise": 0,
+                "amount_paid_paise": 100,
+                "method": "cash",
+            },
+        )
+        self.assertEqual(bad_pay.status_code, 400)
+
+        bad_time = client.post(
+            "/lessons",
+            json={
+                "learner_id": lid,
+                "instructor_id": inst_id,
+                "vehicle_id": veh_id,
+                "lesson_date": "2026-12-20",
+                "start_time": "23:45",
+                "lesson_type": "driving",
+            },
+        )
+        self.assertEqual(bad_time.status_code, 400)
 
 
 if __name__ == "__main__":

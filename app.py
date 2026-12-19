@@ -302,6 +302,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 phone=data.get("phone"),
                 password=data.get("password"),
                 role=role,
+                gender=data.get("gender"),
                 course_id=data.get("course_id") or None,
                 pickup_address=data.get("pickup_address"),
                 guardian_name=data.get("guardian_name"),
@@ -744,21 +745,32 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         try:
             if request.method == "POST":
                 data = request.get_json(silent=True) if request.is_json else request.form
-                school_paise = (
-                    int(data["school_fee_paise"])
-                    if "school_fee_paise" in data and data.get("school_fee_paise") not in (None, "")
-                    else rules.to_paise(data.get("school_fee", 0) or 0)
-                )
-                govt_paise = (
-                    int(data["govt_rto_fee_paise"])
-                    if "govt_rto_fee_paise" in data and data.get("govt_rto_fee_paise") not in (None, "")
-                    else rules.to_paise(data.get("govt_rto_fee", 0) or 0)
-                )
-                paid_paise = (
-                    int(data["amount_paid_paise"])
-                    if "amount_paid_paise" in data and data.get("amount_paid_paise") not in (None, "")
-                    else rules.to_paise(data["amount_paid"])
-                )
+
+                def _read_paise(paise_key, rupee_key, default_zero=True):
+                    if paise_key in data and data.get(paise_key) not in (None, ""):
+                        raw = data[paise_key]
+                        if isinstance(raw, (bool, float)):
+                            raise ValueError(f"{paise_key} must be an integer")
+                        if isinstance(raw, str) and "." in raw:
+                            raise ValueError(f"{paise_key} must be an integer")
+                        return int(raw)
+                    raw_r = data.get(rupee_key)
+                    if raw_r in (None, ""):
+                        if default_zero:
+                            return 0
+                        raise ValueError(f"{rupee_key} is required")
+                    return rules.to_paise(raw_r)
+
+                try:
+                    school_paise = _read_paise("school_fee_paise", "school_fee", default_zero=True)
+                    govt_paise = _read_paise("govt_rto_fee_paise", "govt_rto_fee", default_zero=True)
+                    paid_paise = _read_paise("amount_paid_paise", "amount_paid", default_zero=False)
+                except Exception as exc:
+                    if _wants_json():
+                        return jsonify({"ok": False, "status": 400, "error": str(exc)}), 400
+                    flash(str(exc), "danger")
+                    return redirect(url_for("record_payment_route"))
+
                 res = rules.record_payment(
                     conn,
                     actor_id=g.current_user["id"],
