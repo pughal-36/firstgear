@@ -37,18 +37,17 @@ def _get_nav_links(role):
     if role == "owner":
         links.extend(
             [
+                {"label": "Owner", "url": "/owner"},
+                {"label": "Reports", "url": "/owner/reports"},
+                {"label": "Staff", "url": "/staff"},
+                {"label": "Vehicles", "url": "/vehicles"},
                 {"label": "Bookings", "url": "/bookings"},
-                {"label": "Calendar", "url": "/calendar"},
                 {"label": "Enquiries", "url": "/enquiries"},
                 {"label": "Enrolment", "url": "/enrol"},
                 {"label": "Progress", "url": "/progress"},
                 {"label": "Payments", "url": "/payments"},
-                {"label": "Vehicles", "url": "/vehicles"},
                 {"label": "Reminders", "url": "/reminders"},
                 {"label": "RTO", "url": "/rto"},
-                {"label": "Owner", "url": "/owner"},
-                {"label": "Reports", "url": "/owner/reports"},
-                {"label": "Staff", "url": "/staff"},
                 {"label": "Backups", "url": "/backups"},
             ]
         )
@@ -741,7 +740,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         return render_template("backups.html", user=g.current_user, backups=backups), 200
 
     @app.route("/calendar")
-    @require_role("owner", "office_staff", "instructor")
+    @require_role("office_staff", "instructor")
     def calendar_page():
         view = request.args.get("view", "day")
         if view not in ("day", "week"):
@@ -787,7 +786,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         )
 
     @app.route("/calendar/blocks", methods=["POST"])
-    @require_role("owner", "office_staff", "instructor")
+    @require_role("office_staff", "instructor")
     def add_calendar_block_route():
         data = request.get_json(silent=True) if request.is_json else request.form
         instructor_id = int(data.get("instructor_id") or g.current_user["id"])
@@ -821,7 +820,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         return redirect(url_for("calendar_page", view="day", date=block_date, instructor_id=instructor_id))
 
     @app.route("/calendar/blocks/<int:block_id>/delete", methods=["POST"])
-    @require_role("owner", "office_staff", "instructor")
+    @require_role("office_staff", "instructor")
     def delete_calendar_block_route(block_id):
         limit = g.current_user["id"] if g.current_user["role"] == "instructor" else None
         conn = _get_conn(app)

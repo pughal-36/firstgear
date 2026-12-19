@@ -127,7 +127,6 @@ class TestRemindersFleetAndRtoUI(unittest.TestCase):
         owner_pages = [
             "/dashboard",
             "/bookings",
-            "/calendar",
             "/enquiries",
             "/enrol",
             "/progress",
