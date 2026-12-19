@@ -69,5 +69,5 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-SET-01 | App runs offline. | Pages load with Wi-Fi off. Bootstrap loads from `static/`. | Draft |
+| REQ-SET-01 | App runs offline. | Pages load with Wi-Fi off. Bootstrap loads from `static/`. | Done |
 | REQ-SET-02 | Seed script creates courses, demo users, and vehicles. | Re-running it rebuilds the database. | Done |
