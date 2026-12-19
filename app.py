@@ -43,6 +43,109 @@ def _get_clock(app):
     return None
 
 
+def _form_dict(data):
+    """Convert submitted form/JSON payload into a plain dict with string values."""
+    if data is None:
+        return {}
+    return {k: ("" if v is None else str(v)) for k, v in data.items()}
+
+
+def _safe_int(data, key, label=None):
+    """Parse a required integer field cleanly, raising ValueError (HTTP 400) if missing/bad."""
+    raw = data.get(key) if data is not None else None
+    if raw is None or isinstance(raw, bool):
+        raise ValueError(f"Invalid {label or key}")
+    if isinstance(raw, float) or (isinstance(raw, str) and (not raw.strip() or "." in raw)):
+        raise ValueError(f"Invalid {label or key}")
+    try:
+        return int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid {label or key}") from exc
+
+
+def _infer_error_field(message):
+    """Best-effort mapping from a validation error message to the offending field name."""
+    msg = (message or "").lower()
+    if "ll number" in msg or "issue date" in msg:
+        return "ll_number"
+    if "phone" in msg:
+        return "phone"
+    if "password" in msg:
+        return "password"
+    if "gender" in msg:
+        return "gender"
+    if "signature" in msg:
+        return "signature_data"
+    if "consent" in msg:
+        return "consent_accepted"
+    if "id proof" in msg:
+        return "id_proof"
+    if "address proof" in msg:
+        return "address_proof"
+    if "photo" in msg:
+        return "photo"
+    if "documents must be verified" in msg:
+        return "docs_verified"
+    if "hourly rate" in msg:
+        return "hourly_rate"
+    if "course" in msg:
+        return "course_id"
+    if "source" in msg:
+        return "source"
+    if "interest" in msg:
+        return "interest"
+    if "rating" in msg or "skill" in msg:
+        return "skill_notes"
+    if "stage" in msg:
+        return "stage"
+    if "amount" in msg or "paise" in msg or "fee" in msg:
+        return "amount_paid"
+    if "instructor" in msg:
+        return "instructor_id"
+    if "vehicle" in msg or "backup" in msg:
+        return "vehicle_id"
+    if "06:00 to 20:00" in msg or "shift" in msg or "blocked" in msg or "booked" in msg or "start_time" in msg or "end_time" in msg:
+        return "start_time"
+    if "file" in msg or "pdf" in msg:
+        return "file"
+    if "date" in msg or "time" in msg:
+        return "date"
+    if "role" in msg:
+        return "role"
+    if "name" in msg:
+        return "name"
+    return None
+
+
+def _render_form_error(
+    template,
+    form_data,
+    error_message,
+    error_field=None,
+    status=400,
+    has_files=False,
+    active_form=None,
+    **context,
+):
+    """Re-render a template with HTTP 400, sticky form values, inline field error, and file notice (D-62)."""
+    fdata = _form_dict(form_data)
+    eff_field = error_field or _infer_error_field(error_message)
+    ferrs = {eff_field: error_message} if eff_field else {}
+    file_notice = "Please reattach your files." if has_files else None
+    return (
+        render_template(
+            template,
+            error=error_message,
+            form_data=fdata,
+            field_errors=ferrs,
+            file_notice=file_notice,
+            active_form=active_form,
+            **context,
+        ),
+        status,
+    )
+
+
 def _get_nav_links(role, demo_clock_enabled=False):
     """Return role-filtered navigation items (REQ-NAV-01, D-34, D-36)."""
     if role == "learner":
@@ -181,13 +284,20 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
 
     @app.context_processor
     def inject_nav():
+        base = {
+            "demo_clock_iso": app.config.get("DEMO_CLOCK_ISO"),
+            "form_data": {},
+            "field_errors": {},
+            "error": None,
+            "file_notice": None,
+            "active_form": None,
+        }
         user = g.get("current_user")
         if not user:
-            return {"nav_links": [], "demo_clock_iso": app.config.get("DEMO_CLOCK_ISO")}
-        return {
-            "nav_links": _get_nav_links(user["role"], demo_clock_enabled=app.config["DEMO_LOGINS_ENABLED"]),
-            "demo_clock_iso": app.config.get("DEMO_CLOCK_ISO"),
-        }
+            base["nav_links"] = []
+            return base
+        base["nav_links"] = _get_nav_links(user["role"], demo_clock_enabled=app.config["DEMO_LOGINS_ENABLED"])
+        return base
 
     @app.route("/health")
     def health():
