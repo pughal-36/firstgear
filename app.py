@@ -161,6 +161,16 @@ def create_app(db_path=None, testing=False):
             conn.close()
         return jsonify(res), res["status"]
 
+    @app.route("/lessons/<int:lesson_id>/cancel", methods=["POST"])
+    @require_role("owner", "office_staff", "learner")
+    def cancel_lesson_route(lesson_id):
+        conn = _get_conn(app)
+        try:
+            res = rules.cancel_lesson(conn, actor_id=g.current_user["id"], lesson_id=lesson_id)
+        finally:
+            conn.close()
+        return jsonify(res), res["status"]
+
     return app
 
 

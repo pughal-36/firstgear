@@ -147,22 +147,44 @@ def book_lesson(
         if _has_overlap(conn, "vehicle_id", vehicle_id, lesson_date, start_time, end_time):
             return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
 
+        is_extra = 0
+        extra_fee = 0
+        actual_type = lesson_type
+        decrement_count = False
+        if lesson_type == "extra":
+            is_extra = 1
+            extra_fee = learner["extra_lesson_rate"]
+        elif lesson_type in ("driving", "simulator") and learner["remaining_lessons"] is not None:
+            if learner["remaining_lessons"] <= 0:
+                actual_type = "extra"
+                is_extra = 1
+                extra_fee = learner["extra_lesson_rate"]
+            else:
+                decrement_count = True
+
         cursor = conn.execute(
             """
             INSERT INTO lessons (
                 learner_id, instructor_id, vehicle_id, lesson_type,
                 lesson_date, start_time, end_time, status, is_extra
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'booked', 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'booked', ?)
             """,
-            (learner_id, instructor_id, vehicle_id, lesson_type, lesson_date, start_time, end_time),
+            (learner_id, instructor_id, vehicle_id, actual_type, lesson_date, start_time, end_time, is_extra),
         )
         lesson_id = cursor.lastrowid
+        if decrement_count:
+            conn.execute(
+                "UPDATE learners SET remaining_lessons = remaining_lessons - 1 WHERE id = ?",
+                (learner_id,),
+            )
+
+        extra_note = f" extra_fee={int(extra_fee)}" if is_extra else ""
         log_activity(
             conn,
             actor_id,
             "book_lesson",
-            f"lesson_id={lesson_id} learner_id={learner_id} instructor_id={instructor_id} vehicle_id={vehicle_id} {lesson_date} {start_time}-{end_time}",
+            f"lesson_id={lesson_id} learner_id={learner_id} instructor_id={instructor_id} vehicle_id={vehicle_id} type={actual_type} {lesson_date} {start_time}-{end_time}{extra_note}",
         )
         conn.commit()
     except Exception:
@@ -170,4 +192,57 @@ def book_lesson(
         raise
 
     lesson = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
-    return {"ok": True, "status": 200, "lesson": lesson}
+    result = {"ok": True, "status": 200, "lesson": lesson}
+    if is_extra:
+        result["extra_fee"] = extra_fee
+    return result
+
+
+def cancel_lesson(conn, actor_id, lesson_id, now=None):
+    """Cancel a booked lesson; >=3h ahead restores count and frees slot, <3h keeps both."""
+    current_dt = now if now is not None else datetime.now()
+    lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+    if lesson is None:
+        return {"ok": False, "status": 404, "error": "Lesson not found"}
+    if lesson["status"] != "booked":
+        return {"ok": False, "status": 409, "error": "Only booked lessons can be cancelled"}
+
+    start_dt = datetime.strptime(f"{lesson['lesson_date']} {lesson['start_time']}", "%Y-%m-%d %H:%M")
+    hours_until = (start_dt - current_dt).total_seconds() / 3600.0
+    restore_count = False
+
+    if hours_until >= 3.0:
+        new_status = "cancelled"
+        if lesson["is_extra"] == 0 and lesson["lesson_type"] in ("driving", "simulator"):
+            learner = conn.execute(
+                "SELECT remaining_lessons FROM learners WHERE id = ?",
+                (lesson["learner_id"],),
+            ).fetchone()
+            if learner is not None and learner["remaining_lessons"] is not None:
+                restore_count = True
+    else:
+        new_status = "cancelled_late"
+
+    try:
+        conn.execute(
+            "UPDATE lessons SET status = ? WHERE id = ?",
+            (new_status, lesson_id),
+        )
+        if restore_count:
+            conn.execute(
+                "UPDATE learners SET remaining_lessons = remaining_lessons + 1 WHERE id = ?",
+                (lesson["learner_id"],),
+            )
+        log_activity(
+            conn,
+            actor_id,
+            "cancel_lesson",
+            f"lesson_id={lesson_id} status={new_status} restored={restore_count}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
+    return {"ok": True, "status": 200, "lesson": updated, "restored": restore_count}
