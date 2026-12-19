@@ -1,0 +1,138 @@
+from functools import wraps
+
+from flask import (
+    Flask,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash
+
+import config
+import db
+
+
+def _get_conn(app):
+    return db.get_db(app.config["DB_PATH"])
+
+
+def require_role(*allowed_roles):
+    """Require a logged-in user whose role in the database matches allowed_roles."""
+
+    def decorator(view_func):
+        @wraps(view_func)
+        def wrapped(*args, **kwargs):
+            user_id = session.get("user_id")
+            if not user_id:
+                if request.is_json:
+                    return jsonify({"error": "Authentication required"}), 401
+                return render_template("error.html", code=401, message="Please log in to continue."), 401
+
+            conn = _get_conn(wrapped_app_ref())
+            try:
+                user = conn.execute(
+                    "SELECT id, name, phone, role, gender, hourly_rate FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+
+            if user is None:
+                session.clear()
+                if request.is_json:
+                    return jsonify({"error": "Authentication required"}), 401
+                return render_template("error.html", code=401, message="Please log in to continue."), 401
+
+            if allowed_roles and user["role"] not in allowed_roles:
+                if request.is_json:
+                    return jsonify({"error": "Forbidden"}), 403
+                return render_template("error.html", code=403, message="You do not have permission to view this page."), 403
+
+            g.current_user = dict(user)
+            return view_func(*args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
+def wrapped_app_ref():
+    from flask import current_app
+
+    return current_app
+
+
+def create_app(db_path=None, testing=False):
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = config.SECRET_KEY
+    app.config["ONLINE_PAYMENTS_ENABLED"] = config.ONLINE_PAYMENTS_ENABLED
+    app.config["GST_RATE"] = config.GST_RATE
+    app.config["DB_PATH"] = db_path if db_path is not None else db.DATABASE
+    app.config["TESTING"] = testing
+
+    @app.route("/health")
+    def health():
+        return jsonify({"status": "ok"}), 200
+
+    @app.route("/")
+    def index():
+        if session.get("user_id"):
+            return redirect(url_for("dashboard"))
+        return redirect(url_for("login"))
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "GET":
+            return render_template("login.html", error=None), 200
+
+        payload = request.get_json(silent=True) if request.is_json else request.form
+        phone = (payload.get("phone") or "").strip()
+        password = payload.get("password") or ""
+
+        conn = _get_conn(app)
+        try:
+            user = conn.execute(
+                "SELECT id, name, phone, password_hash, role FROM users WHERE phone = ?",
+                (phone,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+        if user is None or not check_password_hash(user["password_hash"], password):
+            if request.is_json:
+                return jsonify({"error": "Invalid phone or password"}), 401
+            return render_template("login.html", error="Invalid phone or password."), 401
+
+        session.clear()
+        session["user_id"] = user["id"]
+        if request.is_json:
+            return jsonify({"user_id": user["id"], "role": user["role"]}), 200
+        return redirect(url_for("dashboard"))
+
+    @app.route("/logout", methods=["POST"])
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/dashboard")
+    @require_role()
+    def dashboard():
+        return render_template("dashboard.html", user=g.current_user), 200
+
+    @app.route("/owner")
+    @require_role("owner")
+    def owner_home():
+        return render_template("owner.html", user=g.current_user, summary=None), 200
+
+    return app
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    app.run(debug=False)

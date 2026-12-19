@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }} — FirstGear{% endblock %}
+{% block content %}
+<div class="alert alert-warning" role="alert">
+  <h1 class="h5 mb-1">HTTP {{ code }}</h1>
+  <p class="mb-2">{{ message }}</p>
+  <a href="{{ url_for('login') }}" class="btn btn-sm btn-outline-dark">Go to login</a>
+</div>
+{% endblock %}

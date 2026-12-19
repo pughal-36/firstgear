@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Owner Summary — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Owner Summary</h1>
+{% if summary %}
+<div class="row g-3">
+  <div class="col-md-6">
+    <div class="card shadow-sm">
+      <div class="card-header">Income per Course ({{ summary.month }})</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Course</th><th class="text-end">Total Paid</th></tr></thead>
+          <tbody>
+            {% for row in summary.income_per_course %}
+            <tr><td>{{ row.course_name }}</td><td class="text-end">{{ "%.2f"|format(row.total_paid) }}</td></tr>
+            {% else %}
+            <tr><td colspan="2" class="text-muted text-center">No payments for this month.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm">
+      <div class="card-header">Lessons / Cost per Car ({{ summary.month }})</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Vehicle</th><th class="text-end">Hours</th><th class="text-end">Est. Cost</th></tr></thead>
+          <tbody>
+            {% for row in summary.cost_per_car %}
+            <tr>
+              <td>{{ row.label }}</td>
+              <td class="text-end">{{ "%.2f"|format(row.hours) }}</td>
+              <td class="text-end">{{ "%.2f"|format(row.cost) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-muted text-center">No car lessons for this month.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-secondary">Summary will load here once monthly data is available.</div>
+{% endif %}
+{% endblock %}

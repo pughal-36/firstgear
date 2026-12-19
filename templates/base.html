@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}FirstGear Driving School{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
+  </head>
+  <body class="bg-light">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+      <div class="container">
+        <a class="navbar-brand fw-semibold" href="{{ url_for('index') }}">FirstGear</a>
+        {% if g.get('current_user') %}
+        <div class="d-flex align-items-center gap-3 text-light">
+          <span class="small">{{ g.current_user.name }} ({{ g.current_user.role }})</span>
+          <form method="post" action="{{ url_for('logout') }}" class="m-0">
+            <button type="submit" class="btn btn-outline-light btn-sm">Log out</button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+    </nav>
+    <main class="container pb-5">
+      {% block content %}{% endblock %}
+    </main>
+    <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+  </body>
+</html>
