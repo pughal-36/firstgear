@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% import "_form_helpers.html" as fh %}
-{% block title %}Fleet &amp; Vehicle Papers — FirstGear{% endblock %}
+{% block title %}Fleet &amp; Maintenance — FirstGear{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Fleet, Vehicle Papers &amp; Breakdown Recovery</h1>
+<h1 class="h4 mb-3">Fleet, Vehicle Papers &amp; Maintenance</h1>
 <p class="text-muted small mb-3">Insurance and service dates due within <strong>{{ window_days }} days</strong> (or overdue) are flagged (D-18).</p>
 
 {{ fh.form_alerts(error, file_notice) }}
@@ -18,7 +18,7 @@
           <th>Reg No</th>
           <th>Status</th>
           <th>Papers (Insurance / Service)</th>
-          <th>Breakdown Recovery</th>
+          <th>Maintenance Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -28,8 +28,14 @@
           <td class="small">{{ v.vehicle_type }}</td>
           <td class="small">{{ v.reg_no }}</td>
           <td class="small">
-            <span class="badge {% if v.status == 'active' %}text-bg-success{% else %}text-bg-danger{% endif %}">{{ v.status }}</span>
+            <span class="badge {% if v.status == 'active' %}text-bg-success{% else %}text-bg-danger{% endif %}">{{ v.status_label }}</span>
+            {% if v.status == 'maintenance' and v.maintenance_reason_label %}
+              <span class="badge text-bg-secondary">{{ v.maintenance_reason_label }}</span>
+            {% endif %}
             {% if v.flagged %}<span class="badge text-bg-warning">Due Soon</span>{% endif %}
+            {% if v.status == 'maintenance' and v.maintenance_notes %}
+              <div class="text-muted small mt-1">{{ v.maintenance_notes }}</div>
+            {% endif %}
           </td>
           <td>
             {% set p_fd = form_data if active_form == ('papers_' ~ v.id) else {} %}
@@ -48,15 +54,23 @@
             {% set b_active = (active_form == ('maintenance_' ~ v.id) or active_form == ('breakdown_' ~ v.id)) %}
             {% set b_fd = form_data if b_active else {} %}
             {% set b_err = field_errors if b_active else {} %}
-            <form method="post" action="{{ url_for('owner.vehicle_breakdown_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+            {% set sel_reason = fh.val(b_fd, 'reason', 'breakdown') %}
+            <form method="post" action="{{ url_for('owner.vehicle_maintenance_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+              <select name="reason" class="form-select form-select-sm" style="width: 145px;">
+                {% for r_key, r_label in maintenance_reasons %}
+                <option value="{{ r_key }}"{% if sel_reason == r_key %} selected{% endif %}>{{ r_label }}</option>
+                {% endfor %}
+              </select>
               <input type="date" name="incident_date" value="{{ fh.val(b_fd, 'incident_date', today) }}" class="form-control form-control-sm" style="width: 130px;" required>
               <input type="time" name="incident_time" value="{{ fh.val(b_fd, 'incident_time', '07:00') }}" class="form-control form-control-sm" style="width: 90px;" required>
-              <input type="text" name="notes" placeholder="Reason" value="{{ fh.val(b_fd, 'notes') }}" class="form-control form-control-sm" style="width: 110px;">
-              <button type="submit" class="btn btn-danger btn-sm">Report Breakdown</button>
+              <input type="text" name="notes" placeholder="Notes" value="{{ fh.val(b_fd, 'notes') }}" class="form-control form-control-sm" style="width: 110px;">
+              <button type="submit" class="btn btn-danger btn-sm">Set Maintenance</button>
             </form>
             {{ fh.field_error(b_err, 'vehicle_id') }}
             {% else %}
-            <span class="small text-muted">Out of service</span>
+            <form method="post" action="{{ url_for('owner.vehicle_activate_route', vehicle_id=v.id) }}" class="m-0">
+              <button type="submit" class="btn btn-outline-success btn-sm">Set Active</button>
+            </form>
             {% endif %}
           </td>
         </tr>
@@ -67,10 +81,10 @@
 </div>
 
 <div class="card shadow-sm">
-  <div class="card-header fw-semibold">Recent Breakdown Incidents ({{ incidents|length }})</div>
+  <div class="card-header fw-semibold">Recent Maintenance &amp; Incident Log ({{ incidents|length }})</div>
   <div class="table-responsive">
     <table class="table table-sm table-striped mb-0">
-      <thead><tr><th>Date</th><th>Time</th><th>Vehicle</th><th>First Backup</th><th>Notes</th></tr></thead>
+      <thead><tr><th>Date</th><th>Time</th><th>Vehicle</th><th>First Reassigned Vehicle</th><th>Notes</th></tr></thead>
       <tbody>
         {% for inc in incidents %}
         <tr>
@@ -81,7 +95,7 @@
           <td class="small">{{ inc.notes or '—' }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="text-muted text-center small">No breakdown incidents logged.</td></tr>
+        <tr><td colspan="5" class="text-muted text-center small">No maintenance incidents logged.</td></tr>
         {% endfor %}
       </tbody>
     </table>

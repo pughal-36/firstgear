@@ -28,8 +28,24 @@ Place the compiled Bootstrap 5.3 release files (from getbootstrap.com, not the s
 
 Verify the first line of `static/css/bootstrap.min.css` starts with `Bootstrap v5.3` and record both SHA256 hashes in `docs/specs/06-decision-log.md` (`D-13`).
 
+## Database Init and Reset Commands
+
+```powershell
+# Initialize schema + indexes without wiping existing data
+python db.py init
+flask --app app.py init-db
+
+# Reset database cleanly (base everyday data, 0 learners)
+python db.py reset
+flask --app app.py reset-db
+
+# Reset database with full demo scenarios
+python db.py reset --demo
+flask --app app.py reset-db --demo
+```
+
 ## Running Tests
 
 ```powershell
-python -m unittest discover -s tests
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```

@@ -8,15 +8,15 @@
 - `learner`: own lessons, RTO status, payment history.
 
 ## Entities
-- **users**: a person who can log in.
-- **courses**: fee and lesson rules. Refresher has no fixed count and no vehicle type.
-- **learners**: a user taking a course. Refresher lessons are recorded here too, with NULL counts.
-- **vehicles**: 12 cars and 6 scooters.
+- **users**: a person who can log in (authentication identity, role, approval status). Kept separate from `learners` so authentication concerns (credentials, roles across `owner`/`office_staff`/`instructor`/`parent`/`learner`, staff `hourly_rate`) stay decoupled from learner-specific training/RTO state (enrolment, `learner_code`, `application_no`, LL verification, course countdown). A `UNIQUE` constraint on `learners.user_id` enforces a clean 1-to-1 learner profile per learner user.
+- **courses**: fee (integer paise) and lesson rules. Refresher has no fixed count and no vehicle type.
+- **learners**: training profile (`learner_code` 4-digit unique numeric lookup code, `application_no` like `APP-2026-0001`, unique nullable `ll_number`, RTO stage, counts, documents/consent lock).
+- **vehicles**: 12 cars and 6 scooters, with `status IN ('active','maintenance')`, `maintenance_reason`, `maintenance_notes`, and paper expiry dates.
 - **instructor_shifts**: morning or evening shift per instructor per date.
 - **lessons**: one booked slot for one learner, one instructor, and one vehicle.
-- **payments**: one receipt per payment, with fee split.
-- **vehicle_incidents**: breakdown records.
-- **challans**: traffic fines.
+- **payments**: one receipt per payment, with integer paise fee split (`school_fee_paise`, `gst_amount_paise`, `govt_rto_fee_paise`, `amount_paid_paise`).
+- **vehicle_incidents**: maintenance & breakdown reassignment records.
+- **challans**: traffic fines stored in integer paise (`amount_paise`).
 - **activity_logs**: audit trail for every state change.
 
 ## Links

@@ -6,6 +6,57 @@
 
 {{ fh.form_alerts(error, file_notice) }}
 
+<div class="card shadow-sm mb-3">
+  <div class="card-header fw-semibold">Search Learners (Name, Phone, 4-Digit Code, or Application No)</div>
+  <div class="card-body">
+    <form method="get" action="{{ url_for('staff.bookings_page') }}" class="row g-2 align-items-center">
+      <input type="hidden" name="date" value="{{ selected_date }}">
+      <input type="hidden" name="course_id" value="{{ selected_course_id or '' }}">
+      {% if female_only %}<input type="hidden" name="female_only" value="1">{% endif %}
+      {% if selected_vehicle_type %}<input type="hidden" name="vehicle_type" value="{{ selected_vehicle_type }}">{% endif %}
+      <div class="col-md-7">
+        <input type="text" id="learner_search" name="q" value="{{ search_query }}"
+               class="form-control form-control-sm"
+               placeholder="Search by learner name, phone, 4-digit code (e.g. 1234), or APP-2026-0001...">
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-outline-primary btn-sm">Search Learners</button>
+      </div>
+      {% if search_query %}
+      <div class="col-auto">
+        <a href="{{ url_for('staff.bookings_page', date=selected_date, course_id=selected_course_id) }}" class="btn btn-outline-secondary btn-sm">Clear</a>
+      </div>
+      {% endif %}
+    </form>
+    {% if search_query %}
+    <div class="mt-3">
+      <div class="small text-muted mb-1">Matching learners for <strong>{{ search_query }}</strong> ({{ learners|length }}):</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered mb-0">
+          <thead class="table-light">
+            <tr><th>Code</th><th>Application No</th><th>Name</th><th>Phone</th><th>Course</th><th>Remaining</th></tr>
+          </thead>
+          <tbody>
+            {% for l in learners %}
+            <tr>
+              <td class="small"><code>{{ l.learner_code }}</code></td>
+              <td class="small"><code>{{ l.application_no }}</code></td>
+              <td class="small fw-semibold">{{ l.name }}</td>
+              <td class="small">{{ l.phone }}</td>
+              <td class="small">{{ l.course_name }}</td>
+              <td class="small">{{ l.remaining_lessons if l.remaining_lessons is not none else 'Pay per lesson' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-muted text-center small">No learners match &ldquo;{{ search_query }}&rdquo;.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
 <div class="card shadow-sm mb-4">
   <div class="card-header fw-semibold">Find Free Slots</div>
   <div class="card-body">
@@ -58,7 +109,7 @@
             {% set sel_bl = fh.val(bk_fd, 'learner_id') %}
             <select id="learner_id" name="learner_id" class="form-select form-select-sm{{ fh.invalid_cls(bk_err, 'learner_id') }}" required>
               {% for l in learners %}
-              <option value="{{ l.id }}"{% if sel_bl == (l.id|string) %} selected{% endif %}>{{ l.name }} — {{ l.course_name }} (rem: {{ l.remaining_lessons if l.remaining_lessons is not none else 'N/A' }})</option>
+              <option value="{{ l.id }}"{% if sel_bl == (l.id|string) %} selected{% endif %}>[{{ l.learner_code }}] {{ l.name }} ({{ l.application_no }}) — {{ l.course_name }} (rem: {{ l.remaining_lessons if l.remaining_lessons is not none else 'N/A' }})</option>
               {% endfor %}
             </select>
             {{ fh.field_error(bk_err, 'learner_id') }}
