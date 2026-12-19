@@ -63,7 +63,7 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-OWN-01 | Owner sees income per course and cost per car for the month. | Totals match the `payments` and `lessons` rows. Owner role only. | Draft |
+| REQ-OWN-01 | Owner sees income per course and cost per car for the month. | Totals match the `payments` and `lessons` rows. Owner role only. | Done |
 
 ## Setup (not a user requirement, tracked for the demo)
 

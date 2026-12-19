@@ -127,7 +127,17 @@ def create_app(db_path=None, testing=False):
     @app.route("/owner")
     @require_role("owner")
     def owner_home():
-        return render_template("owner.html", user=g.current_user, summary=None), 200
+        from datetime import date
+
+        month = request.args.get("month") or date.today().isoformat()[:7]
+        conn = _get_conn(app)
+        try:
+            summary = rules.get_owner_monthly_summary(conn, month)
+        finally:
+            conn.close()
+        if request.args.get("format") == "json":
+            return jsonify(summary), 200
+        return render_template("owner.html", user=g.current_user, summary=summary), 200
 
     @app.route("/instructors")
     @require_role("owner", "office_staff", "learner")

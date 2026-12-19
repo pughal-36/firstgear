@@ -656,3 +656,66 @@ def calculate_instructor_payout(conn, instructor_id, year_month):
         "hourly_rate": float(instructor["hourly_rate"]),
         "payout": payout,
     }
+
+
+def get_owner_monthly_summary(conn, year_month):
+    """Return income per course and completed-lesson cost per car for YYYY-MM."""
+    income_rows = conn.execute(
+        """
+        SELECT c.name AS course_name,
+               ROUND(SUM(p.school_fee), 2) AS school_fee,
+               ROUND(SUM(p.gst_amount), 2) AS gst_amount,
+               ROUND(SUM(p.govt_rto_fee), 2) AS govt_rto_fee,
+               ROUND(SUM(p.amount_paid), 2) AS total_paid
+        FROM payments p
+        JOIN learners l ON l.id = p.learner_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE p.paid_at LIKE ?
+        GROUP BY c.id, c.name
+        ORDER BY c.name
+        """,
+        (f"{year_month}-%",),
+    ).fetchall()
+
+    lesson_rows = conn.execute(
+        """
+        SELECT v.id AS vehicle_id, v.label, les.start_time, les.end_time, u.hourly_rate
+        FROM lessons les
+        JOIN vehicles v ON v.id = les.vehicle_id
+        JOIN users u ON u.id = les.instructor_id
+        WHERE v.vehicle_type = 'car' AND les.status = 'completed'
+          AND les.lesson_date LIKE ?
+        ORDER BY v.id, les.id
+        """,
+        (f"{year_month}-%",),
+    ).fetchall()
+
+    by_car = {}
+    for row in lesson_rows:
+        vid = row["vehicle_id"]
+        if vid not in by_car:
+            by_car[vid] = {
+                "vehicle_id": vid,
+                "label": row["label"],
+                "hours": 0.0,
+                "cost": 0.0,
+                "missing_rate_lessons": 0,
+            }
+        hours = (_to_minutes(row["end_time"]) - _to_minutes(row["start_time"])) / 60.0
+        by_car[vid]["hours"] += hours
+        if row["hourly_rate"] is None:
+            by_car[vid]["missing_rate_lessons"] += 1
+        else:
+            by_car[vid]["cost"] += hours * float(row["hourly_rate"])
+
+    cost_per_car = []
+    for entry in by_car.values():
+        entry["hours"] = round(entry["hours"], 2)
+        entry["cost"] = round(entry["cost"], 2)
+        cost_per_car.append(entry)
+
+    return {
+        "month": year_month,
+        "income_per_course": [dict(row) for row in income_rows],
+        "cost_per_car": cost_per_car,
+    }

@@ -18,6 +18,7 @@
 | D-14 | T0 | Stage 'failed' → 'ready_for_test' allowed for retest | From PDF retest rule | Locked |
 | D-15 | Step 2 | GST 18% on school fee only | Owner's rate. Owner to confirm with an accountant whether course fees are GST-inclusive or exclusive. | To confirm |
 | D-16 | T1 | `seed.py` uses `OPEN`-prefixed placeholders for names, phones, vehicle reg numbers, `fee=0` for unconfirmed courses, and `NULL` for hourly rates and insurance/service dates; shift windows set to morning `06:00-13:00` and evening `13:00-20:00` in `config.py` | Avoids inventing real data while keeping schema and demo runnable per `05-tasks.md` | Locked |
+| D-17 | T8 | Owner summary `cost_per_car` computes completed car-lesson hours × instructor `hourly_rate` and counts `missing_rate_lessons` when a rate is NULL | Fuel/maintenance tracking is out of scope for Round 2 | Locked |
 
 ## Open items (do not build until answered)
 1. GST rate per course.
