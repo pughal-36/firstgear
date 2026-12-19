@@ -1,4 +1,5 @@
 from functools import wraps
+from pathlib import Path
 
 from flask import (
     Flask,
@@ -8,6 +9,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     session,
     url_for,
 )
@@ -38,6 +40,7 @@ def _get_nav_links(role):
                 {"label": "Bookings", "url": "/bookings"},
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Enquiries", "url": "/enquiries"},
+                {"label": "Enrolment", "url": "/enrol"},
                 {"label": "Owner", "url": "/owner"},
                 {"label": "Staff", "url": "/staff"},
                 {"label": "Backups", "url": "/backups"},
@@ -49,12 +52,18 @@ def _get_nav_links(role):
                 {"label": "Bookings", "url": "/bookings"},
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Enquiries", "url": "/enquiries"},
+                {"label": "Enrolment", "url": "/enrol"},
             ]
         )
     elif role == "instructor":
         links.append({"label": "Calendar", "url": "/calendar"})
     elif role == "learner":
-        links.append({"label": "My Lessons", "url": "/my/lessons"})
+        links.extend(
+            [
+                {"label": "My Lessons", "url": "/my/lessons"},
+                {"label": "Documents", "url": "/my/documents"},
+            ]
+        )
     elif role == "parent":
         links.append({"label": "Lessons", "url": "/my/lessons"})
     return links
@@ -346,11 +355,11 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
             if learner is None:
                 return jsonify({"error": "Learner not found"}), 404
-            if g.current_user["role"] == "learner" and learner["user_id"] != g.current_user["id"]:
+            if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=True):
                 return jsonify({"error": "Forbidden"}), 403
             rto = None
             if learner["ll_issue_date"]:
-                rto = rules.ll_expiry_status(learner["ll_issue_date"])
+                rto = rules.ll_expiry_status(learner["ll_issue_date"], today=rules.today_ist(app.config["CLOCK"]))
         finally:
             conn.close()
         return jsonify({"learner_id": learner_id, "stage": learner["stage"], "rto": rto}), 200
@@ -401,8 +410,8 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             learner = conn.execute("SELECT id, user_id FROM learners WHERE id = ?", (learner_id,)).fetchone()
             if learner is None:
                 return render_template("error.html", code=404, message="Learner not found."), 404
-            if g.current_user["role"] == "learner" and learner["user_id"] != g.current_user["id"]:
-                return render_template("error.html", code=403, message="You can view only your own payments."), 403
+            if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=False):
+                return render_template("error.html", code=403, message="You do not have permission to view these payments."), 403
             history = rules.get_learner_payment_history(conn, learner_id)
         finally:
             conn.close()
@@ -850,6 +859,236 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             return jsonify(res), res["status"]
         flash("Trial lesson booked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
         return redirect(url_for("enquiries_page"))
+
+    @app.route("/enrol", methods=["GET", "POST"])
+    @require_role("owner", "office_staff")
+    def enrol_page():
+        conn = _get_conn(app)
+        try:
+            if request.method == "POST":
+                data = request.get_json(silent=True) if request.is_json else request.form
+                res = rules.enrol_learner(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    name=data.get("name"),
+                    phone=data.get("phone"),
+                    course_id=int(data["course_id"]),
+                    prefer_female_instructor=str(data.get("prefer_female_instructor", "")).lower() in ("1", "true", "yes", "on"),
+                    password=data.get("password") or None,
+                    enquiry_id=data.get("enquiry_id") or None,
+                )
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if res["ok"]:
+                    flash("Learner enrolled successfully.", "success")
+                    return redirect(url_for("learner_documents_page", learner_id=res["learner"]["id"]))
+                flash(res["error"], "danger")
+                return redirect(url_for("enrol_page"))
+
+            courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+            open_enquiries = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM enquiries WHERE status IN ('new', 'trial booked') ORDER BY id DESC"
+                ).fetchall()
+            ]
+            learners = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT l.*, u.name, u.phone, c.name AS course_name
+                    FROM learners l
+                    JOIN users u ON u.id = l.user_id
+                    JOIN courses c ON c.id = l.course_id
+                    ORDER BY l.id DESC
+                    """
+                ).fetchall()
+            ]
+            parents = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT id, name, phone FROM users WHERE role = 'parent' ORDER BY id"
+                ).fetchall()
+            ]
+            guardians = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT g.id, pu.name AS parent_name, pu.phone AS parent_phone,
+                           lu.name AS learner_name, g.learner_id
+                    FROM guardians g
+                    JOIN users pu ON pu.id = g.parent_user_id
+                    JOIN learners l ON l.id = g.learner_id
+                    JOIN users lu ON lu.id = l.user_id
+                    ORDER BY g.id DESC
+                    """
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+
+        return (
+            render_template(
+                "enrol.html",
+                user=g.current_user,
+                courses=courses,
+                open_enquiries=open_enquiries,
+                learners=learners,
+                parents=parents,
+                guardians=guardians,
+            ),
+            200,
+        )
+
+    @app.route("/guardians", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def link_guardian_route():
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.link_guardian(
+                conn,
+                actor_id=g.current_user["id"],
+                parent_user_id=int(data["parent_user_id"]),
+                learner_id=int(data["learner_id"]),
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Guardian linked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("enrol_page"))
+
+    @app.route("/my/documents")
+    @require_role("learner")
+    def my_documents_page():
+        conn = _get_conn(app)
+        try:
+            learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
+        finally:
+            conn.close()
+        if learner_id is None:
+            return render_template("error.html", code=404, message="Learner profile not found."), 404
+        return redirect(url_for("learner_documents_page", learner_id=learner_id))
+
+    @app.route("/learners/<int:learner_id>/documents", methods=["GET", "POST"])
+    @require_role("owner", "office_staff", "learner")
+    def learner_documents_page(learner_id):
+        conn = _get_conn(app)
+        try:
+            learner = conn.execute(
+                """
+                SELECT l.*, u.name, u.phone, c.name AS course_name
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                WHERE l.id = ?
+                """,
+                (learner_id,),
+            ).fetchone()
+            if learner is None:
+                return render_template("error.html", code=404, message="Learner not found."), 404
+            if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=False):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+
+            if request.method == "POST":
+                doc_type = request.form.get("doc_type") or "Document"
+                uploaded = request.files.get("file")
+                if uploaded is None or not uploaded.filename:
+                    res = {"ok": False, "status": 409, "error": "Please select a file"}
+                else:
+                    res = rules.save_learner_document(
+                        conn,
+                        actor_id=g.current_user["id"],
+                        learner_id=learner_id,
+                        doc_type=doc_type,
+                        filename=uploaded.filename,
+                        file_bytes=uploaded.read(),
+                        uploads_dir=app.config["UPLOADS_DIR"],
+                        clock=app.config["CLOCK"],
+                    )
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                flash("Document uploaded." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+                return redirect(url_for("learner_documents_page", learner_id=learner_id))
+
+            docs = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM learner_documents WHERE learner_id = ? ORDER BY id DESC",
+                    (learner_id,),
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+
+        return (
+            render_template(
+                "documents.html",
+                user=g.current_user,
+                learner=dict(learner),
+                documents=docs,
+            ),
+            200,
+        )
+
+    @app.route("/documents/<int:doc_id>/file")
+    @require_role("owner", "office_staff", "learner")
+    def download_document_file(doc_id):
+        conn = _get_conn(app)
+        try:
+            doc = conn.execute("SELECT * FROM learner_documents WHERE id = ?", (doc_id,)).fetchone()
+            if doc is None:
+                return render_template("error.html", code=404, message="Document not found."), 404
+            if not rules.can_access_learner(conn, g.current_user, doc["learner_id"], allow_staff=True, allow_instructor=False):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+        finally:
+            conn.close()
+
+        full_path = Path(app.config["UPLOADS_DIR"]).resolve() / doc["file_path"]
+        if not full_path.exists():
+            return render_template("error.html", code=404, message="File missing on disk."), 404
+        return send_file(full_path)
+
+    @app.route("/learners/<int:learner_id>/signature", methods=["POST"])
+    @require_role("owner", "office_staff", "learner")
+    def save_signature_route(learner_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=False):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+            res = rules.save_learner_signature(
+                conn,
+                actor_id=g.current_user["id"],
+                learner_id=learner_id,
+                data_url=data.get("signature_data"),
+                uploads_dir=app.config["UPLOADS_DIR"],
+                clock=app.config["CLOCK"],
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Signature saved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("learner_documents_page", learner_id=learner_id))
+
+    @app.route("/learners/<int:learner_id>/signature/file")
+    @require_role("owner", "office_staff", "learner")
+    def get_signature_file(learner_id):
+        conn = _get_conn(app)
+        try:
+            if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=False):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+            row = conn.execute("SELECT signature_path FROM learners WHERE id = ?", (learner_id,)).fetchone()
+        finally:
+            conn.close()
+        if row is None or not row["signature_path"]:
+            return render_template("error.html", code=404, message="No signature found."), 404
+        full_path = Path(app.config["UPLOADS_DIR"]).resolve() / row["signature_path"]
+        if not full_path.exists():
+            return render_template("error.html", code=404, message="Signature file missing."), 404
+        return send_file(full_path, mimetype="image/png")
 
     return app
 

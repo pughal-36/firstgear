@@ -1,6 +1,9 @@
+import base64
+import re
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from werkzeug.security import generate_password_hash
 
@@ -1443,3 +1446,210 @@ def book_trial_from_enquiry(
 
     lesson = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
     return {"ok": True, "status": 200, "lesson": lesson, "learner_id": learner_id}
+
+
+def enrol_learner(
+    conn,
+    actor_id,
+    name,
+    phone,
+    course_id,
+    prefer_female_instructor=False,
+    password=None,
+    enquiry_id=None,
+):
+    """Enrol a new learner or convert an enquiry/trial into an enrolled learner."""
+    name = (name or "").strip()
+    phone = (phone or "").strip()
+    if not name or not phone:
+        return {"ok": False, "status": 409, "error": "Name and phone are required"}
+
+    course = conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone()
+    if course is None:
+        return {"ok": False, "status": 404, "error": "Course not found"}
+
+    pw = password or config.DEMO_PASSWORD
+    pref_flag = 1 if prefer_female_instructor else 0
+
+    try:
+        learner_id = None
+        if enquiry_id:
+            enq = conn.execute("SELECT * FROM enquiries WHERE id = ?", (int(enquiry_id),)).fetchone()
+            if enq is not None and enq["learner_id"] is not None:
+                learner_id = enq["learner_id"]
+                conn.execute(
+                    """
+                    UPDATE learners
+                    SET course_id = ?, prefer_female_instructor = ?,
+                        total_lessons = ?, remaining_lessons = ?
+                    WHERE id = ?
+                    """,
+                    (course_id, pref_flag, course["total_lessons"], course["total_lessons"], learner_id),
+                )
+                l_row = conn.execute("SELECT user_id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+                conn.execute("UPDATE users SET name = ? WHERE id = ?", (name, l_row["user_id"]))
+
+        if learner_id is None:
+            existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
+            if existing is not None:
+                return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+            u_cur = conn.execute(
+                "INSERT INTO users (name, phone, password_hash, role) VALUES (?, ?, ?, 'learner')",
+                (name, phone, generate_password_hash(pw)),
+            )
+            l_cur = conn.execute(
+                """
+                INSERT INTO learners (
+                    user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons
+                )
+                VALUES (?, ?, 'enrolled', ?, ?, ?)
+                """,
+                (u_cur.lastrowid, course_id, pref_flag, course["total_lessons"], course["total_lessons"]),
+            )
+            learner_id = l_cur.lastrowid
+
+        if enquiry_id:
+            conn.execute(
+                "UPDATE enquiries SET status = 'enrolled', learner_id = ? WHERE id = ?",
+                (learner_id, int(enquiry_id)),
+            )
+
+        log_activity(
+            conn,
+            actor_id,
+            "enrol_learner",
+            f"learner_id={learner_id} course_id={course_id} enquiry_id={enquiry_id or 'none'}",
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+    except Exception:
+        conn.rollback()
+        raise
+
+    learner = dict(conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone())
+    return {"ok": True, "status": 200, "learner": learner}
+
+
+def link_guardian(conn, actor_id, parent_user_id, learner_id):
+    """Link a parent user to a learner (D-23)."""
+    parent = conn.execute("SELECT id, role FROM users WHERE id = ?", (parent_user_id,)).fetchone()
+    if parent is None or parent["role"] != "parent":
+        return {"ok": False, "status": 404, "error": "Parent account not found"}
+    learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return {"ok": False, "status": 404, "error": "Learner not found"}
+
+    try:
+        conn.execute(
+            "INSERT INTO guardians (parent_user_id, learner_id) VALUES (?, ?)",
+            (parent_user_id, learner_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "link_guardian",
+            f"parent_user_id={parent_user_id} learner_id={learner_id}",
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "status": 409, "error": "Guardian link already exists"}
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ok": True, "status": 200, "parent_user_id": parent_user_id, "learner_id": learner_id}
+
+
+def _safe_filename(original_name):
+    base = Path(original_name or "").name
+    ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
+    if ext not in config.ALLOWED_UPLOAD_EXTENSIONS:
+        return None, None
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", base.rsplit(".", 1)[0])[:40] or "doc"
+    return f"{stem}-{uuid4().hex[:8]}.{ext}", ext
+
+
+def save_learner_document(conn, actor_id, learner_id, doc_type, filename, file_bytes, uploads_dir=None, clock=None):
+    """Validate and save a learner document under uploads/<learner_id>/ (REQ-DOC-01)."""
+    doc_type = (doc_type or "").strip() or "Document"
+    learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return {"ok": False, "status": 404, "error": "Learner not found"}
+    if not file_bytes:
+        return {"ok": False, "status": 409, "error": "Empty file"}
+    if len(file_bytes) > config.MAX_UPLOAD_BYTES:
+        return {"ok": False, "status": 409, "error": "File exceeds 5 MB limit"}
+
+    safe_name, _ = _safe_filename(filename)
+    if safe_name is None:
+        return {"ok": False, "status": 409, "error": "Only PDF, JPG, and PNG files are allowed"}
+
+    root = Path(uploads_dir) if uploads_dir is not None else Path(config.UPLOADS_DIR)
+    folder = root / str(learner_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / safe_name
+    target.write_bytes(file_bytes)
+    rel_path = f"{learner_id}/{safe_name}"
+
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO learner_documents (learner_id, doc_type, file_path, uploaded_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (learner_id, doc_type, rel_path, now_ist(clock).replace(microsecond=0).isoformat()),
+        )
+        doc_id = cursor.lastrowid
+        log_activity(conn, actor_id, "upload_document", f"doc_id={doc_id} learner_id={learner_id} type={doc_type}", clock=clock)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        if target.exists():
+            target.unlink()
+        raise
+
+    doc = dict(conn.execute("SELECT * FROM learner_documents WHERE id = ?", (doc_id,)).fetchone())
+    return {"ok": True, "status": 200, "document": doc}
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def save_learner_signature(conn, actor_id, learner_id, data_url, uploads_dir=None, clock=None):
+    """Decode a PNG data URL from the signature canvas and store it under uploads/<learner_id>/."""
+    learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return {"ok": False, "status": 404, "error": "Learner not found"}
+    if not data_url or not data_url.startswith("data:image/png;base64,"):
+        return {"ok": False, "status": 409, "error": "Invalid PNG signature data"}
+
+    b64_part = data_url.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(b64_part, validate=True)
+    except Exception:
+        return {"ok": False, "status": 409, "error": "Corrupt base64 signature"}
+
+    if not raw.startswith(PNG_MAGIC) or len(raw) > config.MAX_UPLOAD_BYTES:
+        return {"ok": False, "status": 409, "error": "Signature must be a valid PNG under 5 MB"}
+
+    root = Path(uploads_dir) if uploads_dir is not None else Path(config.UPLOADS_DIR)
+    folder = root / str(learner_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    filename = f"signature-{now_ist(clock).strftime('%Y%m%d-%H%M%S')}-{uuid4().hex[:6]}.png"
+    target = folder / filename
+    target.write_bytes(raw)
+    rel_path = f"{learner_id}/{filename}"
+
+    try:
+        conn.execute("UPDATE learners SET signature_path = ? WHERE id = ?", (rel_path, learner_id))
+        log_activity(conn, actor_id, "save_signature", f"learner_id={learner_id} path={rel_path}", clock=clock)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        if target.exists():
+            target.unlink()
+        raise
+
+    return {"ok": True, "status": 200, "signature_path": rel_path}

@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Enrolment &amp; Guardians — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Enrolment &amp; Guardian Links</h1>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Enrol Learner / Convert Enquiry</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('enrol_page') }}">
+          <div class="mb-2">
+            <label for="enquiry_id" class="form-label small mb-1">Convert from Enquiry (optional)</label>
+            <select id="enquiry_id" name="enquiry_id" class="form-select form-select-sm">
+              <option value="">New walk-in enrolment</option>
+              {% for e in open_enquiries %}
+              <option value="{{ e.id }}">#{{ e.id }} — {{ e.name }} ({{ e.phone }}, {{ e.status }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label for="name" class="form-label small mb-1">Learner Name</label>
+            <input type="text" id="name" name="name" class="form-control form-control-sm" required>
+          </div>
+          <div class="mb-2">
+            <label for="phone" class="form-label small mb-1">Phone (unique)</label>
+            <input type="text" id="phone" name="phone" class="form-control form-control-sm" required>
+          </div>
+          <div class="mb-2">
+            <label for="course_id" class="form-label small mb-1">Course</label>
+            <select id="course_id" name="course_id" class="form-select form-select-sm" required>
+              {% for c in courses %}
+              <option value="{{ c.id }}">{{ c.name }} ({{ c.lesson_minutes }} min)</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label for="password" class="form-label small mb-1">Initial Password (optional)</label>
+            <input type="password" id="password" name="password" class="form-control form-control-sm">
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="prefer_female_instructor" name="prefer_female_instructor" value="1">
+            <label class="form-check-label small" for="prefer_female_instructor">Prefer female instructor</label>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm w-100">Enrol Learner</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm mb-3">
+      <div class="card-header fw-semibold">Link Parent / Guardian to Learner</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('link_guardian_route') }}" class="row g-2 align-items-end">
+          <div class="col-5">
+            <label for="parent_user_id" class="form-label small mb-1">Parent Account</label>
+            <select id="parent_user_id" name="parent_user_id" class="form-select form-select-sm" required>
+              {% for p in parents %}
+              <option value="{{ p.id }}">{{ p.name }} ({{ p.phone }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-5">
+            <label for="learner_id" class="form-label small mb-1">Learner</label>
+            <select id="learner_id" name="learner_id" class="form-select form-select-sm" required>
+              {% for l in learners %}
+              <option value="{{ l.id }}">{{ l.name }} ({{ l.phone }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-2">
+            <button type="submit" class="btn btn-outline-primary btn-sm w-100">Link</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Existing Guardian Links</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+          <thead><tr><th>Parent</th><th>Linked Learner</th></tr></thead>
+          <tbody>
+            {% for g in guardians %}
+            <tr>
+              <td class="small">{{ g.parent_name }} ({{ g.parent_phone }})</td>
+              <td class="small">{{ g.learner_name }} (#{{ g.learner_id }})</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="2" class="text-muted text-center small">No guardian links yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Enrolled Learners ({{ learners|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead><tr><th>ID</th><th>Name</th><th>Phone</th><th>Course</th><th>Stage</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for l in learners %}
+        <tr>
+          <td class="small">{{ l.id }}</td>
+          <td class="small fw-semibold">{{ l.name }}</td>
+          <td class="small">{{ l.phone }}</td>
+          <td class="small">{{ l.course_name }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ l.stage }}</span></td>
+          <td class="small">
+            <a href="{{ url_for('learner_documents_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">Docs &amp; Sign</a>
+            <a href="{{ url_for('learner_lessons_page', learner_id=l.id) }}" class="btn btn-outline-secondary btn-sm">Lessons</a>
+            <a href="{{ url_for('learner_payments_route', learner_id=l.id) }}" class="btn btn-outline-secondary btn-sm">Payments</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-muted text-center small">No learners enrolled yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
