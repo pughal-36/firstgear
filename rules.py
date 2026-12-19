@@ -246,3 +246,106 @@ def cancel_lesson(conn, actor_id, lesson_id, now=None):
 
     updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
     return {"ok": True, "status": 200, "lesson": updated, "restored": restore_count}
+
+
+def report_vehicle_breakdown(conn, actor_id, vehicle_id, incident_date, incident_time, notes=""):
+    """Mark a vehicle out_of_service and reassign its booked lessons for the day atomically."""
+    vehicle = conn.execute("SELECT * FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None:
+        return {"ok": False, "status": 404, "error": "Vehicle not found"}
+
+    try:
+        conn.execute(
+            "UPDATE vehicles SET status = 'out_of_service' WHERE id = ?",
+            (vehicle_id,),
+        )
+        booked_lessons = conn.execute(
+            """
+            SELECT * FROM lessons
+            WHERE vehicle_id = ? AND lesson_date = ? AND status = 'booked'
+            ORDER BY start_time, id
+            """,
+            (vehicle_id, incident_date),
+        ).fetchall()
+
+        backup_vehicles = conn.execute(
+            """
+            SELECT id, label FROM vehicles
+            WHERE vehicle_type = ? AND status = 'active' AND id != ?
+            ORDER BY id
+            """,
+            (vehicle["vehicle_type"], vehicle_id),
+        ).fetchall()
+
+        reassignments = []
+        unmatched = []
+        for lesson in booked_lessons:
+            chosen_id = None
+            for candidate in backup_vehicles:
+                if not _has_overlap(
+                    conn,
+                    "vehicle_id",
+                    candidate["id"],
+                    incident_date,
+                    lesson["start_time"],
+                    lesson["end_time"],
+                    exclude_lesson_id=lesson["id"],
+                ):
+                    chosen_id = candidate["id"]
+                    break
+            if chosen_id is None:
+                unmatched.append(
+                    {
+                        "lesson_id": lesson["id"],
+                        "start_time": lesson["start_time"],
+                        "end_time": lesson["end_time"],
+                    }
+                )
+            else:
+                # D-3: update vehicle_id and keep status 'booked'
+                conn.execute(
+                    "UPDATE lessons SET vehicle_id = ? WHERE id = ?",
+                    (chosen_id, lesson["id"]),
+                )
+                reassignments.append(
+                    {"lesson_id": lesson["id"], "new_vehicle_id": chosen_id}
+                )
+
+        if unmatched:
+            conn.rollback()
+            return {
+                "ok": False,
+                "status": 409,
+                "error": "No free backup vehicle for all affected lessons",
+                "unmatched_lessons": unmatched,
+            }
+
+        first_lesson_id = reassignments[0]["lesson_id"] if reassignments else None
+        first_backup_id = reassignments[0]["new_vehicle_id"] if reassignments else None
+        conn.execute(
+            """
+            INSERT INTO vehicle_incidents (
+                vehicle_id, incident_date, incident_time,
+                matched_lesson_id, reassigned_to_vehicle_id, notes
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (vehicle_id, incident_date, incident_time, first_lesson_id, first_backup_id, notes),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "vehicle_breakdown",
+            f"vehicle_id={vehicle_id} date={incident_date} time={incident_time} reassigned={len(reassignments)}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    return {
+        "ok": True,
+        "status": 200,
+        "vehicle_id": vehicle_id,
+        "reassignments": reassignments,
+    }

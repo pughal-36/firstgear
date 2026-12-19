@@ -33,9 +33,9 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-FLT-01 | One action marks a vehicle `out_of_service`. | Vehicle status updated. | Draft |
-| REQ-FLT-02 | Same-day lessons on that vehicle move to free backup vehicles of the same type. | Each affected lesson gets a new vehicle, or the whole action is rolled back and returns 409. | Draft |
-| REQ-FLT-03 | Breakdown writes a `vehicle_incidents` row and an `activity_logs` row. | Both rows exist after success. Neither exists after rollback. | Draft |
+| REQ-FLT-01 | One action marks a vehicle `out_of_service`. | Vehicle status updated. | Done |
+| REQ-FLT-02 | Same-day lessons on that vehicle move to free backup vehicles of the same type. | Each affected lesson gets a new vehicle, or the whole action is rolled back and returns 409. | Done |
+| REQ-FLT-03 | Breakdown writes a `vehicle_incidents` row and an `activity_logs` row. | Both rows exist after success. Neither exists after rollback. | Done |
 
 ## RTO stages and challans
 

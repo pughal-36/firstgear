@@ -171,6 +171,24 @@ def create_app(db_path=None, testing=False):
             conn.close()
         return jsonify(res), res["status"]
 
+    @app.route("/vehicles/<int:vehicle_id>/breakdown", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def vehicle_breakdown_route(vehicle_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.report_vehicle_breakdown(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=vehicle_id,
+                incident_date=data["incident_date"],
+                incident_time=data.get("incident_time", "00:00"),
+                notes=data.get("notes", ""),
+            )
+        finally:
+            conn.close()
+        return jsonify(res), res["status"]
+
     return app
 
 
