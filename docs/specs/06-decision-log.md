@@ -53,6 +53,7 @@
 | D-56 | Group 2 | An unlinked parent gets HTTP 200 with an empty-state message on `/my/payments`, matching `/my/lessons` and `/progress` (`GAP-05`). | Consistent empty-state UX for parents without linked learners | Locked |
 | D-57 | Group 3 | Refresher booking lets the learner choose `car` or `scooter` at booking time. The free-slot finder filters by the chosen `vehicle_type`. (`GAP-15`) | Refresher course has `vehicle_type IS NULL`, so users need a per-booking vehicle selector (`REQ-BOOK-07`) | Locked |
 | D-58 | Group 3 | Lesson-plan and course keys use the database name `"Two-Wheeler"`. The doc term `skill_notes` is the canonical field name for free-text lesson notes. (`GAP-10`) | Eliminates terminology mismatch between `Two-Wheeler`/`Scooter Learner` and `skill_notes`/`notes` (`REQ-DOC-03`) | Locked |
+| D-61 | DB Integrity | Database integrity rules enforced via `CHECK` constraints in `schema.sql` (`learners.remaining_lessons >= 0` or `NULL`, `has_existing_ll = 0 OR (ll_number IS NOT NULL AND ll_issue_date IS NOT NULL)`, `end_time > start_time` on `lessons` and `instructor_blocks`, `users.gender IN ('male','female','other')` or `NULL`, non-negative integer paise on `payments`), backed by input normalisation and HTTP `400` validation before `INSERT`/`UPDATE`. | Defence-in-depth data integrity (`REQ-DB-01`, `REQ-DB-02`) | Locked |
 
 ## Open items (do not build until answered)
 1. GST rate per course.
