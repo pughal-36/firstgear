@@ -1,0 +1,151 @@
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+import config
+import db
+import rules
+import seed_demo
+from app import create_app
+
+
+class TestGroup2ClockAndCleanups(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_group2.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_clk_01(self):
+        """Mutating rules.py functions accept clock= and write that timestamp to activity_logs and paid_at."""
+        fixed_dt = datetime(2026, 12, 21, 6, 0, 0, tzinfo=rules.IST)
+        fixed_clock = lambda: fixed_dt
+
+        conn = db.get_db(self.db_path)
+        try:
+            staff = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()
+            inst = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()
+            car = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'car' ORDER BY id LIMIT 1").fetchone()
+            learner = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()
+            conn.execute(
+                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-21', 'morning')",
+                (inst["id"],),
+            )
+            conn.commit()
+
+            booked = rules.book_lesson(
+                conn,
+                actor_id=staff["id"],
+                learner_id=learner["id"],
+                instructor_id=inst["id"],
+                vehicle_id=car["id"],
+                lesson_date="2026-12-21",
+                start_time="10:00",
+                clock=fixed_clock,
+            )
+            self.assertTrue(booked["ok"], booked)
+
+            cancelled = rules.cancel_lesson(
+                conn,
+                actor_id=staff["id"],
+                lesson_id=booked["lesson"]["id"],
+                clock=fixed_clock,
+            )
+            self.assertTrue(cancelled["ok"], cancelled)
+
+            paid = rules.record_payment(
+                conn,
+                actor_id=staff["id"],
+                learner_id=learner["id"],
+                school_fee_paise=350000,
+                govt_rto_fee_paise=0,
+                amount_paid_paise=350000,
+                method="cash",
+                clock=fixed_clock,
+            )
+            self.assertTrue(paid["ok"], paid)
+            self.assertEqual(paid["payment"]["paid_at"], "2026-12-21")
+
+            logs = conn.execute(
+                "SELECT action, created_at FROM activity_logs WHERE action IN ('book_lesson', 'cancel_lesson', 'record_payment') ORDER BY id"
+            ).fetchall()
+            self.assertEqual(len(logs), 3)
+            for row in logs:
+                self.assertEqual(row["created_at"], "2026-12-21T06:00:00+05:30")
+        finally:
+            conn.close()
+
+    def test_req_clk_02(self):
+        """HTTP /lessons booking with demo clock active writes activity_logs.created_at using the demo clock date."""
+        conn = db.get_db(self.db_path)
+        try:
+            inst = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()
+            car = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'car' ORDER BY id LIMIT 1").fetchone()
+            learner = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()
+            conn.execute(
+                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-21', 'morning')",
+                (inst["id"],),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        app = create_app(db_path=self.db_path, testing=True, demo_logins_enabled=True)
+        client = app.test_client()
+        client.post("/login", data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
+
+        set_resp = client.post(
+            "/demo-clock",
+            data={"date": "2026-12-21", "time": "06:00"},
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(set_resp.status_code, 200)
+
+        book_resp = client.post(
+            "/lessons",
+            json={
+                "learner_id": learner["id"],
+                "instructor_id": inst["id"],
+                "vehicle_id": car["id"],
+                "lesson_date": "2026-12-21",
+                "start_time": "07:00",
+                "lesson_type": "driving",
+            },
+        )
+        self.assertEqual(book_resp.status_code, 200)
+
+        conn = db.get_db(self.db_path)
+        try:
+            log = conn.execute(
+                "SELECT created_at FROM activity_logs WHERE action = 'book_lesson' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            self.assertIsNotNone(log)
+            self.assertEqual(log["created_at"], "2026-12-21T06:00:00+05:30")
+        finally:
+            conn.close()
+
+        # Verify demo_clock_reset passes _get_clock(app) (e.g. fallback CLOCK override).
+        fallback_dt = datetime(2026, 12, 22, 9, 30, 0, tzinfo=rules.IST)
+        app.config["CLOCK"] = lambda: fallback_dt
+        reset_resp = client.post("/demo-clock/reset", headers={"Accept": "application/json"})
+        self.assertEqual(reset_resp.status_code, 200)
+        conn = db.get_db(self.db_path)
+        try:
+            reset_log = conn.execute(
+                "SELECT created_at FROM activity_logs WHERE action = 'reset_demo_clock' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            self.assertIsNotNone(reset_log)
+            self.assertEqual(reset_log["created_at"], "2026-12-22T09:30:00+05:30")
+        finally:
+            conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

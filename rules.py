@@ -134,6 +134,7 @@ def book_lesson(
     start_time,
     lesson_type="driving",
     prefer_female_only=False,
+    clock=None,
 ):
     """Book a single lesson in one transaction with hour, shift, gender, and overlap checks."""
     learner = conn.execute(
@@ -229,6 +230,7 @@ def book_lesson(
             actor_id,
             "book_lesson",
             f"lesson_id={lesson_id} learner_id={learner_id} instructor_id={instructor_id} vehicle_id={vehicle_id} type={actual_type} {lesson_date} {start_time}-{end_time}{extra_note}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -288,6 +290,7 @@ def cancel_lesson(conn, actor_id, lesson_id, now=None, clock=None):
             actor_id,
             "cancel_lesson",
             f"lesson_id={lesson_id} status={new_status} restored={restore_count}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -298,7 +301,7 @@ def cancel_lesson(conn, actor_id, lesson_id, now=None, clock=None):
     return {"ok": True, "status": 200, "lesson": updated, "restored": restore_count}
 
 
-def report_vehicle_breakdown(conn, actor_id, vehicle_id, incident_date, incident_time, notes=""):
+def report_vehicle_breakdown(conn, actor_id, vehicle_id, incident_date, incident_time, notes="", clock=None):
     """Mark a vehicle out_of_service and reassign its booked lessons for the day atomically."""
     vehicle = conn.execute("SELECT * FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
     if vehicle is None:
@@ -387,6 +390,7 @@ def report_vehicle_breakdown(conn, actor_id, vehicle_id, incident_date, incident
             actor_id,
             "vehicle_breakdown",
             f"vehicle_id={vehicle_id} date={incident_date} time={incident_time} reassigned={len(reassignments)}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -411,7 +415,7 @@ ALLOWED_STAGE_TRANSITIONS = {
 }
 
 
-def advance_rto_stage(conn, actor_id, learner_id, new_stage, ll_number=None, ll_issue_date=None, test_date=None):
+def advance_rto_stage(conn, actor_id, learner_id, new_stage, ll_number=None, ll_issue_date=None, test_date=None, clock=None):
     """Advance learner RTO stage following REQ-RTO-01 and D-14 in one transaction."""
     learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
     if learner is None:
@@ -443,6 +447,7 @@ def advance_rto_stage(conn, actor_id, learner_id, new_stage, ll_number=None, ll_
             actor_id,
             "rto_stage_change",
             f"learner_id={learner_id} {current_stage}->{new_stage}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -481,7 +486,7 @@ def ll_expiry_status(ll_issue_date_str, today=None):
     }
 
 
-def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_time, amount):
+def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_time, amount, clock=None):
     """Match a challan to lessons covering [start_time, end_time) and store the challan."""
     matches = conn.execute(
         """
@@ -520,6 +525,7 @@ def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_t
             actor_id,
             "record_challan",
             f"challan_id={challan_id} vehicle_id={vehicle_id} {challan_date} {challan_time} status={match_status}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -613,6 +619,7 @@ def record_payment(
     amount_paid_paise,
     method="cash",
     paid_date=None,
+    clock=None,
 ):
     """Record a split-fee payment in integer paise with unique FG-YYYYMMDD-NNNN receipt number."""
     if method == "razorpay" and not config.ONLINE_PAYMENTS_ENABLED:
@@ -626,7 +633,7 @@ def record_payment(
     if learner is None:
         return {"ok": False, "status": 404, "error": "Learner not found"}
 
-    paid_date_str = paid_date if paid_date is not None else today_ist()
+    paid_date_str = paid_date if paid_date is not None else today_ist(clock)
     bill = compute_bill(int(school_fee_paise), int(govt_rto_fee_paise))
     paid_val = int(amount_paid_paise)
 
@@ -658,6 +665,7 @@ def record_payment(
             actor_id,
             "record_payment",
             f"payment_id={payment_id} receipt_no={receipt_no} learner_id={learner_id} method={method} amount_paid_paise={paid_val}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -844,7 +852,7 @@ def list_backups(backups_dir=None):
     return items
 
 
-def create_staff_account(conn, actor_id, name, phone, password, role, gender=None, hourly_rate=None):
+def create_staff_account(conn, actor_id, name, phone, password, role, gender=None, hourly_rate=None, clock=None):
     """Create an office_staff or instructor account with unique phone and audit log."""
     name = (name or "").strip()
     phone = (phone or "").strip()
@@ -887,6 +895,7 @@ def create_staff_account(conn, actor_id, name, phone, password, role, gender=Non
             actor_id,
             "create_staff",
             f"user_id={user_id} role={role} phone={phone}",
+            clock=clock,
         )
         conn.commit()
     except sqlite3.IntegrityError:
@@ -949,7 +958,7 @@ def get_primary_learner_id_for_user(conn, user):
     return None
 
 
-def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, block_type="lunch", duration_minutes=None):
+def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, block_type="lunch", duration_minutes=None, clock=None):
     """Add a lunch (default 60 min) or unavailable block inside the instructor's shift."""
     if block_type not in ("lunch", "unavailable"):
         return {"ok": False, "status": 409, "error": "Invalid block type"}
@@ -981,6 +990,7 @@ def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, 
             actor_id,
             "add_instructor_block",
             f"block_id={block_id} instructor_id={instructor_id} {block_date} {start_time}-{end_time} type={block_type}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -991,7 +1001,7 @@ def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, 
     return {"ok": True, "status": 200, "block": block}
 
 
-def remove_instructor_block(conn, actor_id, block_id, instructor_id_limit=None):
+def remove_instructor_block(conn, actor_id, block_id, instructor_id_limit=None, clock=None):
     """Remove an instructor block and record an activity_logs row."""
     block = conn.execute("SELECT * FROM instructor_blocks WHERE id = ?", (block_id,)).fetchone()
     if block is None:
@@ -1006,6 +1016,7 @@ def remove_instructor_block(conn, actor_id, block_id, instructor_id_limit=None):
             actor_id,
             "remove_instructor_block",
             f"block_id={block_id} instructor_id={block['instructor_id']} {block['block_date']} {block['start_time']}-{block['end_time']}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -1232,6 +1243,7 @@ def move_lesson(
     new_instructor_id=None,
     new_vehicle_id=None,
     learner_id_limit=None,
+    clock=None,
 ):
     """Move an existing booked lesson to a new date/time/instructor/vehicle with all booking checks."""
     lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
@@ -1295,6 +1307,7 @@ def move_lesson(
             actor_id,
             "move_lesson",
             f"lesson_id={lesson_id} {lesson['lesson_date']} {lesson['start_time']}->{new_date} {new_start_time}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -1340,7 +1353,7 @@ def create_enquiry(conn, actor_id, name, phone, source, interest, clock=None):
     return {"ok": True, "status": 200, "enquiry": enq}
 
 
-def update_enquiry_status(conn, actor_id, enquiry_id, new_status):
+def update_enquiry_status(conn, actor_id, enquiry_id, new_status, clock=None):
     """Update an enquiry's status and log activity."""
     new_status = (new_status or "").strip()
     if new_status not in ENQUIRY_STATUSES:
@@ -1356,6 +1369,7 @@ def update_enquiry_status(conn, actor_id, enquiry_id, new_status):
             actor_id,
             "update_enquiry_status",
             f"enquiry_id={enquiry_id} {enq['status']}->{new_status}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -1376,6 +1390,7 @@ def book_trial_from_enquiry(
     lesson_date,
     start_time,
     prefer_female_only=False,
+    clock=None,
 ):
     """Book a trial lesson for an enquiry with full overlap, shift, and lunch block checks."""
     enq = conn.execute("SELECT * FROM enquiries WHERE id = ?", (enquiry_id,)).fetchone()
@@ -1468,6 +1483,7 @@ def book_trial_from_enquiry(
             actor_id,
             "book_trial",
             f"enquiry_id={enquiry_id} lesson_id={lesson_id} learner_id={learner_id} {lesson_date} {start_time}-{end_time}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -1487,6 +1503,7 @@ def enrol_learner(
     prefer_female_instructor=False,
     password=None,
     enquiry_id=None,
+    clock=None,
 ):
     """Enrol a new learner or convert an enquiry/trial into an enrolled learner."""
     name = (name or "").strip()
@@ -1549,6 +1566,7 @@ def enrol_learner(
             actor_id,
             "enrol_learner",
             f"learner_id={learner_id} course_id={course_id} enquiry_id={enquiry_id or 'none'}",
+            clock=clock,
         )
         conn.commit()
     except sqlite3.IntegrityError:
@@ -1562,7 +1580,7 @@ def enrol_learner(
     return {"ok": True, "status": 200, "learner": learner}
 
 
-def link_guardian(conn, actor_id, parent_user_id, learner_id):
+def link_guardian(conn, actor_id, parent_user_id, learner_id, clock=None):
     """Link a parent user to a learner (D-23)."""
     parent = conn.execute("SELECT id, role FROM users WHERE id = ?", (parent_user_id,)).fetchone()
     if parent is None or parent["role"] != "parent":
@@ -1581,6 +1599,7 @@ def link_guardian(conn, actor_id, parent_user_id, learner_id):
             actor_id,
             "link_guardian",
             f"parent_user_id={parent_user_id} learner_id={learner_id}",
+            clock=clock,
         )
         conn.commit()
     except sqlite3.IntegrityError:
@@ -1685,7 +1704,7 @@ def save_learner_signature(conn, actor_id, learner_id, data_url, uploads_dir=Non
     return {"ok": True, "status": 200, "signature_path": rel_path}
 
 
-def complete_lesson(conn, actor_id, lesson_id, instructor_id_limit=None):
+def complete_lesson(conn, actor_id, lesson_id, instructor_id_limit=None, clock=None):
     """Mark a booked lesson as completed and log activity."""
     lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
     if lesson is None:
@@ -1697,7 +1716,7 @@ def complete_lesson(conn, actor_id, lesson_id, instructor_id_limit=None):
 
     try:
         conn.execute("UPDATE lessons SET status = 'completed' WHERE id = ?", (lesson_id,))
-        log_activity(conn, actor_id, "complete_lesson", f"lesson_id={lesson_id}")
+        log_activity(conn, actor_id, "complete_lesson", f"lesson_id={lesson_id}", clock=clock)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -1718,7 +1737,7 @@ def get_lesson_ratings(conn, lesson_id):
     return {row["skill"]: row["rating"] for row in rows}
 
 
-def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit=None, ratings=None):
+def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit=None, ratings=None, clock=None):
     """Save instructor skill notes and optional 1-5 skill ratings on a completed lesson (REQ-PROG-01, REQ-PROG-03)."""
     lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
     if lesson is None:
@@ -1761,6 +1780,7 @@ def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit
             actor_id,
             "save_skill_notes",
             f"lesson_id={lesson_id} ratings={len(validated_ratings)}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -2053,7 +2073,7 @@ def get_vehicle_papers(conn, today=None, window_days=None):
     return items
 
 
-def update_vehicle_papers(conn, actor_id, vehicle_id, insurance_expiry=None, next_service_date=None):
+def update_vehicle_papers(conn, actor_id, vehicle_id, insurance_expiry=None, next_service_date=None, clock=None):
     """Update vehicle insurance and service dates and log activity."""
     vehicle = conn.execute("SELECT id, label FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
     if vehicle is None:
@@ -2070,6 +2090,7 @@ def update_vehicle_papers(conn, actor_id, vehicle_id, insurance_expiry=None, nex
             actor_id,
             "update_vehicle_papers",
             f"vehicle_id={vehicle_id} ins={ins_val or 'none'} svc={svc_val or 'none'}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -2136,7 +2157,7 @@ def get_reminders(conn, today=None, window_days=None):
     }
 
 
-def register_pending_user(conn, name, phone, password, role):
+def register_pending_user(conn, name, phone, password, role, clock=None):
     """Self-register a pending learner or parent account (D-32, REQ-REG-01)."""
     name = (name or "").strip()
     phone = (phone or "").strip()
@@ -2161,7 +2182,7 @@ def register_pending_user(conn, name, phone, password, role):
             (name, phone, generate_password_hash(password), role),
         )
         user_id = cursor.lastrowid
-        log_activity(conn, user_id, "register_user", f"user_id={user_id} role={role} status=pending")
+        log_activity(conn, user_id, "register_user", f"user_id={user_id} role={role} status=pending", clock=clock)
         conn.commit()
     except sqlite3.IntegrityError:
         conn.rollback()
@@ -2399,7 +2420,7 @@ def register_applicant(
     return result
 
 
-def assign_learner_instructor(conn, actor_id, learner_id, instructor_id):
+def assign_learner_instructor(conn, actor_id, learner_id, instructor_id, clock=None):
     """Assign an instructor to a learner (D-50), respecting female-instructor preference."""
     learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
     if learner is None:
@@ -2423,6 +2444,7 @@ def assign_learner_instructor(conn, actor_id, learner_id, instructor_id):
             actor_id,
             "assign_instructor",
             f"learner_id={learner_id} instructor_id={inst['id']}",
+            clock=clock,
         )
         conn.commit()
     except Exception:
@@ -2439,6 +2461,7 @@ def review_registration(
     docs_verified=False,
     ll_verified=False,
     assigned_instructor_id=None,
+    clock=None,
 ):
     """Approve or reject a pending user registration (D-32, D-50, REQ-REG-02)."""
     if decision not in ("approved", "rejected"):
@@ -2485,6 +2508,7 @@ def review_registration(
             actor_id,
             action,
             f"user_id={user_id} role={user['role']} decision={decision} docs_verified={bool(docs_verified)} ll_verified={bool(ll_verified)} assigned_instructor_id={inst_id or 'none'}",
+            clock=clock,
         )
         conn.commit()
     except Exception:

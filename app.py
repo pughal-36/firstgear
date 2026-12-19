@@ -414,6 +414,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 docs_verified=_truthy(data.get("docs_verified")),
                 ll_verified=_truthy(data.get("ll_verified")),
                 assigned_instructor_id=data.get("assigned_instructor_id") or None,
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -436,6 +437,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 actor_id=g.current_user["id"],
                 learner_id=learner_id,
                 instructor_id=data["instructor_id"],
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -460,7 +462,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             ).fetchone()
             if user is None:
                 return render_template("error.html", code=404, message="Demo account not found."), 404
-            rules.log_activity(conn, user["id"], "demo_login", f"role={role}")
+            rules.log_activity(conn, user["id"], "demo_login", f"role={role}", clock=_get_clock(app))
             conn.commit()
         except Exception:
             conn.rollback()
@@ -541,7 +543,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         app.config["DEMO_CLOCK_ISO"] = None
         conn = _get_conn(app)
         try:
-            rules.log_activity(conn, g.current_user["id"], "reset_demo_clock", "clock=real")
+            rules.log_activity(conn, g.current_user["id"], "reset_demo_clock", "clock=real", clock=_get_clock(app))
             conn.commit()
         finally:
             conn.close()
@@ -612,6 +614,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 start_time=data["start_time"],
                 lesson_type=data.get("lesson_type", "driving"),
                 prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -657,6 +660,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 incident_date=data["incident_date"],
                 incident_time=data.get("incident_time", "00:00"),
                 notes=data.get("notes", ""),
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -685,6 +689,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 ll_number=data.get("ll_number") or None,
                 ll_issue_date=data.get("ll_issue_date") or None,
                 test_date=data.get("test_date") or None,
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -723,6 +728,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 challan_date=data["challan_date"],
                 challan_time=data["challan_time"],
                 amount=float(data["amount"]),
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -762,6 +768,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     amount_paid_paise=paid_paise,
                     method=data.get("method", "cash"),
                     paid_date=data.get("paid_date") or None,
+                    clock=_get_clock(app),
                 )
                 if _wants_json():
                     return jsonify(res), res["status"]
@@ -883,6 +890,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     role=data.get("role"),
                     gender=data.get("gender"),
                     hourly_rate=data.get("hourly_rate"),
+                    clock=_get_clock(app),
                 )
                 if _wants_json():
                     return jsonify(res), res["status"]
@@ -1001,6 +1009,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 block_date=block_date,
                 start_time=start_time,
                 block_type=block_type,
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -1020,7 +1029,13 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         conn = _get_conn(app)
         try:
             block = conn.execute("SELECT * FROM instructor_blocks WHERE id = ?", (block_id,)).fetchone()
-            res = rules.remove_instructor_block(conn, g.current_user["id"], block_id, instructor_id_limit=limit)
+            res = rules.remove_instructor_block(
+                conn,
+                g.current_user["id"],
+                block_id,
+                instructor_id_limit=limit,
+                clock=_get_clock(app),
+            )
         finally:
             conn.close()
 
@@ -1050,6 +1065,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     start_time=data["start_time"],
                     lesson_type=data.get("lesson_type", "driving"),
                     prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+                    clock=_get_clock(app),
                 )
                 if _wants_json():
                     return jsonify(res), res["status"]
@@ -1169,6 +1185,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 start_time=data["start_time"],
                 lesson_type=data.get("lesson_type", "driving"),
                 prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -1197,6 +1214,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 new_instructor_id=data.get("new_instructor_id") or None,
                 new_vehicle_id=data.get("new_vehicle_id") or None,
                 learner_id_limit=learner_limit,
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -1265,7 +1283,13 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         data = request.get_json(silent=True) if request.is_json else request.form
         conn = _get_conn(app)
         try:
-            res = rules.update_enquiry_status(conn, g.current_user["id"], enquiry_id, data.get("status"))
+            res = rules.update_enquiry_status(
+                conn,
+                g.current_user["id"],
+                enquiry_id,
+                data.get("status"),
+                clock=_get_clock(app),
+            )
         finally:
             conn.close()
         if _wants_json():
@@ -1289,6 +1313,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 lesson_date=data["lesson_date"],
                 start_time=data["start_time"],
                 prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes", "on"),
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -1313,6 +1338,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     prefer_female_instructor=str(data.get("prefer_female_instructor", "")).lower() in ("1", "true", "yes", "on"),
                     password=data.get("password") or None,
                     enquiry_id=data.get("enquiry_id") or None,
+                    clock=_get_clock(app),
                 )
                 if _wants_json():
                     return jsonify(res), res["status"]
@@ -1388,6 +1414,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 actor_id=g.current_user["id"],
                 parent_user_id=int(data["parent_user_id"]),
                 learner_id=int(data["learner_id"]),
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -1654,7 +1681,13 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         limit = g.current_user["id"] if g.current_user["role"] == "instructor" else None
         conn = _get_conn(app)
         try:
-            res = rules.complete_lesson(conn, g.current_user["id"], lesson_id, instructor_id_limit=limit)
+            res = rules.complete_lesson(
+                conn,
+                g.current_user["id"],
+                lesson_id,
+                instructor_id_limit=limit,
+                clock=_get_clock(app),
+            )
         finally:
             conn.close()
         if _wants_json():
@@ -1684,6 +1717,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 data.get("skill_notes", ""),
                 instructor_id_limit=limit,
                 ratings=ratings,
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
@@ -1738,6 +1772,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 vehicle_id=vehicle_id,
                 insurance_expiry=data.get("insurance_expiry"),
                 next_service_date=data.get("next_service_date"),
+                clock=_get_clock(app),
             )
         finally:
             conn.close()
