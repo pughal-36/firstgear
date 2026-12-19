@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import config
 
@@ -349,3 +349,143 @@ def report_vehicle_breakdown(conn, actor_id, vehicle_id, incident_date, incident
         "vehicle_id": vehicle_id,
         "reassignments": reassignments,
     }
+
+
+ALLOWED_STAGE_TRANSITIONS = {
+    "enrolled": ("docs_collected",),
+    "docs_collected": ("ll_issued",),
+    "ll_issued": ("ready_for_test",),
+    "ready_for_test": ("passed", "failed"),
+    "failed": ("ready_for_test",),
+    "passed": (),
+}
+
+
+def advance_rto_stage(conn, actor_id, learner_id, new_stage, ll_number=None, ll_issue_date=None, test_date=None):
+    """Advance learner RTO stage following REQ-RTO-01 and D-14 in one transaction."""
+    learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return {"ok": False, "status": 404, "error": "Learner not found"}
+
+    current_stage = learner["stage"]
+    allowed = ALLOWED_STAGE_TRANSITIONS.get(current_stage, ())
+    if new_stage not in allowed:
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Invalid stage transition from {current_stage} to {new_stage}",
+        }
+
+    try:
+        conn.execute(
+            """
+            UPDATE learners
+            SET stage = ?,
+                ll_number = COALESCE(?, ll_number),
+                ll_issue_date = COALESCE(?, ll_issue_date),
+                test_date = COALESCE(?, test_date)
+            WHERE id = ?
+            """,
+            (new_stage, ll_number, ll_issue_date, test_date, learner_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "rto_stage_change",
+            f"learner_id={learner_id} {current_stage}->{new_stage}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated = dict(conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone())
+    return {"ok": True, "status": 200, "learner": updated}
+
+
+def ll_test_eligible_date(ll_issue_date_str):
+    """Return YYYY-MM-DD equal to ll_issue_date + 30 days."""
+    issue = date.fromisoformat(ll_issue_date_str)
+    return (issue + timedelta(days=30)).isoformat()
+
+
+def ll_expiry_date(ll_issue_date_str):
+    """Return YYYY-MM-DD equal to ll_issue_date + 180 days."""
+    issue = date.fromisoformat(ll_issue_date_str)
+    return (issue + timedelta(days=180)).isoformat()
+
+
+def ll_expiry_status(ll_issue_date_str, today=None):
+    """Return expiry date, days remaining, and warning flag (<= 14 days remaining)."""
+    current = today if today is not None else date.today()
+    if isinstance(current, str):
+        current = date.fromisoformat(current)
+    expiry = date.fromisoformat(ll_expiry_date(ll_issue_date_str))
+    days_remaining = (expiry - current).days
+    return {
+        "ll_issue_date": ll_issue_date_str,
+        "test_eligible_date": ll_test_eligible_date(ll_issue_date_str),
+        "expiry_date": expiry.isoformat(),
+        "days_remaining": days_remaining,
+        "warning": days_remaining <= 14,
+    }
+
+
+def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_time, amount):
+    """Match a challan to lessons covering [start_time, end_time) and store the challan."""
+    matches = conn.execute(
+        """
+        SELECT id, learner_id, instructor_id, vehicle_id, lesson_date, start_time, end_time
+        FROM lessons
+        WHERE vehicle_id = ? AND lesson_date = ?
+          AND start_time <= ? AND ? < end_time
+          AND status != 'cancelled'
+        ORDER BY id
+        """,
+        (vehicle_id, challan_date, challan_time, challan_time),
+    ).fetchall()
+
+    matched_lesson_id = matches[0]["id"] if len(matches) == 1 else None
+    if len(matches) == 1:
+        match_status = "matched"
+        flagged = False
+    elif len(matches) == 0:
+        match_status = "no match"
+        flagged = False
+    else:
+        match_status = "multiple"
+        flagged = True
+
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO challans (vehicle_id, challan_date, challan_time, amount, matched_lesson_id)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (vehicle_id, challan_date, challan_time, amount, matched_lesson_id),
+        )
+        challan_id = cursor.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "record_challan",
+            f"challan_id={challan_id} vehicle_id={vehicle_id} {challan_date} {challan_time} status={match_status}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    result = {
+        "ok": True,
+        "status": 200,
+        "challan_id": challan_id,
+        "match_status": match_status,
+        "matched_lesson_id": matched_lesson_id,
+        "flagged_for_owner": flagged,
+        "matches": [dict(m) for m in matches],
+    }
+    if len(matches) == 1:
+        result["learner_id"] = matches[0]["learner_id"]
+        result["instructor_id"] = matches[0]["instructor_id"]
+    return result

@@ -189,6 +189,60 @@ def create_app(db_path=None, testing=False):
             conn.close()
         return jsonify(res), res["status"]
 
+    @app.route("/learners/<int:learner_id>/stage", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def update_learner_stage_route(learner_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.advance_rto_stage(
+                conn,
+                actor_id=g.current_user["id"],
+                learner_id=learner_id,
+                new_stage=data["stage"],
+                ll_number=data.get("ll_number"),
+                ll_issue_date=data.get("ll_issue_date"),
+                test_date=data.get("test_date"),
+            )
+        finally:
+            conn.close()
+        return jsonify(res), res["status"]
+
+    @app.route("/learners/<int:learner_id>/rto")
+    @require_role("owner", "office_staff", "instructor", "learner", "parent")
+    def learner_rto_route(learner_id):
+        conn = _get_conn(app)
+        try:
+            learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
+            if learner is None:
+                return jsonify({"error": "Learner not found"}), 404
+            if g.current_user["role"] == "learner" and learner["user_id"] != g.current_user["id"]:
+                return jsonify({"error": "Forbidden"}), 403
+            rto = None
+            if learner["ll_issue_date"]:
+                rto = rules.ll_expiry_status(learner["ll_issue_date"])
+        finally:
+            conn.close()
+        return jsonify({"learner_id": learner_id, "stage": learner["stage"], "rto": rto}), 200
+
+    @app.route("/challans", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def record_challan_route():
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.match_and_record_challan(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=int(data["vehicle_id"]),
+                challan_date=data["challan_date"],
+                challan_time=data["challan_time"],
+                amount=float(data["amount"]),
+            )
+        finally:
+            conn.close()
+        return jsonify(res), res["status"]
+
     return app
 
 
