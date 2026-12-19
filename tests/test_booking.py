@@ -25,7 +25,7 @@ class TestBookingRules(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Car Learner'"
             ).fetchone()["id"]
             self.scooter_learner = conn.execute(
-                "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Scooter Learner'"
+                "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Two-Wheeler'"
             ).fetchone()["id"]
             self.refresher_learner = conn.execute(
                 "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Refresher'"

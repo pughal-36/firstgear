@@ -32,7 +32,7 @@ def _add_roster(conn, password_hash):
     extra_learners = [
         (user_by_phone["OPEN-LEARNER-01"], course_ids["Car Learner"], "enrolled", 0, 20, 20),
         (user_by_phone["OPEN-LEARNER-02"], course_ids["Car + Licence"], "enrolled", 1, 20, 0),
-        (user_by_phone["OPEN-LEARNER-03"], course_ids["Scooter Learner"], "docs_collected", 0, 20, 20),
+        (user_by_phone["OPEN-LEARNER-03"], course_ids["Two-Wheeler"], "docs_collected", 0, 10, 10),
         (user_by_phone["OPEN-LEARNER-04"], course_ids["Refresher"], "enrolled", 0, None, None),
     ]
     for uid, cid, stage, pref, tot, rem in extra_learners:
@@ -99,15 +99,16 @@ def seed_demo_db(db_path=None):
         user_by_phone = {r["phone"]: r["id"] for r in conn.execute("SELECT id, phone FROM users").fetchall()}
 
         for i in range(5, 21):
-            c_name = "Car Learner" if i <= 16 else "Scooter Learner"
+            c_name = "Car Learner" if i <= 16 else "Two-Wheeler"
+            count = 20 if i <= 16 else 10
             uid = user_by_phone[f"OPEN-LEARNER-{i:02d}"]
             if conn.execute("SELECT id FROM learners WHERE user_id = ?", (uid,)).fetchone() is None:
                 conn.execute(
                     """
                     INSERT INTO learners (user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons)
-                    VALUES (?, ?, 'enrolled', 0, 20, 20)
+                    VALUES (?, ?, 'enrolled', 0, ?, ?)
                     """,
-                    (uid, course_ids[c_name]),
+                    (uid, course_ids[c_name], count, count),
                 )
 
         learner_by_phone = {
@@ -234,7 +235,7 @@ def seed_demo_db(db_path=None):
         # Sample enquiries
         enq1 = rules.create_enquiry(conn, staff_id, "Demo Enquiry 01 (OPEN)", "OPEN-ENQ-DEMO-1", "WhatsApp", "Car Learner")
         rules.update_enquiry_status(conn, staff_id, enq1["enquiry"]["id"], "enrolled")
-        rules.create_enquiry(conn, staff_id, "Demo Enquiry 02 (OPEN)", "OPEN-ENQ-DEMO-2", "walk-in", "Scooter Learner")
+        rules.create_enquiry(conn, staff_id, "Demo Enquiry 02 (OPEN)", "OPEN-ENQ-DEMO-2", "walk-in", "Two-Wheeler")
 
         # Sample cash receipt in integer paise (₹1000 school, ₹500 govt RTO, ₹1200 paid)
         rules.record_payment(

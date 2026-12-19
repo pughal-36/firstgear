@@ -38,8 +38,11 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
         resp = self.client.get("/register")
         self.assertEqual(resp.status_code, 200)
         html = resp.get_data(as_text=True)
-        for name in ("Car Learner", "Car + Licence", "Scooter Learner", "Refresher"):
+        for name in ("Car Learner", "Car + Licence", "Two-Wheeler", "Refresher"):
             self.assertIn(name, html)
+        self.assertIn("₹3500.00", html)
+        self.assertIn("₹7500.00", html)
+        self.assertIn("₹10500.00", html)
         self.assertIn("₹700.00", html)
         self.assertIn("signature.js", html)
         self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
@@ -123,7 +126,7 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
         )
         self.assertEqual(ok_ref.status_code, 200)
 
-        # Two-Wheeler (Scooter Learner) without docs -> 200
+        # Two-Wheeler without docs -> 200
         ok_sc = self.client.post(
             "/register",
             data={
@@ -131,7 +134,7 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
                 "phone": "OPEN-SC-REG-1",
                 "password": "pw123",
                 "role": "learner",
-                "course_id": self.course_ids["Scooter Learner"],
+                "course_id": self.course_ids["Two-Wheeler"],
             },
             content_type="multipart/form-data",
             headers={"Accept": "application/json"},

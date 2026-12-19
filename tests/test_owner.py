@@ -26,7 +26,7 @@ class TestOwnerSummary(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Car Learner'"
             ).fetchone()["id"]
             self.scooter_learner = conn.execute(
-                "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Scooter Learner'"
+                "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Two-Wheeler'"
             ).fetchone()["id"]
             self.inst_id = conn.execute(
                 "SELECT instructor_id FROM instructor_shifts WHERE shift_date = ? AND shift = 'morning' LIMIT 1",
@@ -67,7 +67,7 @@ class TestOwnerSummary(unittest.TestCase):
 
         income_by_course = {row["course_name"]: row["total_paid_paise"] for row in summary["income_per_course"]}
         self.assertEqual(income_by_course["Car Learner"], 138000)
-        self.assertEqual(income_by_course["Scooter Learner"], 69000)
+        self.assertEqual(income_by_course["Two-Wheeler"], 69000)
 
         car_costs = {row["label"]: row for row in summary["cost_per_car"]}
         self.assertAlmostEqual(car_costs["Car 01"]["hours"], 0.75)

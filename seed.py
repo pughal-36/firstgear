@@ -54,11 +54,11 @@ REFRESHER_TOPICS = [
 
 
 def _seed_courses(conn):
-    # Course fees marked OPEN are stored as 0 paise placeholders until owner confirms.
+    # D-48 / D-52: fixed course fees in integer paise (GST exclusive at 18%, D-15 still to confirm).
     courses = [
-        ("Car Learner", 0, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
-        ("Car + Licence", 0, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
-        ("Scooter Learner", 0, 10, 30, "scooter", config.EXTRA_LESSON_RATE_PAISE),
+        ("Car Learner", 750000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
+        ("Car + Licence", 1050000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
+        ("Two-Wheeler", 350000, 10, 30, "scooter", config.EXTRA_LESSON_RATE_PAISE),
         ("Refresher", 70000, None, 60, None, config.EXTRA_LESSON_RATE_PAISE),
     ]
     conn.executemany(
@@ -75,7 +75,7 @@ def _seed_courses(conn):
 def _seed_lesson_plans(conn, course_ids):
     rows = []
     for no, ltype, title, goals in TWO_WHEELER_PLANS:
-        rows.append((course_ids["Scooter Learner"], no, ltype, title, goals, "draft"))
+        rows.append((course_ids["Two-Wheeler"], no, ltype, title, goals, "draft"))
     for cname in ("Car Learner", "Car + Licence"):
         for no, ltype, title, goals in CAR_PLANS:
             rows.append((course_ids[cname], no, ltype, title, goals, "draft"))

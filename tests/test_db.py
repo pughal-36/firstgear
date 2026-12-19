@@ -83,8 +83,11 @@ class TestSetupAndSeed(unittest.TestCase):
             }
             self.assertEqual(courses["Car Learner"]["lesson_minutes"], 45)
             self.assertEqual(courses["Car Learner"]["total_lessons"], 20)
-            self.assertEqual(courses["Scooter Learner"]["lesson_minutes"], 30)
-            self.assertEqual(courses["Scooter Learner"]["total_lessons"], 10)
+            self.assertEqual(courses["Two-Wheeler"]["lesson_minutes"], 30)
+            self.assertEqual(courses["Two-Wheeler"]["total_lessons"], 10)
+            self.assertEqual(courses["Two-Wheeler"]["fee_paise"], 350000)
+            self.assertEqual(courses["Car Learner"]["fee_paise"], 750000)
+            self.assertEqual(courses["Car + Licence"]["fee_paise"], 1050000)
             self.assertEqual(courses["Refresher"]["lesson_minutes"], 60)
             self.assertIsNone(courses["Refresher"]["total_lessons"])
             self.assertIsNone(courses["Refresher"]["vehicle_type"])

@@ -19,7 +19,7 @@
           <tbody>
             {% for c in courses %}
             <tr>
-              <td class="small fw-semibold">{{ c.name }}{% if c.name == 'Scooter Learner' %} (Two-Wheeler){% endif %}</td>
+              <td class="small fw-semibold">{{ c.name }}</td>
               <td class="small text-end">{{ c.total_lessons if c.total_lessons is not none else 'Per booking' }}</td>
               <td class="small text-end">{{ c.lesson_minutes }} min</td>
               <td class="small text-end">{{ c.fee_paise|rupees }}</td>

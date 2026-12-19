@@ -38,7 +38,7 @@ class TestDemoClockAndLearnerRemoval(unittest.TestCase):
                     """
                 ).fetchall()
             }
-            self.assertEqual(counts["Scooter Learner"], 10)
+            self.assertEqual(counts["Two-Wheeler"], 10)
             self.assertEqual(counts["Car Learner"], 20)
             self.assertEqual(counts["Car + Licence"], 20)
             self.assertEqual(counts["Refresher"], 5)
