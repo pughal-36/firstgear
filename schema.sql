@@ -34,7 +34,16 @@ CREATE TABLE IF NOT EXISTS learners (
   ll_number TEXT,
   ll_issue_date TEXT,
   test_date TEXT,
-  signature_path TEXT
+  signature_path TEXT,
+  pickup_address TEXT,
+  guardian_name TEXT,
+  guardian_phone TEXT,
+  preferred_vehicle_type TEXT CHECK (preferred_vehicle_type IS NULL OR preferred_vehicle_type IN ('car','scooter')),
+  preferred_time_window TEXT CHECK (preferred_time_window IS NULL OR preferred_time_window IN ('morning','evening')),
+  has_existing_ll INTEGER NOT NULL DEFAULT 0,
+  consent_accepted INTEGER NOT NULL DEFAULT 0,
+  consent_accepted_at TEXT,
+  enrolment_locked INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (

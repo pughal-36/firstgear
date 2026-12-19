@@ -274,108 +274,54 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
 
             data = request.get_json(silent=True) if request.is_json else request.form
             role = (data.get("role") or "").strip()
-            course_id_raw = (data.get("course_id") or "").strip()
-            learner_id = None
-
-            # Validate D-38 required documents and signature before creating the account
-            selected_course = None
+            doc_labels = {"id_proof": "ID proof", "address_proof": "address proof", "photo": "photo"}
             uploaded_docs = {}
-            sig_data = (data.get("signature_data") or "").strip()
-            if role == "learner" and course_id_raw:
-                if not course_id_raw.isdigit():
-                    err = "Invalid course selected."
-                    if _wants_json():
-                        return jsonify({"ok": False, "error": err}), 409
-                    return render_template("register.html", error=err, courses=courses), 409
-                selected_course = next((c for c in courses if c["id"] == int(course_id_raw)), None)
-                if selected_course is None:
-                    err = "Selected course not found."
-                    if _wants_json():
-                        return jsonify({"ok": False, "error": err}), 404
-                    return render_template("register.html", error=err, courses=courses), 404
+            for field, label in doc_labels.items():
+                fobj = request.files.get(field)
+                if fobj and fobj.filename:
+                    raw_bytes = fobj.read()
+                    safe_name, _ = rules._safe_filename(fobj.filename)
+                    if safe_name is None:
+                        err = f"{label} must be PDF, JPG, or PNG."
+                        if _wants_json():
+                            return jsonify({"ok": False, "error": err}), 409
+                        return render_template("register.html", error=err, courses=courses), 409
+                    if len(raw_bytes) > config.MAX_UPLOAD_BYTES:
+                        err = f"{label} exceeds 5 MB limit."
+                        if _wants_json():
+                            return jsonify({"ok": False, "error": err}), 409
+                        return render_template("register.html", error=err, courses=courses), 409
+                    uploaded_docs[field] = (label, fobj.filename, raw_bytes)
 
-                req_docs, req_sig = rules.required_registration_items(selected_course["name"])
-                doc_labels = {
-                    "id_proof": "ID proof",
-                    "address_proof": "address proof",
-                    "photo": "photo",
-                }
-                missing = []
-                for field in ("id_proof", "address_proof", "photo"):
-                    fobj = request.files.get(field)
-                    if fobj and fobj.filename:
-                        raw_bytes = fobj.read()
-                        safe_name, _ = rules._safe_filename(fobj.filename)
-                        if safe_name is None:
-                            err = f"{doc_labels[field]} must be PDF, JPG, or PNG."
-                            if _wants_json():
-                                return jsonify({"ok": False, "error": err}), 409
-                            return render_template("register.html", error=err, courses=courses), 409
-                        if len(raw_bytes) > config.MAX_UPLOAD_BYTES:
-                            err = f"{doc_labels[field]} exceeds 5 MB limit."
-                            if _wants_json():
-                                return jsonify({"ok": False, "error": err}), 409
-                            return render_template("register.html", error=err, courses=courses), 409
-                        uploaded_docs[field] = (doc_labels[field], fobj.filename, raw_bytes)
-                    elif field in req_docs:
-                        missing.append(doc_labels[field])
-                if req_sig and not sig_data:
-                    missing.append("drawn signature")
-                if missing:
-                    err = f"Missing required items for {selected_course['name']}: {', '.join(missing)}."
-                    if _wants_json():
-                        return jsonify({"ok": False, "error": err}), 409
-                    return render_template("register.html", error=err, courses=courses), 409
+            def _truthy(val):
+                return str(val or "").strip().lower() in ("1", "true", "yes", "on")
 
-            res = rules.register_pending_user(
+            res = rules.register_applicant(
                 conn,
                 name=data.get("name"),
                 phone=data.get("phone"),
                 password=data.get("password"),
                 role=role,
+                course_id=data.get("course_id") or None,
+                pickup_address=data.get("pickup_address"),
+                guardian_name=data.get("guardian_name"),
+                guardian_phone=data.get("guardian_phone"),
+                preferred_vehicle_type=data.get("preferred_vehicle_type"),
+                preferred_time_window=data.get("preferred_time_window"),
+                prefer_female_instructor=_truthy(data.get("prefer_female_instructor")),
+                has_existing_ll=_truthy(data.get("has_existing_ll")),
+                ll_number=data.get("ll_number"),
+                ll_issue_date=data.get("ll_issue_date"),
+                consent_accepted=_truthy(data.get("consent_accepted")),
+                uploaded_docs=uploaded_docs,
+                signature_data=data.get("signature_data"),
+                uploads_dir=app.config["UPLOADS_DIR"],
+                clock=_get_clock(app),
             )
             if not res["ok"]:
                 if _wants_json():
                     return jsonify(res), res["status"]
                 return render_template("register.html", error=res["error"], courses=courses), res["status"]
-
-            if role == "learner" and selected_course is not None:
-                l_cur = conn.execute(
-                    """
-                    INSERT INTO learners (user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons)
-                    VALUES (?, ?, 'enrolled', ?, ?, ?)
-                    """,
-                    (
-                        res["user"]["id"],
-                        selected_course["id"],
-                        1 if str(data.get("prefer_female_instructor", "")).lower() in ("1", "true", "yes", "on") else 0,
-                        selected_course["total_lessons"],
-                        selected_course["total_lessons"],
-                    ),
-                )
-                learner_id = l_cur.lastrowid
-                conn.commit()
-                for label, fname, fbytes in uploaded_docs.values():
-                    rules.save_learner_document(
-                        conn,
-                        actor_id=res["user"]["id"],
-                        learner_id=learner_id,
-                        doc_type=label,
-                        filename=fname,
-                        file_bytes=fbytes,
-                        uploads_dir=app.config["UPLOADS_DIR"],
-                        clock=_get_clock(app),
-                    )
-                if sig_data:
-                    rules.save_learner_signature(
-                        conn,
-                        actor_id=res["user"]["id"],
-                        learner_id=learner_id,
-                        data_url=sig_data,
-                        uploads_dir=app.config["UPLOADS_DIR"],
-                        clock=_get_clock(app),
-                    )
-                res["learner_id"] = learner_id
         finally:
             conn.close()
 

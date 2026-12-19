@@ -2173,13 +2173,223 @@ def register_pending_user(conn, name, phone, password, role):
 
 
 def required_registration_items(course_name):
-    """Return required (docs, signature_required) per D-38 for a course name."""
+    """Return required (docs, signature_required, consent_required) per D-49."""
     if course_name in ("Car Learner", "Car + Licence"):
-        return ("id_proof", "address_proof", "photo"), True
+        return ("id_proof", "address_proof", "photo"), True, True
+    if course_name == "Two-Wheeler":
+        return (), True, True
     if course_name == "Refresher":
-        return ("id_proof",), False
-    # Scooter Learner (Two-Wheeler): documents optional
-    return (), False
+        return ("id_proof",), False, True
+    return (), False, True
+
+
+def register_applicant(
+    conn,
+    name,
+    phone,
+    password,
+    role,
+    course_id=None,
+    pickup_address=None,
+    guardian_name=None,
+    guardian_phone=None,
+    preferred_vehicle_type=None,
+    preferred_time_window=None,
+    prefer_female_instructor=False,
+    has_existing_ll=False,
+    ll_number=None,
+    ll_issue_date=None,
+    consent_accepted=False,
+    uploaded_docs=None,
+    signature_data=None,
+    uploads_dir=None,
+    clock=None,
+):
+    """Transactional self-registration for learners/parents with D-49 validation and audit logs."""
+    name = (name or "").strip()
+    phone = (phone or "").strip()
+    password = password or ""
+    role = (role or "").strip()
+
+    if role not in ("learner", "parent"):
+        return {"ok": False, "status": 409, "error": "Self-registration is allowed only for learner or parent"}
+    if not name or not phone or not password:
+        return {"ok": False, "status": 409, "error": "Name, phone, and password are required"}
+
+    existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
+    if existing is not None:
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+
+    selected_course = None
+    if role == "learner" and course_id not in (None, ""):
+        try:
+            cid = int(course_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": 409, "error": "Invalid course selected"}
+        selected_course = conn.execute("SELECT * FROM courses WHERE id = ?", (cid,)).fetchone()
+        if selected_course is None:
+            return {"ok": False, "status": 404, "error": "Selected course not found"}
+
+        pv = (preferred_vehicle_type or "").strip().lower() or None
+        if pv is not None and pv not in ("car", "scooter"):
+            return {"ok": False, "status": 409, "error": "Preferred vehicle type must be car or scooter"}
+        pw = (preferred_time_window or "").strip().lower() or None
+        if pw is not None and pw not in ("morning", "evening"):
+            return {"ok": False, "status": 409, "error": "Preferred time window must be morning or evening"}
+
+        ll_num = (ll_number or "").strip() or None
+        ll_date = (ll_issue_date or "").strip() or None
+        if has_existing_ll and (not ll_num or not ll_date):
+            return {"ok": False, "status": 409, "error": "LL number and issue date are required when you have an existing LL"}
+
+        req_docs, req_sig, req_consent = required_registration_items(selected_course["name"])
+        doc_labels = {"id_proof": "ID proof", "address_proof": "address proof", "photo": "photo"}
+        docs_map = uploaded_docs or {}
+        missing = []
+        for field in req_docs:
+            if field not in docs_map:
+                missing.append(doc_labels[field])
+        sig_str = (signature_data or "").strip()
+        if req_sig and not sig_str:
+            missing.append("drawn signature")
+        if req_consent and not consent_accepted:
+            missing.append("consent confirmation")
+        if missing:
+            return {
+                "ok": False,
+                "status": 409,
+                "error": f"Missing required items for {selected_course['name']}: {', '.join(missing)}.",
+            }
+        if sig_str and not sig_str.startswith("data:image/png;base64,"):
+            return {"ok": False, "status": 409, "error": "Invalid PNG signature data"}
+
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    learner_id = None
+    written_files = []
+    try:
+        u_cur = conn.execute(
+            """
+            INSERT INTO users (name, phone, password_hash, role, approval_status)
+            VALUES (?, ?, ?, ?, 'pending')
+            """,
+            (name, phone, generate_password_hash(password), role),
+        )
+        user_id = u_cur.lastrowid
+
+        if role == "learner" and selected_course is not None:
+            pv = (preferred_vehicle_type or "").strip().lower() or selected_course["vehicle_type"]
+            pw = (preferred_time_window or "").strip().lower() or None
+            pickup = (pickup_address or "").strip() or None
+            g_name = (guardian_name or "").strip() or None
+            g_phone = (guardian_phone or "").strip() or None
+            ll_num = (ll_number or "").strip() or None if has_existing_ll else None
+            ll_date = (ll_issue_date or "").strip() or None if has_existing_ll else None
+            stage = "ll_issued" if has_existing_ll else "enrolled"
+
+            l_cur = conn.execute(
+                """
+                INSERT INTO learners (
+                    user_id, course_id, stage, prefer_female_instructor,
+                    total_lessons, remaining_lessons, ll_number, ll_issue_date,
+                    pickup_address, guardian_name, guardian_phone,
+                    preferred_vehicle_type, preferred_time_window, has_existing_ll,
+                    consent_accepted, consent_accepted_at, enrolment_locked
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    selected_course["id"],
+                    stage,
+                    1 if prefer_female_instructor else 0,
+                    selected_course["total_lessons"],
+                    selected_course["total_lessons"],
+                    ll_num,
+                    ll_date,
+                    pickup,
+                    g_name,
+                    g_phone,
+                    pv,
+                    pw,
+                    1 if has_existing_ll else 0,
+                    1 if consent_accepted else 0,
+                    now_str if consent_accepted else None,
+                    1 if consent_accepted else 0,
+                ),
+            )
+            learner_id = l_cur.lastrowid
+
+            root = Path(uploads_dir) if uploads_dir is not None else Path(config.UPLOADS_DIR)
+            folder = root / str(learner_id)
+            for label, fname, fbytes in (uploaded_docs or {}).values():
+                safe_name, _ = _safe_filename(fname)
+                if safe_name is None:
+                    raise ValueError(f"Invalid file type for {label}")
+                folder.mkdir(parents=True, exist_ok=True)
+                target = folder / safe_name
+                target.write_bytes(fbytes)
+                written_files.append(target)
+                conn.execute(
+                    """
+                    INSERT INTO learner_documents (learner_id, doc_type, file_path, uploaded_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (learner_id, label, f"{learner_id}/{safe_name}", now_str),
+                )
+
+            sig_str = (signature_data or "").strip()
+            if sig_str:
+                raw_sig = base64.b64decode(sig_str.split(",", 1)[1], validate=True)
+                if not raw_sig.startswith(PNG_MAGIC) or len(raw_sig) > config.MAX_UPLOAD_BYTES:
+                    conn.rollback()
+                    for wf in written_files:
+                        if wf.exists():
+                            wf.unlink()
+                    return {"ok": False, "status": 409, "error": "Signature must be a valid PNG under 5 MB"}
+                folder.mkdir(parents=True, exist_ok=True)
+                sig_name = f"signature-{now_ist(clock).strftime('%Y%m%d-%H%M%S')}-{uuid4().hex[:6]}.png"
+                sig_target = folder / sig_name
+                sig_target.write_bytes(raw_sig)
+                written_files.append(sig_target)
+                conn.execute(
+                    "UPDATE learners SET signature_path = ? WHERE id = ?",
+                    (f"{learner_id}/{sig_name}", learner_id),
+                )
+
+            log_activity(
+                conn,
+                user_id,
+                "register_learner",
+                f"user_id={user_id} learner_id={learner_id} course_id={selected_course['id']} locked=1",
+                clock=clock,
+            )
+        else:
+            log_activity(conn, user_id, "register_user", f"user_id={user_id} role={role} status=pending", clock=clock)
+
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        for wf in written_files:
+            if wf.exists():
+                wf.unlink()
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+    except Exception:
+        conn.rollback()
+        for wf in written_files:
+            if wf.exists():
+                wf.unlink()
+        raise
+
+    user = dict(
+        conn.execute(
+            "SELECT id, name, phone, role, approval_status FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    )
+    result = {"ok": True, "status": 200, "user": user}
+    if learner_id is not None:
+        result["learner_id"] = learner_id
+    return result
 
 
 def review_registration(conn, actor_id, user_id, decision):

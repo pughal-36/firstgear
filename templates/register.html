@@ -2,7 +2,7 @@
 {% block title %}Register — FirstGear{% endblock %}
 {% block content %}
 <div class="row g-4 py-2">
-  <div class="col-lg-6">
+  <div class="col-lg-5">
     <div class="card shadow-sm mb-3">
       <div class="card-header fw-semibold">Course Plans &amp; Fees</div>
       <div class="table-responsive">
@@ -13,7 +13,7 @@
               <th class="text-end">Lessons</th>
               <th class="text-end">Duration</th>
               <th class="text-end">Fee</th>
-              <th>Required Docs</th>
+              <th>Required</th>
             </tr>
           </thead>
           <tbody>
@@ -25,11 +25,13 @@
               <td class="small text-end">{{ c.fee_paise|rupees }}</td>
               <td class="small">
                 {% if c.name in ('Car Learner', 'Car + Licence') %}
-                  ID, Address, Photo + Signature
+                  ID, Address, Photo, Sign, Consent
+                {% elif c.name == 'Two-Wheeler' %}
+                  Sign, Consent (docs optional)
                 {% elif c.name == 'Refresher' %}
-                  ID only
+                  ID, Consent
                 {% else %}
-                  Optional
+                  Consent
                 {% endif %}
               </td>
             </tr>
@@ -38,16 +40,16 @@
         </table>
       </div>
       <div class="card-footer small text-muted">
-        Allowed files: PDF, JPG, PNG (max 5 MB). Fees showing ₹0.00 are OPEN placeholders until confirmed by owner.
+        Allowed files: PDF, JPG, PNG (max 5 MB). Fees exclude 18% GST (D-15, to confirm).
       </div>
     </div>
   </div>
 
-  <div class="col-lg-6">
+  <div class="col-lg-7">
     <div class="card shadow-sm">
       <div class="card-body p-4">
         <h1 class="h4 fw-bold mb-1">Create Account</h1>
-        <p class="text-muted small mb-3">Learners and parents only. Office staff approve before login (D-32).</p>
+        <p class="text-muted small mb-3">Learners and parents only. Office staff verify documents and approve before login (D-32, D-50).</p>
 
         {% if error %}
         <div class="alert alert-danger py-2 small" role="alert">{{ error }}</div>
@@ -55,41 +57,93 @@
 
         <form id="signature-form" method="post" action="{{ url_for('register_page') }}" enctype="multipart/form-data">
           <div class="row g-2 mb-2">
-            <div class="col-6">
+            <div class="col-md-6">
               <label for="name" class="form-label small mb-1">Full Name</label>
               <input type="text" class="form-control form-control-sm" id="name" name="name" required>
             </div>
-            <div class="col-6">
+            <div class="col-md-6">
               <label for="phone" class="form-label small mb-1">Phone (unique)</label>
               <input type="text" class="form-control form-control-sm" id="phone" name="phone" required>
             </div>
           </div>
+
           <div class="row g-2 mb-2">
-            <div class="col-6">
+            <div class="col-md-6">
               <label for="role" class="form-label small mb-1">Account Type</label>
               <select class="form-select form-select-sm" id="role" name="role" required>
                 <option value="learner">Learner</option>
                 <option value="parent">Parent</option>
               </select>
             </div>
-            <div class="col-6">
+            <div class="col-md-6">
               <label for="password" class="form-label small mb-1">Password</label>
               <input type="password" class="form-control form-control-sm" id="password" name="password" required>
             </div>
           </div>
 
           <div class="mb-2">
-            <label for="course_id" class="form-label small mb-1">Course Plan (for learners)</label>
-            <select class="form-select form-select-sm" id="course_id" name="course_id">
-              <option value="">— Select plan —</option>
-              {% for c in courses %}
-              <option value="{{ c.id }}">{{ c.name }} ({{ c.fee_paise|rupees }})</option>
-              {% endfor %}
-            </select>
+            <label for="pickup_address" class="form-label small mb-1">Pickup Address</label>
+            <textarea class="form-control form-control-sm" id="pickup_address" name="pickup_address" rows="2"></textarea>
           </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label for="guardian_name" class="form-label small mb-1">Guardian Name (optional)</label>
+              <input type="text" class="form-control form-control-sm" id="guardian_name" name="guardian_name">
+            </div>
+            <div class="col-md-6">
+              <label for="guardian_phone" class="form-label small mb-1">Guardian Phone (optional)</label>
+              <input type="text" class="form-control form-control-sm" id="guardian_phone" name="guardian_phone">
+            </div>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-md-4">
+              <label for="preferred_vehicle_type" class="form-label small mb-1">Vehicle Type</label>
+              <select class="form-select form-select-sm" id="preferred_vehicle_type" name="preferred_vehicle_type">
+                <option value="car">Car</option>
+                <option value="scooter">Scooter</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label for="course_id" class="form-label small mb-1">Course Plan</label>
+              <select class="form-select form-select-sm" id="course_id" name="course_id">
+                <option value="">— Select plan —</option>
+                {% for c in courses %}
+                <option value="{{ c.id }}">{{ c.name }} ({{ c.fee_paise|rupees }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label for="preferred_time_window" class="form-label small mb-1">Preferred Window</label>
+              <select class="form-select form-select-sm" id="preferred_time_window" name="preferred_time_window">
+                <option value="morning">Morning (06:00–13:00)</option>
+                <option value="evening">Evening (13:00–20:00)</option>
+              </select>
+            </div>
+          </div>
+
           <div class="form-check mb-2">
             <input class="form-check-input" type="checkbox" id="prefer_female_instructor" name="prefer_female_instructor" value="1">
-            <label class="form-check-label small" for="prefer_female_instructor">Prefer female instructor</label>
+            <label class="form-check-label small" for="prefer_female_instructor">Prefer woman instructor (optional)</label>
+          </div>
+
+          <div class="row g-2 align-items-end mb-2">
+            <div class="col-md-4">
+              <label for="has_existing_ll" class="form-label small mb-1">Existing Learner Licence?</label>
+              <select class="form-select form-select-sm" id="has_existing_ll" name="has_existing_ll">
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
+            </div>
+            <div class="col-md-4 ll-fields d-none">
+              <label for="ll_number" class="form-label small mb-1">LL Number</label>
+              <input type="text" class="form-control form-control-sm" id="ll_number" name="ll_number">
+            </div>
+            <div class="col-md-4 ll-fields d-none">
+              <label for="ll_issue_date" class="form-label small mb-1">LL Issue Date</label>
+              <input type="date" class="form-control form-control-sm" id="ll_issue_date" name="ll_issue_date">
+            </div>
           </div>
 
           <hr class="my-2">
@@ -108,13 +162,20 @@
             </div>
           </div>
 
-          <div class="mb-3">
-            <label class="form-label small mb-1">Signature (required for Car Learner &amp; Car + Licence)</label>
+          <div class="mb-2">
+            <label class="form-label small mb-1">Signature (required for Two-Wheeler, Car Learner, Car + Licence)</label>
             <input type="hidden" id="signature_data" name="signature_data" value="">
             <div class="border rounded bg-white p-1 mb-1">
               <canvas id="signature-canvas" width="460" height="120" class="w-100" style="touch-action: none; cursor: crosshair;"></canvas>
             </div>
             <button type="button" id="signature-clear" class="btn btn-outline-secondary btn-sm">Clear Signature</button>
+          </div>
+
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="consent_accepted" name="consent_accepted" value="1">
+            <label class="form-check-label small" for="consent_accepted">
+              I confirm my details are accurate and understand that submitting locks my enrolment for office review (D-49).
+            </label>
           </div>
 
           <button type="submit" class="btn btn-primary btn-sm w-100">Submit Registration</button>
@@ -130,4 +191,20 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/signature.js') }}"></script>
+<script>
+  (function () {
+    var llSelect = document.getElementById("has_existing_ll");
+    var llFields = document.querySelectorAll(".ll-fields");
+    function toggleLl() {
+      var show = llSelect && llSelect.value === "yes";
+      for (var i = 0; i < llFields.length; i++) {
+        llFields[i].classList.toggle("d-none", !show);
+      }
+    }
+    if (llSelect) {
+      llSelect.addEventListener("change", toggleLl);
+      toggleLl();
+    }
+  })();
+</script>
 {% endblock %}

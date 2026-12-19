@@ -77,6 +77,7 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
                 "address_proof": (io.BytesIO(TINY_PNG), "addr.png"),
                 "photo": (io.BytesIO(TINY_PNG), "photo.png"),
                 "signature_data": SIG_DATA_URL,
+                "consent_accepted": "1",
             },
             content_type="multipart/form-data",
             headers={"Accept": "application/json"},
@@ -110,7 +111,7 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
         )
         self.assertEqual(miss_ref.status_code, 409)
 
-        # Refresher with ID only -> 200
+        # Refresher with ID and consent -> 200 (D-49)
         ok_ref = self.client.post(
             "/register",
             data={
@@ -120,13 +121,14 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
                 "role": "learner",
                 "course_id": self.course_ids["Refresher"],
                 "id_proof": (io.BytesIO(TINY_PNG), "id.png"),
+                "consent_accepted": "1",
             },
             content_type="multipart/form-data",
             headers={"Accept": "application/json"},
         )
         self.assertEqual(ok_ref.status_code, 200)
 
-        # Two-Wheeler without docs -> 200
+        # Two-Wheeler without docs, with signature + consent -> 200 (D-49)
         ok_sc = self.client.post(
             "/register",
             data={
@@ -135,6 +137,8 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
                 "password": "pw123",
                 "role": "learner",
                 "course_id": self.course_ids["Two-Wheeler"],
+                "signature_data": SIG_DATA_URL,
+                "consent_accepted": "1",
             },
             content_type="multipart/form-data",
             headers={"Accept": "application/json"},
