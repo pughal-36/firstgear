@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Lesson Timeline — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Course Lesson Timeline</h1>
+
+{% if learners %}
+<div class="mb-3 d-flex flex-wrap gap-2">
+  {% for l in learners %}
+  <a href="{{ url_for('learner_timeline_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">{{ l.name }} ({{ l.course_name }})</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if not tl %}
+<div class="alert alert-info">No learner profile is linked yet.</div>
+{% else %}
+<div class="card shadow-sm mb-4">
+  <div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="small">
+      <strong>{{ tl.learner.name }}</strong> · {{ tl.learner.course_name }} · Completed: <strong>{{ tl.completed_count }}</strong>
+      {% if tl.current_lesson_no %}· Current lesson: <span class="badge text-bg-primary">#{{ tl.current_lesson_no }}</span>{% endif %}
+    </div>
+    <span class="badge text-bg-warning">Plan status: draft (owner to confirm)</span>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Curriculum Plan ({{ tl.plans|length }} items)</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered mb-0 align-middle">
+          <thead class="table-light">
+            <tr><th style="width: 50px;">#</th><th>Type</th><th>Title</th><th>Goals</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for p in tl.plans %}
+            {% if p.timeline_state == 'completed' %}
+              {% set cls = 'table-success' %}
+            {% elif p.timeline_state == 'current' %}
+              {% set cls = 'table-primary' %}
+            {% else %}
+              {% set cls = '' %}
+            {% endif %}
+            <tr class="{{ cls }}">
+              <td class="small fw-semibold">{{ p.lesson_no }}</td>
+              <td class="small"><span class="badge text-bg-light border">{{ p.lesson_type }}</span></td>
+              <td class="small fw-semibold">{{ p.title }}</td>
+              <td class="small text-muted">{{ p.goals or '—' }}</td>
+              <td class="small">
+                {% if p.timeline_state == 'completed' %}
+                  <span class="badge text-bg-success">Completed</span>
+                {% elif p.timeline_state == 'current' %}
+                  <span class="badge text-bg-primary">Current</span>
+                {% elif p.timeline_state == 'topic' %}
+                  <span class="badge text-bg-info">Topic</span>
+                {% else %}
+                  <span class="badge text-bg-secondary">Upcoming</span>
+                {% endif %}
+                <span class="badge text-bg-light border">{{ p.status }}</span>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-muted text-center small">No lesson plan rows found.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    {% if is_learner %}
+    <div class="card shadow-sm mb-3">
+      <div class="card-header fw-semibold">Request Assessment</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('assessments_page') }}">
+          <div class="mb-2">
+            <label for="lesson_id" class="form-label small mb-1">Lesson (optional)</label>
+            <select id="lesson_id" name="lesson_id" class="form-select form-select-sm">
+              <option value="">General assessment</option>
+              {% for les in tl.lessons %}
+              <option value="{{ les.id }}">{{ les.lesson_date }} {{ les.start_time }} ({{ les.status }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label for="note" class="form-label small mb-1">Note for office</label>
+            <textarea id="note" name="note" rows="2" class="form-control form-control-sm" placeholder="What would you like assessed?"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm w-100">Request Assessment</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Assessment Requests ({{ tl.assessments|length }})</div>
+      <ul class="list-group list-group-flush">
+        {% for ar in tl.assessments %}
+        <li class="list-group-item small">
+          <div class="d-flex justify-content-between">
+            <strong>{% if ar.lesson_date %}{{ ar.lesson_date }} {{ ar.start_time }}{% else %}General{% endif %}</strong>
+            <span class="badge {% if ar.status == 'open' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ ar.status }}</span>
+          </div>
+          <div>{{ ar.note or '—' }}</div>
+          {% if ar.office_note %}<div class="text-muted mt-1">Office: {{ ar.office_note }}</div>{% endif %}
+        </li>
+        {% else %}
+        <li class="list-group-item text-muted small">No assessment requests yet.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

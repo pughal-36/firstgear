@@ -116,7 +116,7 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-DEM-01 | Demo clock set and reset, owner and office only, 404 when demo off. | Sets/resets fixed IST datetime used by app "now"; 404 when flag off; 403 for non-owner/office. | Done |
 | REQ-REG-03 | Registration shows the plan table with fees from `courses`. | Renders all 4 courses with `fee_paise` formatted via `rupees()`. | Done |
 | REQ-REG-04 | Registration requires documents and signature per D-38. Missing files block submission with a clear message. | Car Learner/Car+Licence require ID+address+photo+signature; Refresher needs ID; Two-Wheeler optional. | Done |
-| REQ-LES-01 | Lesson timeline per course, with the learner's current lesson marked. | Learner and instructor see ordered `lesson_plans` rows with current lesson highlighted. | Draft |
-| REQ-LES-02 | Learner requests an assessment for a lesson. Office sees and closes requests. Each action writes `activity_logs`. | Create & close requests persist rows and write `activity_logs`; wrong role gets 403. | Draft |
+| REQ-LES-01 | Lesson timeline per course, with the learner's current lesson marked. | Learner and instructor see ordered `lesson_plans` rows with current lesson highlighted. | Done |
+| REQ-LES-02 | Learner requests an assessment for a lesson. Office sees and closes requests. Each action writes `activity_logs`. | Create & close requests persist rows and write `activity_logs`; wrong role gets 403. | Done |
 | REQ-PROG-03 | Instructor skill ratings (1 to 5) saved with free-text notes per lesson. | Saves ratings in `lesson_ratings` (CHECK 1–5) for the 5 skills alongside notes. | Done |
 | REQ-SEED-05 | Demo seed contains no learner logins. Parent demo login has no linked learner until staff link one. | `learner` absent from `DEMO_ACCOUNTS`, `/demo-login/learner` returns 404, base parent has 0 links. | Done |

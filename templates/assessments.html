@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Assessment Requests — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Assessment Requests</h1>
+<p class="text-muted small mb-4">Review learner assessment requests and close them with an office note (D-40).</p>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Requests ({{ requests_list|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Learner</th>
+          <th>Course</th>
+          <th>Lesson</th>
+          <th>Learner Note</th>
+          <th>Status</th>
+          <th>Close / Office Note</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ar in requests_list %}
+        <tr>
+          <td class="small fw-semibold">{{ ar.learner_name }}</td>
+          <td class="small">{{ ar.course_name }}</td>
+          <td class="small">{% if ar.lesson_date %}{{ ar.lesson_date }} {{ ar.start_time }}{% else %}General{% endif %}</td>
+          <td class="small">{{ ar.note or '—' }}</td>
+          <td class="small"><span class="badge {% if ar.status == 'open' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ ar.status }}</span></td>
+          <td>
+            {% if ar.status == 'open' %}
+            <form method="post" action="{{ url_for('close_assessment_route', request_id=ar.id) }}" class="d-flex gap-1 m-0">
+              <input type="text" name="office_note" class="form-control form-control-sm" placeholder="Resolution note..." required>
+              <button type="submit" class="btn btn-success btn-sm">Close</button>
+            </form>
+            {% else %}
+            <span class="small text-muted">{{ ar.office_note or 'Closed' }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-muted text-center small">No assessment requests yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

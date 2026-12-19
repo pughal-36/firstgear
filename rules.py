@@ -2256,3 +2256,149 @@ def get_instructor_session_card(conn, instructor_id, clock=None):
         "current_lesson": dict(current_row) if current_row else None,
         "next_lesson": dict(next_row) if next_row else None,
     }
+
+
+def get_learner_timeline(conn, learner_id):
+    """Return course lesson_plans with current lesson marked, plus learner's lessons and assessments (D-39, D-40)."""
+    learner = conn.execute(
+        """
+        SELECT l.*, u.name, u.phone, c.name AS course_name, c.lesson_minutes
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.id = ?
+        """,
+        (learner_id,),
+    ).fetchone()
+    if learner is None:
+        return None
+
+    plans = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM lesson_plans WHERE course_id = ? ORDER BY lesson_no",
+            (learner["course_id"],),
+        ).fetchall()
+    ]
+    completed_count = conn.execute(
+        "SELECT COUNT(*) FROM lessons WHERE learner_id = ? AND status = 'completed'",
+        (learner_id,),
+    ).fetchone()[0]
+
+    current_no = min(completed_count + 1, len(plans)) if plans else None
+    for p in plans:
+        if p["lesson_type"] == "topic":
+            p["timeline_state"] = "topic"
+        elif p["lesson_no"] <= completed_count:
+            p["timeline_state"] = "completed"
+        elif p["lesson_no"] == current_no:
+            p["timeline_state"] = "current"
+        else:
+            p["timeline_state"] = "upcoming"
+
+    lessons = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT les.*, iu.name AS instructor_name, v.label AS vehicle_label
+            FROM lessons les
+            JOIN users iu ON iu.id = les.instructor_id
+            JOIN vehicles v ON v.id = les.vehicle_id
+            WHERE les.learner_id = ?
+            ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+            """,
+            (learner_id,),
+        ).fetchall()
+    ]
+
+    assessments = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT ar.*, les.lesson_date, les.start_time
+            FROM assessment_requests ar
+            LEFT JOIN lessons les ON les.id = ar.lesson_id
+            WHERE ar.learner_id = ?
+            ORDER BY ar.id DESC
+            """,
+            (learner_id,),
+        ).fetchall()
+    ]
+
+    return {
+        "learner": dict(learner),
+        "plans": plans,
+        "completed_count": completed_count,
+        "current_lesson_no": current_no,
+        "lessons": lessons,
+        "assessments": assessments,
+    }
+
+
+def create_assessment_request(conn, actor_id, learner_id, lesson_id=None, note="", clock=None):
+    """Create an open assessment request for a learner and log activity (D-40, REQ-LES-02)."""
+    learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return {"ok": False, "status": 404, "error": "Learner not found"}
+    lid_val = int(lesson_id) if lesson_id not in (None, "") else None
+    if lid_val is not None:
+        les = conn.execute("SELECT learner_id FROM lessons WHERE id = ?", (lid_val,)).fetchone()
+        if les is None:
+            return {"ok": False, "status": 404, "error": "Lesson not found"}
+        if les["learner_id"] != learner_id:
+            return {"ok": False, "status": 403, "error": "Lesson does not belong to learner"}
+
+    note_text = (note or "").strip()
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO assessment_requests (learner_id, lesson_id, note, status, created_at)
+            VALUES (?, ?, ?, 'open', ?)
+            """,
+            (learner_id, lid_val, note_text, now_str),
+        )
+        req_id = cur.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "request_assessment",
+            f"assessment_id={req_id} learner_id={learner_id} lesson_id={lid_val or 'none'}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    row = dict(conn.execute("SELECT * FROM assessment_requests WHERE id = ?", (req_id,)).fetchone())
+    return {"ok": True, "status": 200, "assessment": row}
+
+
+def close_assessment_request(conn, actor_id, request_id, office_note="", clock=None):
+    """Close an open assessment request with an office note and log activity (D-40, REQ-LES-02)."""
+    row = conn.execute("SELECT * FROM assessment_requests WHERE id = ?", (request_id,)).fetchone()
+    if row is None:
+        return {"ok": False, "status": 404, "error": "Assessment request not found"}
+    if row["status"] != "open":
+        return {"ok": False, "status": 409, "error": "Assessment request is already closed"}
+
+    note_text = (office_note or "").strip()
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    try:
+        conn.execute(
+            "UPDATE assessment_requests SET status = 'closed', office_note = ?, closed_at = ? WHERE id = ?",
+            (note_text, now_str, request_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "close_assessment",
+            f"assessment_id={request_id} learner_id={row['learner_id']}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    updated = dict(conn.execute("SELECT * FROM assessment_requests WHERE id = ?", (request_id,)).fetchone())
+    return {"ok": True, "status": 200, "assessment": updated}

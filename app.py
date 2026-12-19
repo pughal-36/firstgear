@@ -47,6 +47,7 @@ def _get_nav_links(role, demo_clock_enabled=False):
     """Return role-filtered navigation items (REQ-NAV-01, D-34, D-36)."""
     if role == "learner":
         return [
+            {"label": "Timeline", "url": "/timeline"},
             {"label": "My Lessons", "url": "/my/lessons"},
             {"label": "Progress", "url": "/progress"},
             {"label": "My Payments", "url": "/my/payments"},
@@ -78,6 +79,7 @@ def _get_nav_links(role, demo_clock_enabled=False):
         links.extend(
             [
                 {"label": "Registrations", "url": "/registrations"},
+                {"label": "Assessments", "url": "/assessments"},
                 {"label": "Bookings", "url": "/bookings"},
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Enquiries", "url": "/enquiries"},
@@ -95,12 +97,14 @@ def _get_nav_links(role, demo_clock_enabled=False):
         links.extend(
             [
                 {"label": "Calendar", "url": "/calendar"},
+                {"label": "Timeline", "url": "/timeline"},
                 {"label": "Progress", "url": "/progress"},
             ]
         )
     elif role == "parent":
         links.extend(
             [
+                {"label": "Timeline", "url": "/timeline"},
                 {"label": "Lessons", "url": "/my/lessons"},
                 {"label": "Progress", "url": "/progress"},
                 {"label": "Payments", "url": "/my/payments"},
@@ -257,7 +261,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         if request.is_json:
             return jsonify({"user_id": user["id"], "role": user["role"]}), 200
         if user["role"] == "learner":
-            return redirect(url_for("my_lessons_page"))
+            return redirect(url_for("timeline_page"))
         return redirect(url_for("dashboard"))
 
     @app.route("/register", methods=["GET", "POST"])
@@ -1832,6 +1836,138 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             ),
             200,
         )
+
+    @app.route("/timeline")
+    @require_role("owner", "office_staff", "instructor", "learner", "parent")
+    def timeline_page():
+        conn = _get_conn(app)
+        try:
+            role = g.current_user["role"]
+            if role in ("learner", "parent"):
+                lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
+                if lid is None:
+                    return render_template("timeline.html", user=g.current_user, tl=None, learners=[], is_learner=False), 200
+                tl = rules.get_learner_timeline(conn, lid)
+                return (
+                    render_template(
+                        "timeline.html",
+                        user=g.current_user,
+                        tl=tl,
+                        learners=[],
+                        is_learner=(role == "learner"),
+                    ),
+                    200,
+                )
+            learners = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT l.id, u.name, c.name AS course_name
+                    FROM learners l
+                    JOIN users u ON u.id = l.user_id
+                    JOIN courses c ON c.id = l.course_id
+                    ORDER BY l.id
+                    """
+                ).fetchall()
+            ]
+            tl = rules.get_learner_timeline(conn, learners[0]["id"]) if learners else None
+        finally:
+            conn.close()
+        return render_template("timeline.html", user=g.current_user, tl=tl, learners=learners, is_learner=False), 200
+
+    @app.route("/learners/<int:learner_id>/timeline")
+    @require_role("owner", "office_staff", "instructor", "learner", "parent")
+    def learner_timeline_page(learner_id):
+        conn = _get_conn(app)
+        try:
+            if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=True):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+            tl = rules.get_learner_timeline(conn, learner_id)
+            if tl is None:
+                return render_template("error.html", code=404, message="Learner not found."), 404
+        finally:
+            conn.close()
+        return (
+            render_template(
+                "timeline.html",
+                user=g.current_user,
+                tl=tl,
+                learners=[],
+                is_learner=(g.current_user["role"] == "learner"),
+            ),
+            200,
+        )
+
+    @app.route("/assessments", methods=["GET", "POST"])
+    @require_role("office_staff", "learner")
+    def assessments_page():
+        if request.method == "POST":
+            if g.current_user["role"] != "learner":
+                return render_template("error.html", code=403, message="Only learners request assessments."), 403
+            data = request.get_json(silent=True) if request.is_json else request.form
+            conn = _get_conn(app)
+            try:
+                lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
+                if lid is None:
+                    return jsonify({"ok": False, "error": "Learner profile not found"}), 404
+                res = rules.create_assessment_request(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    learner_id=lid,
+                    lesson_id=data.get("lesson_id") or None,
+                    note=data.get("note", ""),
+                    clock=_get_clock(app),
+                )
+            finally:
+                conn.close()
+            if _wants_json():
+                return jsonify(res), res["status"]
+            flash("Assessment requested." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+            return redirect(url_for("timeline_page"))
+
+        # GET /assessments is office_staff only
+        if g.current_user["role"] != "office_staff":
+            return render_template("error.html", code=403, message="Forbidden."), 403
+        conn = _get_conn(app)
+        try:
+            requests_list = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT ar.*, lu.name AS learner_name, c.name AS course_name,
+                           les.lesson_date, les.start_time
+                    FROM assessment_requests ar
+                    JOIN learners l ON l.id = ar.learner_id
+                    JOIN users lu ON lu.id = l.user_id
+                    JOIN courses c ON c.id = l.course_id
+                    LEFT JOIN lessons les ON les.id = ar.lesson_id
+                    ORDER BY CASE WHEN ar.status = 'open' THEN 0 ELSE 1 END, ar.id DESC
+                    """
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+        return render_template("assessments.html", user=g.current_user, requests_list=requests_list), 200
+
+    @app.route("/assessments/<int:request_id>/close", methods=["POST"])
+    @require_role("office_staff")
+    def close_assessment_route(request_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.close_assessment_request(
+                conn,
+                actor_id=g.current_user["id"],
+                request_id=request_id,
+                office_note=data.get("office_note", ""),
+                clock=_get_clock(app),
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Assessment request closed." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("assessments_page"))
 
     return app
 
