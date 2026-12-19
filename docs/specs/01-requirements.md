@@ -23,6 +23,7 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-BOOK-04 | Lesson length follows the course. | Car = 45 min, scooter = 30 min, Refresher = 60 min. | Done |
 | REQ-BOOK-05 | Learner screen: learner books, moves and cancels own lessons with the same rules as office booking (D-26). | Learner gets 200 on own screen, cannot edit other learners (403), rules match office booking. | Done |
 | REQ-BOOK-06 | Free-slot finder: pick date, course and optional female-instructor filter; the page lists free slots that pass every booking rule. | Lists only slots within shift, free of lesson overlap and lunch blocks, matching gender filter. | Done |
+| REQ-BOOK-07 | Refresher bookings show a car or scooter selector. The free-slot finder filters by that choice. | Refresher booking for `scooter` returns only scooter slots; `car` returns only car slots; non-Refresher courses hide selector. | Draft |
 | REQ-CAL-01 | Instructor calendar: day and week views showing shift, booked lessons, lunch blocks and free 15-minute slots. | Day and week views render 15-min grid with Bootstrap utility classes; wrong role gets 403. | Done |
 | REQ-CAL-02 | Lunch block: instructor or office staff marks and removes a 60-minute lunch block inside the instructor's shift. Lunch blocks stop bookings. | Block outside shift returns 409. Booking overlapping lunch block returns 409. Remove frees slots. | Done |
 
@@ -45,6 +46,7 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-ENR-01 | Enrolment: convert an enquiry or trial into a learner with a course. | Creates user + learner with course lesson count and female-instructor flag; marks enquiry `enrolled`. | Done |
 | REQ-DOC-01 | Documents: upload ID and address proof and photos to `uploads/<learner_id>/`. Stored with the file path in `learner_documents`. Served only to office, owner and the learner. | Allows pdf, jpg, png up to 5 MB; rejects others; unauthorized download returns 403. | Done |
 | REQ-DOC-02 | Signature: drawn on a canvas in the browser and saved as PNG in `uploads/<learner_id>/` with the path stored on the learner. | Plain JS `static/js/signature.js` posts PNG data; file saved and `learners.signature_path` updated. | Done |
+| REQ-DOC-03 | `lessons.skill_notes` is the single free-text notes field. | No template or route uses a lesson notes field/SQL column name other than `skill_notes`. | Draft |
 | REQ-GUA-01 | Guardian link (D-23): parent sees only the linked learner's progress, lessons and payments. Other learners return 403. | Parent gets 200 for linked learner and 403 for unlinked learner across progress, lessons, payments, and RTO. | Done |
 
 ## Progress

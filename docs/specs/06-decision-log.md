@@ -51,6 +51,8 @@
 | D-54 | Group 2 | Seeds use `rules.today_ist()`, never `date.today()` (`GAP-07`). | Ensures deterministic IST seed dates regardless of host timezone | Locked |
 | D-55 | Group 2 | All SQL uses static strings or `?` placeholders. Column names are never built with f-strings. Use two static SQL statements instead (`GAP-09`). | Eliminates dynamic SQL construction (`_has_overlap`) | Locked |
 | D-56 | Group 2 | An unlinked parent gets HTTP 200 with an empty-state message on `/my/payments`, matching `/my/lessons` and `/progress` (`GAP-05`). | Consistent empty-state UX for parents without linked learners | Locked |
+| D-57 | Group 3 | Refresher booking lets the learner choose `car` or `scooter` at booking time. The free-slot finder filters by the chosen `vehicle_type`. (`GAP-15`) | Refresher course has `vehicle_type IS NULL`, so users need a per-booking vehicle selector (`REQ-BOOK-07`) | Locked |
+| D-58 | Group 3 | Lesson-plan and course keys use the database name `"Two-Wheeler"`. The doc term `skill_notes` is the canonical field name for free-text lesson notes. (`GAP-10`) | Eliminates terminology mismatch between `Two-Wheeler`/`Scooter Learner` and `skill_notes`/`notes` (`REQ-DOC-03`) | Locked |
 
 ## Open items (do not build until answered)
 1. GST rate per course.
