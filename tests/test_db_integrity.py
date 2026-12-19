@@ -7,6 +7,7 @@ import config
 import db
 import rules
 import seed
+import seed_demo
 from app import create_app
 
 
@@ -284,6 +285,39 @@ class TestDbIntegrity(unittest.TestCase):
             },
         )
         self.assertEqual(bad_time.status_code, 400)
+
+    def test_req_db_01_seed_and_seed_demo_pass_integrity_checks(self):
+        demo_db = Path(self.tmpdir.name) / "test_demo_integrity.db"
+        seed_demo.seed_demo_db(demo_db)
+        conn = db.get_db(demo_db)
+        try:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM users WHERE gender IS NOT NULL AND gender NOT IN ('male','female','other')"
+                ).fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM learners WHERE remaining_lessons < 0").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM lessons WHERE end_time <= start_time").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM instructor_blocks WHERE end_time <= start_time").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM payments WHERE amount_paid_paise < 0 OR school_fee_paise < 0 OR gst_amount_paise < 0 OR govt_rto_fee_paise < 0"
+                ).fetchone()[0],
+                0,
+            )
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":
