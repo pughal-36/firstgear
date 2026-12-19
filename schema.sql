@@ -13,11 +13,11 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS courses (
   id INTEGER PRIMARY KEY,
   name TEXT UNIQUE NOT NULL,
-  fee REAL NOT NULL,
+  fee_paise INTEGER NOT NULL,
   total_lessons INTEGER,
   lesson_minutes INTEGER NOT NULL,
   vehicle_type TEXT CHECK (vehicle_type IS NULL OR vehicle_type IN ('car','scooter')),
-  extra_lesson_rate REAL NOT NULL DEFAULT 450
+  extra_lesson_rate_paise INTEGER NOT NULL DEFAULT 45000
 );
 
 CREATE TABLE IF NOT EXISTS learners (
@@ -72,10 +72,10 @@ CREATE TABLE IF NOT EXISTS payments (
   id INTEGER PRIMARY KEY,
   learner_id INTEGER NOT NULL REFERENCES learners(id),
   receipt_no TEXT UNIQUE NOT NULL,
-  school_fee REAL NOT NULL DEFAULT 0,
-  gst_amount REAL NOT NULL DEFAULT 0,
-  govt_rto_fee REAL NOT NULL DEFAULT 0,
-  amount_paid REAL NOT NULL,
+  school_fee_paise INTEGER NOT NULL DEFAULT 0,
+  gst_amount_paise INTEGER NOT NULL DEFAULT 0,
+  govt_rto_fee_paise INTEGER NOT NULL DEFAULT 0,
+  amount_paid_paise INTEGER NOT NULL,
   method TEXT NOT NULL CHECK (method IN ('cash','card','upi','razorpay')),
   recorded_by INTEGER NOT NULL REFERENCES users(id),
   paid_at TEXT NOT NULL

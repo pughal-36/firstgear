@@ -40,23 +40,23 @@
       <tbody>
         <tr>
           <td>School Fee (taxable)</td>
-          <td class="text-end">{{ "%.2f"|format(bill.school_fee) }}</td>
+          <td class="text-end">{{ bill.school_fee_paise|rupees }}</td>
         </tr>
         <tr>
           <td>GST @ {{ bill.gst_rate_pct }}% (on School Fee only)</td>
-          <td class="text-end">{{ "%.2f"|format(bill.gst_amount) }}</td>
+          <td class="text-end">{{ bill.gst_amount_paise|rupees }}</td>
         </tr>
         <tr>
           <td>Government RTO Fee (no GST)</td>
-          <td class="text-end">{{ "%.2f"|format(bill.govt_rto_fee) }}</td>
+          <td class="text-end">{{ bill.govt_rto_fee_paise|rupees }}</td>
         </tr>
         <tr class="table-light fw-semibold">
           <td>Total Due on Receipt</td>
-          <td class="text-end">{{ "%.2f"|format(bill.total_due) }}</td>
+          <td class="text-end">{{ bill.total_due_paise|rupees }}</td>
         </tr>
         <tr>
           <td>Amount Paid</td>
-          <td class="text-end fw-semibold">{{ "%.2f"|format(bill.amount_paid) }}</td>
+          <td class="text-end fw-semibold">{{ bill.amount_paid_paise|rupees }}</td>
         </tr>
       </tbody>
     </table>

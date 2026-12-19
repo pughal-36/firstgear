@@ -6,19 +6,19 @@
   <div class="col-md-4">
     <div class="card shadow-sm"><div class="card-body">
       <div class="text-muted small">Total Due (incl. GST &amp; Govt Fee)</div>
-      <div class="fs-5 fw-semibold">{{ "%.2f"|format(history.total_due) }}</div>
+      <div class="fs-5 fw-semibold">{{ history.total_due_paise|rupees }}</div>
     </div></div>
   </div>
   <div class="col-md-4">
     <div class="card shadow-sm"><div class="card-body">
       <div class="text-muted small">Total Paid</div>
-      <div class="fs-5 fw-semibold">{{ "%.2f"|format(history.total_paid) }}</div>
+      <div class="fs-5 fw-semibold">{{ history.total_paid_paise|rupees }}</div>
     </div></div>
   </div>
   <div class="col-md-4">
     <div class="card shadow-sm"><div class="card-body">
       <div class="text-muted small">Balance Due</div>
-      <div class="fs-5 fw-semibold">{{ "%.2f"|format(history.balance_due) }}</div>
+      <div class="fs-5 fw-semibold">{{ history.balance_due_paise|rupees }}</div>
     </div></div>
   </div>
 </div>
@@ -44,10 +44,10 @@
           <td>{{ p.receipt_no }}</td>
           <td>{{ p.paid_at }}</td>
           <td>{{ p.method_label }}</td>
-          <td class="text-end">{{ "%.2f"|format(p.school_fee) }}</td>
-          <td class="text-end">{{ "%.2f"|format(p.gst_amount) }}</td>
-          <td class="text-end">{{ "%.2f"|format(p.govt_rto_fee) }}</td>
-          <td class="text-end">{{ "%.2f"|format(p.amount_paid) }}</td>
+          <td class="text-end">{{ p.school_fee_paise|rupees }}</td>
+          <td class="text-end">{{ p.gst_amount_paise|rupees }}</td>
+          <td class="text-end">{{ p.govt_rto_fee_paise|rupees }}</td>
+          <td class="text-end">{{ p.amount_paid_paise|rupees }}</td>
           <td><a href="{{ url_for('payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Print Bill</a></td>
         </tr>
         {% else %}

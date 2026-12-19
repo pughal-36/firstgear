@@ -26,10 +26,12 @@ DEMO_ACCOUNTS = {
     "parent": "OPEN-PARENT-1",
 }
 
-# GST rate applied to school_fee only (never govt_rto_fee). See REQ-PAY-07, D-15.
-GST_RATE = 0.18
+# GST percentage applied to school_fee_paise only (never govt_rto_fee_paise). See REQ-PAY-07, D-15, D-31.
+GST_PERCENT = 18
+GST_RATE = GST_PERCENT / 100
 
-# Extra lesson fee after 20-lesson course is exhausted.
+# Extra lesson fee after 20-lesson course is exhausted (integer paise: ₹450.00 = 45000).
+EXTRA_LESSON_RATE_PAISE = 45000
 EXTRA_LESSON_RATE = 450
 
 # Morning and evening instructor shift time windows (24-hour HH:MM).

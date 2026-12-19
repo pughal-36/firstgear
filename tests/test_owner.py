@@ -45,14 +45,14 @@ class TestOwnerSummary(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             rules.record_payment(
-                conn, self.staff_id, self.car_learner, 1000.0, 200.0, 1380.0, "cash", self.today
+                conn, self.staff_id, self.car_learner, 100000, 20000, 138000, "cash", self.today
             )
             rules.record_payment(
-                conn, self.staff_id, self.scooter_learner, 500.0, 100.0, 690.0, "cash", self.today
+                conn, self.staff_id, self.scooter_learner, 50000, 10000, 69000, "cash", self.today
             )
             # Payment from another month must not be included
             rules.record_payment(
-                conn, self.staff_id, self.car_learner, 999.0, 0.0, 999.0, "cash", "2020-01-01"
+                conn, self.staff_id, self.car_learner, 99900, 0, 99900, "cash", "2020-01-01"
             )
 
             l1 = rules.book_lesson(
@@ -65,9 +65,9 @@ class TestOwnerSummary(unittest.TestCase):
         finally:
             conn.close()
 
-        income_by_course = {row["course_name"]: row["total_paid"] for row in summary["income_per_course"]}
-        self.assertEqual(income_by_course["Car Learner"], 1380.0)
-        self.assertEqual(income_by_course["Scooter Learner"], 690.0)
+        income_by_course = {row["course_name"]: row["total_paid_paise"] for row in summary["income_per_course"]}
+        self.assertEqual(income_by_course["Car Learner"], 138000)
+        self.assertEqual(income_by_course["Scooter Learner"], 69000)
 
         car_costs = {row["label"]: row for row in summary["cost_per_car"]}
         self.assertAlmostEqual(car_costs["Car 01"]["hours"], 0.75)

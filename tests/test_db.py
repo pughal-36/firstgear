@@ -86,7 +86,8 @@ class TestSetupAndSeed(unittest.TestCase):
             self.assertIsNone(courses["Refresher"]["total_lessons"])
             self.assertIsNone(courses["Refresher"]["vehicle_type"])
             self.assertEqual(courses["Car + Licence"]["lesson_minutes"], 45)
-            self.assertEqual(courses["Car + Licence"]["extra_lesson_rate"], 450)
+            self.assertEqual(courses["Car + Licence"]["extra_lesson_rate_paise"], 45000)
+            self.assertEqual(courses["Refresher"]["fee_paise"], 70000)
         finally:
             conn.close()
 

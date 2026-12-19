@@ -35,7 +35,7 @@ class TestOwnerAndMoneyUI(unittest.TestCase):
             rules.create_enquiry(conn, self.staff_id, "E2", "OPEN-M2", "WhatsApp", "Car Learner")
             rules.update_enquiry_status(conn, self.staff_id, e1, "enrolled")
             pay = rules.record_payment(
-                conn, self.staff_id, self.learner1_id, 1000.0, 500.0, 1200.0, "cash", self.today
+                conn, self.staff_id, self.learner1_id, 100000, 50000, 120000, "cash", self.today
             )
             self.payment_id = pay["payment"]["id"]
             self.receipt_no = pay["payment"]["receipt_no"]
@@ -98,15 +98,15 @@ class TestOwnerAndMoneyUI(unittest.TestCase):
         hist = self.client.get("/my/payments", follow_redirects=True)
         self.assertEqual(hist.status_code, 200)
         self.assertIn("Cash", hist.get_data(as_text=True))
-        self.assertIn("480.00", hist.get_data(as_text=True))  # 1680 - 1200 balance due
+        self.assertIn("₹480.00", hist.get_data(as_text=True))  # 1680 - 1200 balance due
 
         bill = self.client.get(f"/payments/{self.payment_id}/bill")
         self.assertEqual(bill.status_code, 200)
         bill_html = bill.get_data(as_text=True)
         self.assertIn(self.receipt_no, bill_html)
-        self.assertIn("1000.00", bill_html)
-        self.assertIn("180.00", bill_html)
-        self.assertIn("500.00", bill_html)
+        self.assertIn("₹1000.00", bill_html)
+        self.assertIn("₹180.00", bill_html)
+        self.assertIn("₹500.00", bill_html)
         self.assertIsNone(re.search(r"https?://", bill_html, re.IGNORECASE))
 
 

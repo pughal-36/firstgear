@@ -156,6 +156,8 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     app.config["CLOCK"] = clock
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_BYTES
     app.config["TESTING"] = testing
+    app.jinja_env.filters["rupees"] = rules.rupees
+    app.jinja_env.globals["rupees"] = rules.rupees
 
     @app.context_processor
     def inject_nav():
@@ -445,13 +447,28 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         try:
             if request.method == "POST":
                 data = request.get_json(silent=True) if request.is_json else request.form
+                school_paise = (
+                    int(data["school_fee_paise"])
+                    if "school_fee_paise" in data and data.get("school_fee_paise") not in (None, "")
+                    else rules.to_paise(data.get("school_fee", 0) or 0)
+                )
+                govt_paise = (
+                    int(data["govt_rto_fee_paise"])
+                    if "govt_rto_fee_paise" in data and data.get("govt_rto_fee_paise") not in (None, "")
+                    else rules.to_paise(data.get("govt_rto_fee", 0) or 0)
+                )
+                paid_paise = (
+                    int(data["amount_paid_paise"])
+                    if "amount_paid_paise" in data and data.get("amount_paid_paise") not in (None, "")
+                    else rules.to_paise(data["amount_paid"])
+                )
                 res = rules.record_payment(
                     conn,
                     actor_id=g.current_user["id"],
                     learner_id=int(data["learner_id"]),
-                    school_fee=float(data.get("school_fee", 0) or 0),
-                    govt_rto_fee=float(data.get("govt_rto_fee", 0) or 0),
-                    amount_paid=float(data["amount_paid"]),
+                    school_fee_paise=school_paise,
+                    govt_rto_fee_paise=govt_paise,
+                    amount_paid_paise=paid_paise,
                     method=data.get("method", "cash"),
                     paid_date=data.get("paid_date") or None,
                 )

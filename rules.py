@@ -2,6 +2,7 @@ import base64
 import re
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -138,7 +139,7 @@ def book_lesson(
     learner = conn.execute(
         """
         SELECT l.*, c.lesson_minutes, c.vehicle_type AS course_vehicle_type,
-               c.extra_lesson_rate, c.name AS course_name
+               c.extra_lesson_rate_paise, c.name AS course_name
         FROM learners l
         JOIN courses c ON c.id = l.course_id
         WHERE l.id = ?
@@ -184,17 +185,17 @@ def book_lesson(
             return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
 
         is_extra = 0
-        extra_fee = 0
+        extra_fee_paise = 0
         actual_type = lesson_type
         decrement_count = False
         if lesson_type == "extra":
             is_extra = 1
-            extra_fee = learner["extra_lesson_rate"]
+            extra_fee_paise = int(learner["extra_lesson_rate_paise"])
         elif lesson_type in ("driving", "simulator") and learner["remaining_lessons"] is not None:
             if learner["remaining_lessons"] <= 0:
                 actual_type = "extra"
                 is_extra = 1
-                extra_fee = learner["extra_lesson_rate"]
+                extra_fee_paise = int(learner["extra_lesson_rate_paise"])
             else:
                 decrement_count = True
 
@@ -215,7 +216,7 @@ def book_lesson(
                 (learner_id,),
             )
 
-        extra_note = f" extra_fee={int(extra_fee)}" if is_extra else ""
+        extra_note = f" extra_fee={extra_fee_paise // 100}" if is_extra else ""
         log_activity(
             conn,
             actor_id,
@@ -230,7 +231,8 @@ def book_lesson(
     lesson = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
     result = {"ok": True, "status": 200, "lesson": lesson}
     if is_extra:
-        result["extra_fee"] = extra_fee
+        result["extra_fee_paise"] = extra_fee_paise
+        result["extra_fee"] = extra_fee_paise // 100
     return result
 
 
@@ -540,17 +542,39 @@ METHOD_LABELS = {
 }
 
 
-def compute_bill(school_fee, govt_rto_fee=0.0):
-    """Compute GST at config.GST_RATE on school_fee only; govt_rto_fee is never taxed."""
-    school_val = round(float(school_fee), 2)
-    govt_val = round(float(govt_rto_fee), 2)
-    gst_val = round(school_val * config.GST_RATE, 2)
-    total_due = round(school_val + gst_val + govt_val, 2)
+def to_paise(rupees_value):
+    """Convert a rupee amount (str, int, Decimal, or float) to exact integer paise (D-31)."""
+    if rupees_value is None or rupees_value == "":
+        return 0
+    dec = Decimal(str(rupees_value).strip()) * Decimal(100)
+    return int(dec.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def rupees(paise):
+    """Format integer paise as ₹X.XX string with two decimal places (D-31)."""
+    val = int(paise or 0)
+    sign = "-" if val < 0 else ""
+    abs_val = abs(val)
+    return f"{sign}₹{abs_val // 100}.{abs_val % 100:02d}"
+
+
+def compute_gst_paise(school_fee_paise):
+    """Compute GST in integer paise: (school_fee_paise * GST_PERCENT + 50) // 100."""
+    fee = int(school_fee_paise)
+    return (fee * config.GST_PERCENT + 50) // 100
+
+
+def compute_bill(school_fee_paise, govt_rto_fee_paise=0):
+    """Compute GST at config.GST_PERCENT on school_fee_paise only using integer math (D-31)."""
+    school_val = int(school_fee_paise)
+    govt_val = int(govt_rto_fee_paise)
+    gst_val = compute_gst_paise(school_val)
+    total_due = school_val + gst_val + govt_val
     return {
-        "school_fee": school_val,
-        "gst_amount": gst_val,
-        "govt_rto_fee": govt_val,
-        "total_due": total_due,
+        "school_fee_paise": school_val,
+        "gst_amount_paise": gst_val,
+        "govt_rto_fee_paise": govt_val,
+        "total_due_paise": total_due,
     }
 
 
@@ -577,44 +601,44 @@ def record_payment(
     conn,
     actor_id,
     learner_id,
-    school_fee,
-    govt_rto_fee,
-    amount_paid,
+    school_fee_paise,
+    govt_rto_fee_paise,
+    amount_paid_paise,
     method="cash",
     paid_date=None,
 ):
-    """Record a split-fee payment with unique FG-YYYYMMDD-NNNN receipt number atomically."""
+    """Record a split-fee payment in integer paise with unique FG-YYYYMMDD-NNNN receipt number."""
     if method == "razorpay" and not config.ONLINE_PAYMENTS_ENABLED:
         return {"ok": False, "status": 409, "error": "Online payments are disabled"}
     if method not in METHOD_LABELS:
         return {"ok": False, "status": 409, "error": "Unsupported payment method"}
-    if amount_paid is None or float(amount_paid) <= 0:
-        return {"ok": False, "status": 409, "error": "amount_paid must be greater than 0"}
+    if amount_paid_paise is None or int(amount_paid_paise) <= 0:
+        return {"ok": False, "status": 409, "error": "amount_paid_paise must be greater than 0"}
 
     learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
     if learner is None:
         return {"ok": False, "status": 404, "error": "Learner not found"}
 
     paid_date_str = paid_date if paid_date is not None else today_ist()
-    bill = compute_bill(school_fee, govt_rto_fee)
-    paid_val = round(float(amount_paid), 2)
+    bill = compute_bill(int(school_fee_paise), int(govt_rto_fee_paise))
+    paid_val = int(amount_paid_paise)
 
     try:
         receipt_no = _next_receipt_no(conn, paid_date_str)
         cursor = conn.execute(
             """
             INSERT INTO payments (
-                learner_id, receipt_no, school_fee, gst_amount, govt_rto_fee,
-                amount_paid, method, recorded_by, paid_at
+                learner_id, receipt_no, school_fee_paise, gst_amount_paise, govt_rto_fee_paise,
+                amount_paid_paise, method, recorded_by, paid_at
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 learner_id,
                 receipt_no,
-                bill["school_fee"],
-                bill["gst_amount"],
-                bill["govt_rto_fee"],
+                bill["school_fee_paise"],
+                bill["gst_amount_paise"],
+                bill["govt_rto_fee_paise"],
                 paid_val,
                 method,
                 actor_id,
@@ -626,7 +650,7 @@ def record_payment(
             conn,
             actor_id,
             "record_payment",
-            f"payment_id={payment_id} receipt_no={receipt_no} learner_id={learner_id} method={method} amount_paid={paid_val}",
+            f"payment_id={payment_id} receipt_no={receipt_no} learner_id={learner_id} method={method} amount_paid_paise={paid_val}",
         )
         conn.commit()
     except Exception:
@@ -639,29 +663,28 @@ def record_payment(
 
 
 def get_learner_payment_history(conn, learner_id):
-    """Return a learner's payments with Cash labels plus total due, total paid, and balance."""
+    """Return a learner's payments with Cash labels and exact integer paise totals."""
     rows = conn.execute(
         "SELECT * FROM payments WHERE learner_id = ? ORDER BY paid_at DESC, id DESC",
         (learner_id,),
     ).fetchall()
     payments = []
-    total_due = 0.0
-    total_paid = 0.0
+    total_due_paise = 0
+    total_paid_paise = 0
     for row in rows:
         item = dict(row)
         item["method_label"] = METHOD_LABELS.get(item["method"], item["method"])
-        item["row_total_due"] = round(item["school_fee"] + item["gst_amount"] + item["govt_rto_fee"], 2)
-        total_due += item["school_fee"] + item["gst_amount"] + item["govt_rto_fee"]
-        total_paid += item["amount_paid"]
+        row_due = int(item["school_fee_paise"]) + int(item["gst_amount_paise"]) + int(item["govt_rto_fee_paise"])
+        item["row_total_due_paise"] = row_due
+        total_due_paise += row_due
+        total_paid_paise += int(item["amount_paid_paise"])
         payments.append(item)
-    total_due = round(total_due, 2)
-    total_paid = round(total_paid, 2)
     return {
         "learner_id": learner_id,
         "payments": payments,
-        "total_due": total_due,
-        "total_paid": total_paid,
-        "balance_due": round(total_due - total_paid, 2),
+        "total_due_paise": total_due_paise,
+        "total_paid_paise": total_paid_paise,
+        "balance_due_paise": total_due_paise - total_paid_paise,
     }
 
 
@@ -700,14 +723,14 @@ def calculate_instructor_payout(conn, instructor_id, year_month):
 
 
 def get_owner_monthly_summary(conn, year_month):
-    """Return income per course and completed-lesson cost per car for YYYY-MM."""
+    """Return income per course (integer paise) and completed-lesson cost per car for YYYY-MM."""
     income_rows = conn.execute(
         """
         SELECT c.name AS course_name,
-               ROUND(SUM(p.school_fee), 2) AS school_fee,
-               ROUND(SUM(p.gst_amount), 2) AS gst_amount,
-               ROUND(SUM(p.govt_rto_fee), 2) AS govt_rto_fee,
-               ROUND(SUM(p.amount_paid), 2) AS total_paid
+               SUM(p.school_fee_paise) AS school_fee_paise,
+               SUM(p.gst_amount_paise) AS gst_amount_paise,
+               SUM(p.govt_rto_fee_paise) AS govt_rto_fee_paise,
+               SUM(p.amount_paid_paise) AS total_paid_paise
         FROM payments p
         JOIN learners l ON l.id = p.learner_id
         JOIN courses c ON c.id = l.course_id
@@ -1792,10 +1815,10 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
     income_rows = conn.execute(
         """
         SELECT c.name AS course_name,
-               ROUND(SUM(p.school_fee), 2) AS school_fee,
-               ROUND(SUM(p.gst_amount), 2) AS gst_amount,
-               ROUND(SUM(p.govt_rto_fee), 2) AS govt_rto_fee,
-               ROUND(SUM(p.amount_paid), 2) AS total_paid
+               SUM(p.school_fee_paise) AS school_fee_paise,
+               SUM(p.gst_amount_paise) AS gst_amount_paise,
+               SUM(p.govt_rto_fee_paise) AS govt_rto_fee_paise,
+               SUM(p.amount_paid_paise) AS total_paid_paise
         FROM payments p
         JOIN learners l ON l.id = p.learner_id
         JOIN courses c ON c.id = l.course_id
@@ -1867,7 +1890,7 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
     conv_rate = round((enq_enrolled / enq_total) * 100.0, 1) if enq_total else 0.0
 
     income_list = [dict(r) for r in income_rows]
-    total_income = round(sum(float(r["total_paid"] or 0) for r in income_list), 2)
+    total_income_paise = sum(int(r["total_paid_paise"] or 0) for r in income_list)
     total_cost = round(sum(float(r["cost"] or 0) for r in cost_per_car), 2)
 
     return {
@@ -1878,7 +1901,7 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
         "date_to": d_to,
         "income_per_course": income_list,
         "cost_per_car": cost_per_car,
-        "total_income": total_income,
+        "total_income_paise": total_income_paise,
         "total_cost": total_cost,
         "first_attempt_pass": {
             "passed": first_attempt_passed,
@@ -1894,7 +1917,7 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
 
 
 def get_payment_bill(conn, payment_id):
-    """Return full payment details needed for printable GST bill (REQ-BILL-01, REQ-PAY-07)."""
+    """Return full payment details in integer paise for printable GST bill (REQ-BILL-01, D-31)."""
     row = conn.execute(
         """
         SELECT p.*, l.user_id AS learner_user_id, lu.name AS learner_name, lu.phone AS learner_phone,
@@ -1912,8 +1935,10 @@ def get_payment_bill(conn, payment_id):
         return None
     bill = dict(row)
     bill["method_label"] = METHOD_LABELS.get(bill["method"], bill["method"])
-    bill["total_due"] = round(float(bill["school_fee"]) + float(bill["gst_amount"]) + float(bill["govt_rto_fee"]), 2)
-    bill["gst_rate_pct"] = int(round(config.GST_RATE * 100))
+    bill["total_due_paise"] = (
+        int(bill["school_fee_paise"]) + int(bill["gst_amount_paise"]) + int(bill["govt_rto_fee_paise"])
+    )
+    bill["gst_rate_pct"] = config.GST_PERCENT
     return bill
 
 

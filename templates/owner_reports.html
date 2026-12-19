@@ -21,7 +21,7 @@
         <tr><th>Metric</th><th class="text-end">Value</th></tr>
       </thead>
       <tbody>
-        <tr><td>Total Income (₹)</td><td class="text-end">{{ "%.2f"|format(summary.total_income) }}</td></tr>
+        <tr><td>Total Income</td><td class="text-end">{{ summary.total_income_paise|rupees }}</td></tr>
         <tr><td>Estimated Car Lesson Cost (₹)</td><td class="text-end">{{ "%.2f"|format(summary.total_cost) }}</td></tr>
         <tr><td>First-Attempt Pass Rate</td><td class="text-end">{{ "%.1f"|format(summary.first_attempt_pass.rate_pct) }}% ({{ summary.first_attempt_pass.passed }}/{{ summary.first_attempt_pass.total }})</td></tr>
         <tr><td>Enquiry-to-Learner Conversion</td><td class="text-end">{{ "%.1f"|format(summary.enquiry_conversion.rate_pct) }}% ({{ summary.enquiry_conversion.enrolled }}/{{ summary.enquiry_conversion.total }})</td></tr>
@@ -35,10 +35,10 @@
         {% for r in summary.income_per_course %}
         <tr>
           <td>{{ r.course_name }}</td>
-          <td class="text-end">{{ "%.2f"|format(r.school_fee or 0) }}</td>
-          <td class="text-end">{{ "%.2f"|format(r.gst_amount or 0) }}</td>
-          <td class="text-end">{{ "%.2f"|format(r.govt_rto_fee or 0) }}</td>
-          <td class="text-end fw-semibold">{{ "%.2f"|format(r.total_paid or 0) }}</td>
+          <td class="text-end">{{ (r.school_fee_paise or 0)|rupees }}</td>
+          <td class="text-end">{{ (r.gst_amount_paise or 0)|rupees }}</td>
+          <td class="text-end">{{ (r.govt_rto_fee_paise or 0)|rupees }}</td>
+          <td class="text-end fw-semibold">{{ (r.total_paid_paise or 0)|rupees }}</td>
         </tr>
         {% else %}
         <tr><td colspan="5" class="text-muted text-center">No payments in period.</td></tr>

@@ -19,7 +19,7 @@
   <div class="col-md-3">
     <div class="card shadow-sm"><div class="card-body">
       <div class="text-muted small">Total Income</div>
-      <div class="fs-5 fw-semibold">{{ "%.2f"|format(summary.total_income) }}</div>
+      <div class="fs-5 fw-semibold">{{ summary.total_income_paise|rupees }}</div>
     </div></div>
   </div>
   <div class="col-md-3">
@@ -55,10 +55,10 @@
             {% for row in summary.income_per_course %}
             <tr>
               <td class="small">{{ row.course_name }}</td>
-              <td class="small text-end">{{ "%.2f"|format(row.school_fee or 0) }}</td>
-              <td class="small text-end">{{ "%.2f"|format(row.gst_amount or 0) }}</td>
-              <td class="small text-end">{{ "%.2f"|format(row.govt_rto_fee or 0) }}</td>
-              <td class="small text-end fw-semibold">{{ "%.2f"|format(row.total_paid or 0) }}</td>
+              <td class="small text-end">{{ (row.school_fee_paise or 0)|rupees }}</td>
+              <td class="small text-end">{{ (row.gst_amount_paise or 0)|rupees }}</td>
+              <td class="small text-end">{{ (row.govt_rto_fee_paise or 0)|rupees }}</td>
+              <td class="small text-end fw-semibold">{{ (row.total_paid_paise or 0)|rupees }}</td>
             </tr>
             {% else %}
             <tr><td colspan="5" class="text-muted text-center small">No payments for this period.</td></tr>

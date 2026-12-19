@@ -13,14 +13,14 @@ def _seed_courses(conn):
     # D-11 (To confirm): Refresher per-lesson fee 700.
     # D-12 (To confirm): Car + Licence total_lessons = 20.
     courses = [
-        ("Car Learner", 0, 20, 45, "car", config.EXTRA_LESSON_RATE),
-        ("Car + Licence", 0, 20, 45, "car", config.EXTRA_LESSON_RATE),
-        ("Scooter Learner", 0, 20, 30, "scooter", config.EXTRA_LESSON_RATE),
-        ("Refresher", 700, None, 60, None, config.EXTRA_LESSON_RATE),
+        ("Car Learner", 0, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
+        ("Car + Licence", 0, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
+        ("Scooter Learner", 0, 20, 30, "scooter", config.EXTRA_LESSON_RATE_PAISE),
+        ("Refresher", 70000, None, 60, None, config.EXTRA_LESSON_RATE_PAISE),
     ]
     conn.executemany(
         """
-        INSERT INTO courses (name, fee, total_lessons, lesson_minutes, vehicle_type, extra_lesson_rate)
+        INSERT INTO courses (name, fee_paise, total_lessons, lesson_minutes, vehicle_type, extra_lesson_rate_paise)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
         courses,
@@ -239,9 +239,9 @@ def _seed_demo_scenario(conn, user_by_phone, learner_by_phone, vehicle_by_label)
     rules.update_enquiry_status(conn, staff_id, enq1["enquiry"]["id"], "enrolled")
     rules.create_enquiry(conn, staff_id, "Demo Enquiry 02 (OPEN)", "OPEN-ENQ-DEMO-2", "walk-in", "Scooter Learner")
 
-    # Sample cash payment with split GST & RTO fee so payments & bill pages have demo data
+    # Sample cash payment in integer paise (₹1000 school, ₹500 govt RTO, ₹1200 paid)
     rules.record_payment(
-        conn, staff_id, learner_by_phone["OPEN-LEARNER-01"], 1000.0, 500.0, 1200.0, "cash", demo_date
+        conn, staff_id, learner_by_phone["OPEN-LEARNER-01"], 100000, 50000, 120000, "cash", demo_date
     )
 
 
