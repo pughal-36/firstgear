@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}{% if read_only %}Learner Lessons{% else %}My Lessons{% endif %} — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">{% if read_only %}Linked Learner Lessons{% else %}My Lessons{% endif %}</h1>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 {% if not learner %}
 <div class="alert alert-info">No learner profile is linked to this account yet.</div>
@@ -114,16 +117,20 @@
           {% if not read_only %}
           <td>
             {% if les.status == 'booked' %}
+            {% set mv_active = (active_form == ('move_' ~ les.id)) %}
+            {% set mv_fd = form_data if mv_active else {} %}
+            {% set mv_err = field_errors if mv_active else {} %}
             <div class="d-flex flex-wrap gap-1 align-items-center">
               <form method="post" action="{{ url_for('move_lesson_route', lesson_id=les.id) }}" class="d-flex gap-1 m-0">
-                <input type="date" name="new_date" class="form-control form-control-sm" value="{{ les.lesson_date }}" style="width: 135px;" required>
-                <input type="time" name="new_start_time" class="form-control form-control-sm" value="{{ les.start_time }}" step="900" style="width: 100px;" required>
+                <input type="date" name="new_date" class="form-control form-control-sm" value="{{ fh.val(mv_fd, 'new_date', les.lesson_date) }}" style="width: 135px;" required>
+                <input type="time" name="new_start_time" class="form-control form-control-sm{{ fh.invalid_cls(mv_err, 'start_time') }}" value="{{ fh.val(mv_fd, 'new_start_time', les.start_time) }}" step="900" style="width: 100px;" required>
                 <button type="submit" class="btn btn-outline-primary btn-sm">Move</button>
               </form>
               <form method="post" action="{{ url_for('cancel_lesson_route', lesson_id=les.id) }}" class="m-0">
                 <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
               </form>
             </div>
+            {{ fh.field_error(mv_err, 'start_time') }}
             {% endif %}
           </td>
           {% endif %}

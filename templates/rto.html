@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}RTO Stages &amp; Challans — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">RTO Stages &amp; Traffic Challan Tracing</h1>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 <div class="card shadow-sm mb-4">
   <div class="card-header fw-semibold">Learner RTO Pipeline</div>
@@ -26,16 +29,21 @@
           </td>
           <td>
             {% if l.allowed_next %}
+            {% set st_active = (active_form == ('stage_' ~ l.id)) %}
+            {% set st_fd = form_data if st_active else {} %}
+            {% set st_err = field_errors if st_active else {} %}
+            {% set sel_stg = fh.val(st_fd, 'stage') %}
             <form method="post" action="{{ url_for('update_learner_stage_route', learner_id=l.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
-              <select name="stage" class="form-select form-select-sm" style="width: 135px;">
+              <select name="stage" class="form-select form-select-sm{{ fh.invalid_cls(st_err, 'stage') }}" style="width: 135px;">
                 {% for st in l.allowed_next %}
-                <option value="{{ st }}">{{ st }}</option>
+                <option value="{{ st }}"{% if sel_stg == st %} selected{% endif %}>{{ st }}</option>
                 {% endfor %}
               </select>
-              <input type="text" name="ll_number" placeholder="LL No" value="{{ l.ll_number or '' }}" class="form-control form-control-sm" style="width: 100px;">
-              <input type="date" name="ll_issue_date" value="{{ l.ll_issue_date or '' }}" class="form-control form-control-sm" style="width: 130px;">
+              <input type="text" name="ll_number" placeholder="LL No" value="{{ fh.val(st_fd, 'll_number', l.ll_number or '') }}" class="form-control form-control-sm" style="width: 100px;">
+              <input type="date" name="ll_issue_date" value="{{ fh.val(st_fd, 'll_issue_date', l.ll_issue_date or '') }}" class="form-control form-control-sm" style="width: 130px;">
               <button type="submit" class="btn btn-primary btn-sm">Update</button>
             </form>
+            {{ fh.field_error(st_err, 'stage') }}
             {% else %}
             <span class="small text-success">Complete</span>
             {% endif %}
@@ -54,28 +62,33 @@
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Record &amp; Match Challan</div>
       <div class="card-body">
+        {% set ch_fd = form_data if active_form == 'challan' else {} %}
+        {% set ch_err = field_errors if active_form == 'challan' else {} %}
         <form method="post" action="{{ url_for('record_challan_route') }}">
           <div class="mb-2">
             <label for="vehicle_id" class="form-label small mb-1">Vehicle</label>
-            <select id="vehicle_id" name="vehicle_id" class="form-select form-select-sm" required>
+            {% set sel_cv = fh.val(ch_fd, 'vehicle_id') %}
+            <select id="vehicle_id" name="vehicle_id" class="form-select form-select-sm{{ fh.invalid_cls(ch_err, 'vehicle_id') }}" required>
               {% for v in vehicles %}
-              <option value="{{ v.id }}">{{ v.label }} ({{ v.reg_no }})</option>
+              <option value="{{ v.id }}"{% if sel_cv == (v.id|string) %} selected{% endif %}>{{ v.label }} ({{ v.reg_no }})</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(ch_err, 'vehicle_id') }}
           </div>
           <div class="row g-2 mb-2">
             <div class="col-6">
               <label for="challan_date" class="form-label small mb-1">Date</label>
-              <input type="date" id="challan_date" name="challan_date" value="{{ today }}" class="form-control form-control-sm" required>
+              <input type="date" id="challan_date" name="challan_date" value="{{ fh.val(ch_fd, 'challan_date', today) }}" class="form-control form-control-sm" required>
             </div>
             <div class="col-6">
               <label for="challan_time" class="form-label small mb-1">Time</label>
-              <input type="time" id="challan_time" name="challan_time" value="07:15" class="form-control form-control-sm" required>
+              <input type="time" id="challan_time" name="challan_time" value="{{ fh.val(ch_fd, 'challan_time', '07:15') }}" class="form-control form-control-sm" required>
             </div>
           </div>
           <div class="mb-3">
             <label for="amount" class="form-label small mb-1">Fine Amount (₹)</label>
-            <input type="number" step="0.01" min="0" id="amount" name="amount" class="form-control form-control-sm" required>
+            <input type="number" step="0.01" min="0" id="amount" name="amount" value="{{ fh.val(ch_fd, 'amount') }}" class="form-control form-control-sm{{ fh.invalid_cls(ch_err, 'amount') }}" required>
+            {{ fh.field_error(ch_err, 'amount') }}
           </div>
           <button type="submit" class="btn btn-warning btn-sm w-100">Match Challan</button>
         </form>

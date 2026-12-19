@@ -1,8 +1,11 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Assessment Requests — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Assessment Requests</h1>
 <p class="text-muted small mb-4">Review learner assessment requests and close them with an office note (D-40).</p>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 <div class="card shadow-sm">
   <div class="card-header fw-semibold">Requests ({{ requests_list|length }})</div>
@@ -28,10 +31,13 @@
           <td class="small"><span class="badge {% if ar.status == 'open' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ ar.status }}</span></td>
           <td>
             {% if ar.status == 'open' %}
+            {% set ar_fd = form_data if active_form == ('assess_' ~ ar.id) else {} %}
+            {% set ar_err = field_errors if active_form == ('assess_' ~ ar.id) else {} %}
             <form method="post" action="{{ url_for('close_assessment_route', request_id=ar.id) }}" class="d-flex gap-1 m-0">
-              <input type="text" name="office_note" class="form-control form-control-sm" placeholder="Resolution note..." required>
+              <input type="text" name="office_note" value="{{ fh.val(ar_fd, 'office_note') }}" class="form-control form-control-sm{{ fh.invalid_cls(ar_err, 'office_note') }}" placeholder="Resolution note..." required>
               <button type="submit" class="btn btn-success btn-sm">Close</button>
             </form>
+            {{ fh.field_error(ar_err, 'office_note') }}
             {% else %}
             <span class="small text-muted">{{ ar.office_note or 'Closed' }}</span>
             {% endif %}

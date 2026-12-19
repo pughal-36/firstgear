@@ -49,10 +49,10 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-DOC-03 | `lessons.skill_notes` is the single free-text notes field. | No template or route uses a lesson notes field/SQL column name other than `skill_notes`. | Done |
 | REQ-DB-01 | The database rejects the rules listed in D-61 with `sqlite3.IntegrityError`. | `schema.sql` `CHECK` constraints reject negative `remaining_lessons`, `has_existing_ll=1` with missing LL fields, `end_time <= start_time`, invalid `gender`, and negative `payments` paise columns. | Done |
 | REQ-DB-02 | The app returns 400 with a clear message before an invalid value reaches the database (gender, LL fields, time order, negative amounts). | Invalid `gender`, missing LL fields when `has_existing_ll=1`, `end_time <= start_time`, and negative amounts return HTTP 400 before SQL write; gender is lowercased on registration and staff creation. | Done |
-| REQ-UX-01 | Every form returns 400 with the same page on validation failure, with every text, select, checkbox and radio value kept. | Failed form POSTs re-render the same template with HTTP 400 and sticky field values. | Draft |
-| REQ-UX-02 | The error message is shown next to the field it refers to. | Inline field error renders beside the offending input on validation failure. | Draft |
+| REQ-UX-01 | Every form returns 400 with the same page on validation failure, with every text, select, checkbox and radio value kept. | Failed form POSTs re-render the same template with HTTP 400 and sticky field values. | Done |
+| REQ-UX-02 | The error message is shown next to the field it refers to. | Inline field error renders beside the offending input on validation failure. | Done |
 | REQ-UX-03 | Signature and other canvas or hidden-data values are kept as hidden fields on re-render. | `signature_data` stays in the hidden input and `signature.js` redraws the canvas on load. | Done |
-| REQ-UX-04 | A failed submit never returns a 500 for a user input error. | Malformed numbers, missing fields, or invalid selections return 400 with an error message, never 500. | Draft |
+| REQ-UX-04 | A failed submit never returns a 500 for a user input error. | Malformed numbers, missing fields, or invalid selections return 400 with an error message, never 500. | Done |
 | REQ-GUA-01 | Guardian link (D-23): parent sees only the linked learner's progress, lessons and payments. Other learners return 403. | Parent gets 200 for linked learner and 403 for unlinked learner across progress, lessons, payments, and RTO. | Done |
 
 ## Progress

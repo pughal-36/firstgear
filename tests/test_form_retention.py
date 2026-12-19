@@ -9,6 +9,7 @@ from flask import render_template_string
 import app as app_module
 import config
 import db
+import rules
 import seed_demo
 
 
@@ -253,6 +254,217 @@ class TestFormRetention(unittest.TestCase):
         self.assertEqual(assign_resp.status_code, 400)
         assign_html = self._assert_offline_html(assign_resp)
         self.assertIn("Female instructor required", assign_html)
+
+    def test_bookings_and_my_lessons_retention_on_error(self):
+        conn = db.get_db(self.db_path)
+        try:
+            lid = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            veh_id = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'car' ORDER BY id LIMIT 1").fetchone()["id"]
+        finally:
+            conn.close()
+
+        self._login("OPEN-STAFF-1")
+        resp = self.client.post(
+            "/bookings",
+            data={
+                "learner_id": str(lid),
+                "instructor_id": str(inst_id),
+                "vehicle_id": str(veh_id),
+                "lesson_date": config.DEMO_DATE,
+                "start_time": "05:00",
+                "lesson_type": "extra",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn('value="05:00"', html)
+        self.assertIn("06:00 to 20:00", html)
+        self.client.post("/logout")
+
+        self._login("OPEN-LEARNER-01")
+        l_resp = self.client.post(
+            "/my/lessons/book",
+            data={
+                "instructor_id": str(inst_id),
+                "vehicle_id": str(veh_id),
+                "lesson_date": config.DEMO_DATE,
+                "start_time": "05:15",
+                "lesson_type": "driving",
+            },
+        )
+        self.assertEqual(l_resp.status_code, 400)
+        l_html = self._assert_offline_html(l_resp)
+        self.assertIn("06:00 to 20:00", l_html)
+
+    def test_calendar_lunch_block_retention_on_error(self):
+        self._login("OPEN-INST-01")
+        conn = db.get_db(self.db_path)
+        try:
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+        finally:
+            conn.close()
+
+        resp = self.client.post(
+            "/calendar/blocks",
+            data={
+                "instructor_id": str(inst_id),
+                "block_date": config.DEMO_DATE,
+                "start_time": "19:30",
+                "block_type": "lunch",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn('value="19:30"', html)
+        self.assertIn("shift", html.lower())
+
+    def test_payments_retention_on_error(self):
+        self._login("OPEN-STAFF-1")
+        conn = db.get_db(self.db_path)
+        try:
+            lid = conn.execute("SELECT id FROM learners ORDER BY id LIMIT 1").fetchone()["id"]
+        finally:
+            conn.close()
+
+        resp = self.client.post(
+            "/payments",
+            data={
+                "learner_id": str(lid),
+                "school_fee": "3500",
+                "govt_rto_fee": "500",
+                "amount_paid": "-10",
+                "method": "upi",
+                "paid_date": config.DEMO_DATE,
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn('value="3500"', html)
+        self.assertIn('value="500"', html)
+        self.assertIn('value="-10"', html)
+        self.assertIn("negative", html.lower())
+
+    def test_vehicles_breakdown_and_papers_retention_on_error(self):
+        self._login("OPEN-STAFF-1")
+        conn = db.get_db(self.db_path)
+        try:
+            car7 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 07'").fetchone()["id"]
+            conn.execute("UPDATE vehicles SET status = 'out_of_service' WHERE vehicle_type = 'car' AND id != ?", (car7,))
+            conn.commit()
+        finally:
+            conn.close()
+
+        resp = self.client.post(
+            f"/vehicles/{car7}/breakdown",
+            data={
+                "incident_date": config.DEMO_DATE,
+                "incident_time": "07:00",
+                "notes": "Clutch cable snapped (OPEN)",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn("Clutch cable snapped (OPEN)", html)
+        self.assertIn("backup vehicle", html.lower())
+
+    def test_progress_skill_notes_retention_on_error(self):
+        self._login("OPEN-INST-01")
+        conn = db.get_db(self.db_path)
+        try:
+            les_id = conn.execute(
+                "SELECT id FROM lessons WHERE status = 'completed' ORDER BY id LIMIT 1"
+            ).fetchone()["id"]
+        finally:
+            conn.close()
+
+        resp = self.client.post(
+            f"/lessons/{les_id}/notes",
+            data={
+                "skill_notes": "Keep this note text (OPEN)",
+                "rating_steering": "9",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn("Keep this note text (OPEN)", html)
+        self.assertIn("between 1 and 5", html)
+
+    def test_assessments_retention_on_error(self):
+        self._login("OPEN-LEARNER-01")
+        resp = self.client.post(
+            "/assessments",
+            data={
+                "lesson_id": "999999",
+                "note": "Check parallel park (OPEN)",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn("Check parallel park (OPEN)", html)
+        self.assertIn("not found", html.lower())
+        self.client.post("/logout")
+
+        conn = db.get_db(self.db_path)
+        try:
+            lid = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            ar = rules.create_assessment_request(conn, lid, lid, None, "Closed test")
+            rules.close_assessment_request(conn, staff_id, ar["assessment"]["id"], "Already done")
+            ar_id = ar["assessment"]["id"]
+        finally:
+            conn.close()
+
+        self._login("OPEN-STAFF-1")
+        close_resp = self.client.post(
+            f"/assessments/{ar_id}/close",
+            data={"office_note": "Retest sticky note (OPEN)"},
+        )
+        self.assertEqual(close_resp.status_code, 400)
+        close_html = self._assert_offline_html(close_resp)
+        self.assertIn("already closed", close_html.lower())
+
+    def test_demo_clock_and_rto_retention_on_error(self):
+        self._login("OPEN-OWNER-1")
+        clk_resp = self.client.post(
+            "/demo-clock",
+            data={"date": "2026-99-99", "time": "25:99"},
+        )
+        self.assertEqual(clk_resp.status_code, 400)
+        clk_html = self._assert_offline_html(clk_resp)
+        self.assertIn('value="2026-99-99"', clk_html)
+        self.assertIn('value="25:99"', clk_html)
+        self.assertIn("Invalid date or time", clk_html)
+
+        conn = db.get_db(self.db_path)
+        try:
+            lid = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+        finally:
+            conn.close()
+
+        rto_resp = self.client.post(
+            f"/learners/{lid}/stage",
+            data={"stage": "passed", "ll_number": "OPEN-LL-STUCK"},
+        )
+        self.assertEqual(rto_resp.status_code, 400)
+        rto_html = self._assert_offline_html(rto_resp)
+        self.assertIn("OPEN-LL-STUCK", rto_html)
+        self.assertIn("Invalid stage transition", rto_html)
+
+        ch_resp = self.client.post(
+            "/challans",
+            data={"vehicle_id": "1", "challan_date": config.DEMO_DATE, "challan_time": "08:15", "amount": "abc"},
+        )
+        self.assertEqual(ch_resp.status_code, 400)
+        ch_html = self._assert_offline_html(ch_resp)
+        self.assertIn('value="abc"', ch_html)
+        self.assertIn('value="08:15"', ch_html)
 
 
 if __name__ == "__main__":

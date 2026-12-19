@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Progress &amp; Skill Notes — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Progress &amp; Skill Notes</h1>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 {% if mode == 'instructor' %}
 <div class="card shadow-sm mb-4">
@@ -55,18 +58,24 @@
               <button type="submit" class="btn btn-outline-success btn-sm">Mark Completed</button>
             </form>
             {% elif les.status == 'completed' %}
+            {% set nt_active = (active_form == ('notes_' ~ les.id)) %}
+            {% set nt_fd = form_data if nt_active else {} %}
+            {% set nt_err = field_errors if nt_active else {} %}
             <form method="post" action="{{ url_for('save_skill_notes_route', lesson_id=les.id) }}" class="m-0">
               <div class="d-flex gap-1 mb-1">
-                <input type="text" name="skill_notes" class="form-control form-control-sm" value="{{ les.skill_notes or '' }}" placeholder="Add skill notes...">
+                <input type="text" name="skill_notes" class="form-control form-control-sm{{ fh.invalid_cls(nt_err, 'skill_notes') }}" value="{{ fh.val(nt_fd, 'skill_notes', les.skill_notes or '') }}" placeholder="Add skill notes...">
                 <button type="submit" class="btn btn-primary btn-sm">Save</button>
               </div>
+              {{ fh.field_error(nt_err, 'skill_notes') }}
               <div class="d-flex flex-wrap gap-1">
                 {% for skill in skill_list %}
-                {% set cur_val = les.ratings.get(skill) if les.ratings else None %}
-                <select name="rating_{{ skill|replace(' ', '_') }}" class="form-select form-select-sm" style="width: auto;" title="{{ skill }}">
+                {% set rkey = 'rating_' ~ (skill|replace(' ', '_')) %}
+                {% set saved_r = les.ratings.get(skill)|string if (les.ratings and les.ratings.get(skill) is not none) else '' %}
+                {% set cur_val = fh.val(nt_fd, rkey, saved_r) %}
+                <select name="{{ rkey }}" class="form-select form-select-sm" style="width: auto;" title="{{ skill }}">
                   <option value="">{{ skill }} (-)</option>
                   {% for n in range(1, 6) %}
-                  <option value="{{ n }}"{% if cur_val == n %} selected{% endif %}>{{ skill }}: {{ n }}</option>
+                  <option value="{{ n }}"{% if cur_val == (n|string) %} selected{% endif %}>{{ skill }}: {{ n }}</option>
                   {% endfor %}
                 </select>
                 {% endfor %}

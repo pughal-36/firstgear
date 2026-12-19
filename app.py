@@ -647,6 +647,15 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 conn.close()
         return render_template("dashboard.html", user=g.current_user, session_card=session_card), 200
 
+    def _demo_clock_context():
+        now_val = rules.now_ist(_get_clock(app))
+        return {
+            "user": g.current_user,
+            "demo_clock": app.config["DEMO_CLOCK_ISO"],
+            "current_date": now_val.strftime("%Y-%m-%d"),
+            "current_time": now_val.strftime("%H:%M"),
+        }
+
     @app.route("/demo-clock", methods=["GET", "POST"])
     @require_role("owner", "office_staff")
     def demo_clock_page():
@@ -661,8 +670,14 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             except ValueError:
                 if _wants_json():
                     return jsonify({"ok": False, "error": "Invalid date or time"}), 409
-                flash("Invalid date or time.", "danger")
-                return redirect(url_for("demo_clock_page"))
+                return _render_form_error(
+                    "demo_clock.html",
+                    data,
+                    "Invalid date or time.",
+                    error_field="date",
+                    status=400,
+                    **_demo_clock_context(),
+                )
             app.config["DEMO_CLOCK_ISO"] = dt.isoformat()
             conn = _get_conn(app)
             try:
@@ -675,17 +690,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             flash(f"Demo clock set to {app.config['DEMO_CLOCK_ISO']}.", "info")
             return redirect(url_for("demo_clock_page"))
 
-        now_val = rules.now_ist(_get_clock(app))
-        return (
-            render_template(
-                "demo_clock.html",
-                user=g.current_user,
-                demo_clock=app.config["DEMO_CLOCK_ISO"],
-                current_date=now_val.strftime("%Y-%m-%d"),
-                current_time=now_val.strftime("%H:%M"),
-            ),
-            200,
-        )
+        return render_template("demo_clock.html", **_demo_clock_context()), 200
 
     @app.route("/demo-clock/reset", methods=["POST"])
     @require_role("owner", "office_staff")
@@ -749,30 +754,56 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @require_role("owner", "office_staff", "learner")
     def create_lesson():
         data = request.get_json(silent=True) if request.is_json else request.form
-        learner_id = int(data["learner_id"])
         conn = _get_conn(app)
         try:
-            if g.current_user["role"] == "learner":
-                own_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
-                if learner_id != own_id:
-                    return jsonify({"ok": False, "error": "Forbidden"}), 403
-            res = rules.book_lesson(
-                conn,
-                actor_id=g.current_user["id"],
-                learner_id=learner_id,
-                instructor_id=int(data["instructor_id"]),
-                vehicle_id=int(data["vehicle_id"]),
-                lesson_date=data["lesson_date"],
-                start_time=data["start_time"],
-                lesson_type=data.get("lesson_type", "driving"),
-                prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
-                clock=_get_clock(app),
-            )
+            try:
+                learner_id = _safe_int(data, "learner_id", "learner")
+                if g.current_user["role"] == "learner":
+                    own_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
+                    if learner_id != own_id:
+                        return jsonify({"ok": False, "error": "Forbidden"}), 403
+                instructor_id = _safe_int(data, "instructor_id", "instructor")
+                vehicle_id = _safe_int(data, "vehicle_id", "vehicle")
+            except ValueError as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+                learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user) if g.current_user["role"] == "learner" else None
+            else:
+                res = rules.book_lesson(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    learner_id=learner_id,
+                    instructor_id=instructor_id,
+                    vehicle_id=vehicle_id,
+                    lesson_date=(data.get("lesson_date") or "").strip(),
+                    start_time=(data.get("start_time") or "").strip(),
+                    lesson_type=data.get("lesson_type", "driving"),
+                    prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if g.current_user["role"] == "learner" and learner_id:
+                    return _render_form_error(
+                        "my_lessons.html",
+                        data,
+                        res["error"],
+                        status=400,
+                        **_learner_lessons_context(conn, app, learner_id),
+                    )
+                return _render_form_error(
+                    "bookings.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    active_form="manual_booking",
+                    **_bookings_context(conn, selected_date=data.get("lesson_date") or rules.today_ist(_get_clock(app))),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Lesson booked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Lesson booked.", "success")
         return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
 
     @app.route("/lessons/<int:lesson_id>/cancel", methods=["POST"])
@@ -780,23 +811,38 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     def cancel_lesson_route(lesson_id):
         conn = _get_conn(app)
         try:
+            own_id = rules.get_primary_learner_id_for_user(conn, g.current_user) if g.current_user["role"] == "learner" else None
             if g.current_user["role"] == "learner":
                 lesson = conn.execute("SELECT learner_id FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
-                own_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
                 if lesson is None:
                     return jsonify({"ok": False, "error": "Lesson not found"}), 404
                 if lesson["learner_id"] != own_id:
                     return jsonify({"ok": False, "error": "Forbidden"}), 403
             res = rules.cancel_lesson(conn, actor_id=g.current_user["id"], lesson_id=lesson_id, clock=_get_clock(app))
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if g.current_user["role"] == "learner" and own_id:
+                    return _render_form_error(
+                        "my_lessons.html",
+                        request.form,
+                        res["error"],
+                        status=400,
+                        **_learner_lessons_context(conn, app, own_id),
+                    )
+                return _render_form_error(
+                    "bookings.html",
+                    request.form,
+                    res["error"],
+                    status=400,
+                    **_bookings_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        if res["ok"]:
-            label = "cancelled (slot freed & lesson restored)" if res["restored"] else "cancelled late (slot kept)"
-            flash(f"Lesson {label}.", "info")
-        else:
-            flash(res["error"], "danger")
+        label = "cancelled (slot freed & lesson restored)" if res["restored"] else "cancelled late (slot kept)"
+        flash(f"Lesson {label}.", "info")
         return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
 
     @app.route("/vehicles/<int:vehicle_id>/breakdown", methods=["POST"])
@@ -805,26 +851,38 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         data = request.get_json(silent=True) if request.is_json else request.form
         conn = _get_conn(app)
         try:
-            res = rules.report_vehicle_breakdown(
-                conn,
-                actor_id=g.current_user["id"],
-                vehicle_id=vehicle_id,
-                incident_date=data["incident_date"],
-                incident_time=data.get("incident_time", "00:00"),
-                notes=data.get("notes", ""),
-                clock=_get_clock(app),
-            )
+            incident_date = (data.get("incident_date") or "").strip()
+            if not incident_date:
+                res = {"ok": False, "status": 400, "error": "Incident date is required"}
+            else:
+                res = rules.report_vehicle_breakdown(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    vehicle_id=vehicle_id,
+                    incident_date=incident_date,
+                    incident_time=data.get("incident_time", "00:00"),
+                    notes=data.get("notes", ""),
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "vehicles.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    active_form=f"breakdown_{vehicle_id}",
+                    **_vehicles_context(conn, rules.today_ist(_get_clock(app))),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        if res["ok"]:
-            flash(
-                f"Vehicle marked out_of_service; {len(res['reassignments'])} lesson(s) reassigned atomically.",
-                "warning",
-            )
-        else:
-            flash(res["error"], "danger")
+        flash(
+            f"Vehicle marked out_of_service; {len(res['reassignments'])} lesson(s) reassigned atomically.",
+            "warning",
+        )
         return redirect(url_for("vehicles_page"))
 
     @app.route("/learners/<int:learner_id>/stage", methods=["POST"])
@@ -837,17 +895,29 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 conn,
                 actor_id=g.current_user["id"],
                 learner_id=learner_id,
-                new_stage=data["stage"],
+                new_stage=data.get("stage"),
                 ll_number=data.get("ll_number") or None,
                 ll_issue_date=data.get("ll_issue_date") or None,
                 test_date=data.get("test_date") or None,
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "rto.html",
+                    data,
+                    res["error"],
+                    error_field="stage",
+                    status=400,
+                    active_form=f"stage_{learner_id}",
+                    **_rto_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("RTO stage updated." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("RTO stage updated.", "success")
         return redirect(url_for("rto_page"))
 
     @app.route("/learners/<int:learner_id>/rto")
@@ -873,21 +943,84 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         data = request.get_json(silent=True) if request.is_json else request.form
         conn = _get_conn(app)
         try:
-            res = rules.match_and_record_challan(
-                conn,
-                actor_id=g.current_user["id"],
-                vehicle_id=int(data["vehicle_id"]),
-                challan_date=data["challan_date"],
-                challan_time=data["challan_time"],
-                amount=float(data["amount"]),
-                clock=_get_clock(app),
-            )
+            try:
+                vehicle_id = _safe_int(data, "vehicle_id", "vehicle")
+                raw_amt = (str(data.get("amount") or "")).strip()
+                amount = float(raw_amt)
+                if amount < 0:
+                    raise ValueError("Challan amount cannot be negative")
+                c_date = (data.get("challan_date") or "").strip()
+                c_time = (data.get("challan_time") or "").strip()
+                if not c_date or not c_time:
+                    raise ValueError("Challan date and time are required")
+            except (TypeError, ValueError) as exc:
+                err_msg = "Invalid challan amount" if "float" in str(exc).lower() else str(exc)
+                res = {"ok": False, "status": 400, "error": err_msg}
+            else:
+                res = rules.match_and_record_challan(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    vehicle_id=vehicle_id,
+                    challan_date=c_date,
+                    challan_time=c_time,
+                    amount=amount,
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "rto.html",
+                    data,
+                    res["error"],
+                    error_field="amount" if "amount" in res["error"].lower() else None,
+                    status=400,
+                    active_form="challan",
+                    **_rto_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
         flash(f"Challan recorded: {res['match_status']}.", "info")
         return redirect(url_for("rto_page"))
+
+    def _payments_context(conn):
+        learners = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT l.id, u.name, u.phone, c.name AS course_name
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                ORDER BY l.id
+                """
+            ).fetchall()
+        ]
+        payments = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT p.*, lu.name AS learner_name, c.name AS course_name
+                FROM payments p
+                JOIN learners l ON l.id = p.learner_id
+                JOIN users lu ON lu.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                ORDER BY p.id DESC
+                LIMIT 100
+                """
+            ).fetchall()
+        ]
+        for p in payments:
+            p["method_label"] = rules.METHOD_LABELS.get(p["method"], p["method"])
+        return {
+            "user": g.current_user,
+            "learners": learners,
+            "payments": payments,
+            "today": rules.today_ist(_get_clock(app)),
+            "online_enabled": app.config["ONLINE_PAYMENTS_ENABLED"],
+        }
 
     @app.route("/payments", methods=["GET", "POST"])
     @require_role("owner", "office_staff")
@@ -913,19 +1046,19 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     return rules.to_paise(raw_r)
 
                 try:
+                    learner_id = _safe_int(data, "learner_id", "learner")
                     school_paise = _read_paise("school_fee_paise", "school_fee", default_zero=True)
                     govt_paise = _read_paise("govt_rto_fee_paise", "govt_rto_fee", default_zero=True)
                     paid_paise = _read_paise("amount_paid_paise", "amount_paid", default_zero=False)
                 except Exception as exc:
                     if _wants_json():
                         return jsonify({"ok": False, "status": 400, "error": str(exc)}), 400
-                    flash(str(exc), "danger")
-                    return redirect(url_for("record_payment_route"))
+                    return _render_form_error("payments_manage.html", data, str(exc), status=400, **_payments_context(conn))
 
                 res = rules.record_payment(
                     conn,
                     actor_id=g.current_user["id"],
-                    learner_id=int(data["learner_id"]),
+                    learner_id=learner_id,
                     school_fee_paise=school_paise,
                     govt_rto_fee_paise=govt_paise,
                     amount_paid_paise=paid_paise,
@@ -937,51 +1070,13 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     return jsonify(res), res["status"]
                 if res["ok"]:
                     flash(f"Recorded receipt {res['payment']['receipt_no']}.", "success")
-                else:
-                    flash(res["error"], "danger")
-                return redirect(url_for("record_payment_route"))
+                    return redirect(url_for("record_payment_route"))
+                return _render_form_error("payments_manage.html", data, res["error"], status=400, **_payments_context(conn))
 
-            learners = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT l.id, u.name, u.phone, c.name AS course_name
-                    FROM learners l
-                    JOIN users u ON u.id = l.user_id
-                    JOIN courses c ON c.id = l.course_id
-                    ORDER BY l.id
-                    """
-                ).fetchall()
-            ]
-            payments = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT p.*, lu.name AS learner_name, c.name AS course_name
-                    FROM payments p
-                    JOIN learners l ON l.id = p.learner_id
-                    JOIN users lu ON lu.id = l.user_id
-                    JOIN courses c ON c.id = l.course_id
-                    ORDER BY p.id DESC
-                    LIMIT 100
-                    """
-                ).fetchall()
-            ]
-            for p in payments:
-                p["method_label"] = rules.METHOD_LABELS.get(p["method"], p["method"])
+            ctx = _payments_context(conn)
         finally:
             conn.close()
-        return (
-            render_template(
-                "payments_manage.html",
-                user=g.current_user,
-                learners=learners,
-                payments=payments,
-                today=rules.today_ist(_get_clock(app)),
-                online_enabled=app.config["ONLINE_PAYMENTS_ENABLED"],
-            ),
-            200,
-        )
+        return render_template("payments_manage.html", **ctx), 200
 
     @app.route("/my/payments")
     @require_role("learner", "parent")
@@ -1097,64 +1192,76 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             return jsonify({"backups": backups}), 200
         return render_template("backups.html", user=g.current_user, backups=backups), 200
 
+    def _calendar_context(conn, view="day", day_str=None, req_id=None):
+        if view not in ("day", "week"):
+            view = "day"
+        day_str = day_str or rules.today_ist(_get_clock(app))
+        instructors = rules.list_available_instructors(conn)
+        if g.current_user["role"] == "instructor":
+            selected_id = g.current_user["id"]
+        else:
+            if req_id and str(req_id).isdigit():
+                selected_id = int(req_id)
+            elif instructors:
+                selected_id = instructors[0]["id"]
+            else:
+                selected_id = None
+
+        selected_instructor = next((i for i in instructors if i["id"] == selected_id), None)
+        day_data = None
+        week_data = None
+        if selected_id is not None:
+            if view == "day":
+                day_data = rules.build_instructor_day_slots(conn, selected_id, day_str)
+            else:
+                week_data = rules.build_instructor_week_grid(conn, selected_id, day_str)
+        return {
+            "user": g.current_user,
+            "view": view,
+            "selected_date": day_str,
+            "instructors": instructors,
+            "selected_instructor": selected_instructor,
+            "day_data": day_data,
+            "week_data": week_data,
+        }
+
     @app.route("/calendar")
     @require_role("office_staff", "instructor")
     def calendar_page():
-        view = request.args.get("view", "day")
-        if view not in ("day", "week"):
-            view = "day"
-        day_str = request.args.get("date") or rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
-            instructors = rules.list_available_instructors(conn)
-            if g.current_user["role"] == "instructor":
-                selected_id = g.current_user["id"]
-            else:
-                req_id = request.args.get("instructor_id")
-                if req_id and req_id.isdigit():
-                    selected_id = int(req_id)
-                elif instructors:
-                    selected_id = instructors[0]["id"]
-                else:
-                    selected_id = None
-
-            selected_instructor = next((i for i in instructors if i["id"] == selected_id), None)
-            day_data = None
-            week_data = None
-            if selected_id is not None:
-                if view == "day":
-                    day_data = rules.build_instructor_day_slots(conn, selected_id, day_str)
-                else:
-                    week_data = rules.build_instructor_week_grid(conn, selected_id, day_str)
+            ctx = _calendar_context(
+                conn,
+                view=request.args.get("view", "day"),
+                day_str=request.args.get("date"),
+                req_id=request.args.get("instructor_id"),
+            )
         finally:
             conn.close()
-
-        return (
-            render_template(
-                "calendar.html",
-                user=g.current_user,
-                view=view,
-                selected_date=day_str,
-                instructors=instructors,
-                selected_instructor=selected_instructor,
-                day_data=day_data,
-                week_data=week_data,
-            ),
-            200,
-        )
+        return render_template("calendar.html", **ctx), 200
 
     @app.route("/calendar/blocks", methods=["POST"])
     @require_role("office_staff", "instructor")
     def add_calendar_block_route():
         data = request.get_json(silent=True) if request.is_json else request.form
-        instructor_id = int(data.get("instructor_id") or g.current_user["id"])
+        try:
+            instructor_id = _safe_int(data, "instructor_id", "instructor") if data.get("instructor_id") else g.current_user["id"]
+        except ValueError as exc:
+            if _wants_json():
+                return jsonify({"ok": False, "status": 400, "error": str(exc)}), 400
+            conn = _get_conn(app)
+            try:
+                return _render_form_error("calendar.html", data, str(exc), error_field="instructor_id", status=400, **_calendar_context(conn))
+            finally:
+                conn.close()
+
         if g.current_user["role"] == "instructor" and instructor_id != g.current_user["id"]:
             if _wants_json():
                 return jsonify({"ok": False, "error": "Forbidden"}), 403
             return render_template("error.html", code=403, message="You can block only your own schedule."), 403
 
-        block_date = data.get("block_date") or rules.today_ist(_get_clock(app))
-        start_time = data.get("start_time") or "12:00"
+        block_date = (data.get("block_date") or "").strip() or rules.today_ist(_get_clock(app))
+        start_time = (data.get("start_time") or "").strip() or "12:00"
         block_type = data.get("block_type") or "lunch"
         conn = _get_conn(app)
         try:
@@ -1167,15 +1274,23 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 block_type=block_type,
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "calendar.html",
+                    data,
+                    res["error"],
+                    error_field="start_time",
+                    status=400,
+                    **_calendar_context(conn, view="day", day_str=block_date, req_id=str(instructor_id)),
+                )
         finally:
             conn.close()
 
         if _wants_json():
             return jsonify(res), res["status"]
-        flash(
-            f"Added {block_type} block at {start_time}." if res["ok"] else res["error"],
-            "success" if res["ok"] else "danger",
-        )
+        flash(f"Added {block_type} block at {start_time}.", "success")
         return redirect(url_for("calendar_page", view="day", date=block_date, instructor_id=instructor_id))
 
     @app.route("/calendar/blocks/<int:block_id>/delete", methods=["POST"])
@@ -1192,17 +1307,98 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 instructor_id_limit=limit,
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "calendar.html",
+                    request.form,
+                    res["error"],
+                    status=400,
+                    **_calendar_context(
+                        conn,
+                        view="day",
+                        day_str=block["block_date"] if block else None,
+                        req_id=str(block["instructor_id"]) if block else None,
+                    ),
+                )
         finally:
             conn.close()
 
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Block removed." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Block removed.", "success")
         if block:
             return redirect(
                 url_for("calendar_page", view="day", date=block["block_date"], instructor_id=block["instructor_id"])
             )
         return redirect(url_for("calendar_page"))
+
+    def _bookings_context(conn, selected_date=None, req_course=None, female_only=False, req_vehicle_type=None):
+        selected_date = selected_date or rules.today_ist(_get_clock(app))
+        courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+        learners = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT l.*, u.name, u.phone, c.name AS course_name, c.lesson_minutes, c.vehicle_type
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                ORDER BY l.id
+                """
+            ).fetchall()
+        ]
+        course_id = int(req_course) if req_course and str(req_course).isdigit() else (courses[0]["id"] if courses else None)
+        selected_course = next((c for c in courses if c["id"] == course_id), None)
+        is_flexible_course = selected_course is not None and selected_course["vehicle_type"] is None
+        selected_vehicle_type = (req_vehicle_type or "").strip().lower() or None
+        if not is_flexible_course or selected_vehicle_type not in ("car", "scooter"):
+            selected_vehicle_type = None
+        free_slots = (
+            rules.find_free_slots(
+                conn,
+                selected_date,
+                course_id,
+                female_only=female_only,
+                vehicle_type=selected_vehicle_type,
+            )
+            if course_id
+            else []
+        )
+        instructors = rules.list_available_instructors(conn, female_only=female_only)
+        vehicles = [dict(r) for r in conn.execute("SELECT * FROM vehicles ORDER BY id").fetchall()]
+        lessons = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT les.*, lu.name AS learner_name, iu.name AS instructor_name, v.label AS vehicle_label
+                FROM lessons les
+                JOIN learners l ON l.id = les.learner_id
+                JOIN users lu ON lu.id = l.user_id
+                JOIN users iu ON iu.id = les.instructor_id
+                JOIN vehicles v ON v.id = les.vehicle_id
+                WHERE les.lesson_date >= ?
+                ORDER BY les.lesson_date, les.start_time, les.id
+                LIMIT 100
+                """,
+                (selected_date,),
+            ).fetchall()
+        ]
+        return {
+            "user": g.current_user,
+            "selected_date": selected_date,
+            "selected_course_id": course_id,
+            "is_flexible_course": is_flexible_course,
+            "selected_vehicle_type": selected_vehicle_type,
+            "female_only": female_only,
+            "courses": courses,
+            "learners": learners,
+            "instructors": instructors,
+            "vehicles": vehicles,
+            "free_slots": free_slots,
+            "lessons": lessons,
+        }
 
     @app.route("/bookings", methods=["GET", "POST"])
     @require_role("owner", "office_staff")
@@ -1211,18 +1407,25 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         try:
             if request.method == "POST":
                 data = request.get_json(silent=True) if request.is_json else request.form
-                res = rules.book_lesson(
-                    conn,
-                    actor_id=g.current_user["id"],
-                    learner_id=int(data["learner_id"]),
-                    instructor_id=int(data["instructor_id"]),
-                    vehicle_id=int(data["vehicle_id"]),
-                    lesson_date=data["lesson_date"],
-                    start_time=data["start_time"],
-                    lesson_type=data.get("lesson_type", "driving"),
-                    prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
-                    clock=_get_clock(app),
-                )
+                try:
+                    learner_id = _safe_int(data, "learner_id", "learner")
+                    instructor_id = _safe_int(data, "instructor_id", "instructor")
+                    vehicle_id = _safe_int(data, "vehicle_id", "vehicle")
+                except ValueError as exc:
+                    res = {"ok": False, "status": 400, "error": str(exc)}
+                else:
+                    res = rules.book_lesson(
+                        conn,
+                        actor_id=g.current_user["id"],
+                        learner_id=learner_id,
+                        instructor_id=instructor_id,
+                        vehicle_id=vehicle_id,
+                        lesson_date=(data.get("lesson_date") or "").strip(),
+                        start_time=(data.get("start_time") or "").strip(),
+                        lesson_type=data.get("lesson_type", "driving"),
+                        prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+                        clock=_get_clock(app),
+                    )
                 if _wants_json():
                     return jsonify(res), res["status"]
                 if res["ok"]:
@@ -1231,83 +1434,27 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                         f"Booked {res['lesson']['lesson_date']} {res['lesson']['start_time']}-{res['lesson']['end_time']}{extra}.",
                         "success",
                     )
-                else:
-                    flash(res["error"], "danger")
-                return redirect(url_for("bookings_page", date=data.get("lesson_date")))
-
-            selected_date = request.args.get("date") or rules.today_ist(_get_clock(app))
-            courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
-            learners = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT l.*, u.name, u.phone, c.name AS course_name, c.lesson_minutes, c.vehicle_type
-                    FROM learners l
-                    JOIN users u ON u.id = l.user_id
-                    JOIN courses c ON c.id = l.course_id
-                    ORDER BY l.id
-                    """
-                ).fetchall()
-            ]
-            req_course = request.args.get("course_id")
-            course_id = int(req_course) if req_course and req_course.isdigit() else (courses[0]["id"] if courses else None)
-            female_only = request.args.get("female_only") in ("1", "true", "yes", "on")
-            selected_course = next((c for c in courses if c["id"] == course_id), None)
-            is_flexible_course = selected_course is not None and selected_course["vehicle_type"] is None
-            selected_vehicle_type = (request.args.get("vehicle_type") or "").strip().lower() or None
-            if not is_flexible_course or selected_vehicle_type not in ("car", "scooter"):
-                selected_vehicle_type = None
-            free_slots = (
-                rules.find_free_slots(
-                    conn,
-                    selected_date,
-                    course_id,
-                    female_only=female_only,
-                    vehicle_type=selected_vehicle_type,
+                    return redirect(url_for("bookings_page", date=data.get("lesson_date")))
+                return _render_form_error(
+                    "bookings.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    active_form="manual_booking",
+                    **_bookings_context(conn, selected_date=data.get("lesson_date") or rules.today_ist(_get_clock(app))),
                 )
-                if course_id
-                else []
+
+            ctx = _bookings_context(
+                conn,
+                selected_date=request.args.get("date"),
+                req_course=request.args.get("course_id"),
+                female_only=request.args.get("female_only") in ("1", "true", "yes", "on"),
+                req_vehicle_type=request.args.get("vehicle_type"),
             )
-            instructors = rules.list_available_instructors(conn, female_only=female_only)
-            vehicles = [dict(r) for r in conn.execute("SELECT * FROM vehicles ORDER BY id").fetchall()]
-            lessons = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT les.*, lu.name AS learner_name, iu.name AS instructor_name, v.label AS vehicle_label
-                    FROM lessons les
-                    JOIN learners l ON l.id = les.learner_id
-                    JOIN users lu ON lu.id = l.user_id
-                    JOIN users iu ON iu.id = les.instructor_id
-                    JOIN vehicles v ON v.id = les.vehicle_id
-                    WHERE les.lesson_date >= ?
-                    ORDER BY les.lesson_date, les.start_time, les.id
-                    LIMIT 100
-                    """,
-                    (selected_date,),
-                ).fetchall()
-            ]
         finally:
             conn.close()
 
-        return (
-            render_template(
-                "bookings.html",
-                user=g.current_user,
-                selected_date=selected_date,
-                selected_course_id=course_id,
-                is_flexible_course=is_flexible_course,
-                selected_vehicle_type=selected_vehicle_type,
-                female_only=female_only,
-                courses=courses,
-                learners=learners,
-                instructors=instructors,
-                vehicles=vehicles,
-                free_slots=free_slots,
-                lessons=lessons,
-            ),
-            200,
-        )
+        return render_template("bookings.html", **ctx), 200
 
     @app.route("/my/lessons")
     @require_role("learner", "parent")
@@ -1344,23 +1491,39 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
             if learner_id is None:
                 return jsonify({"ok": False, "error": "Learner profile not found"}), 404
-            res = rules.book_lesson(
-                conn,
-                actor_id=g.current_user["id"],
-                learner_id=learner_id,
-                instructor_id=int(data["instructor_id"]),
-                vehicle_id=int(data["vehicle_id"]),
-                lesson_date=data["lesson_date"],
-                start_time=data["start_time"],
-                lesson_type=data.get("lesson_type", "driving"),
-                prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
-                clock=_get_clock(app),
-            )
+            try:
+                instructor_id = _safe_int(data, "instructor_id", "instructor")
+                vehicle_id = _safe_int(data, "vehicle_id", "vehicle")
+            except ValueError as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+            else:
+                res = rules.book_lesson(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    learner_id=learner_id,
+                    instructor_id=instructor_id,
+                    vehicle_id=vehicle_id,
+                    lesson_date=(data.get("lesson_date") or "").strip(),
+                    start_time=(data.get("start_time") or "").strip(),
+                    lesson_type=data.get("lesson_type", "driving"),
+                    prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "my_lessons.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    **_learner_lessons_context(conn, app, learner_id, selected_date=data.get("lesson_date")),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Lesson booked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Lesson booked.", "success")
         return redirect(url_for("my_lessons_page", date=data.get("lesson_date")))
 
     @app.route("/lessons/<int:lesson_id>/move", methods=["POST"])
@@ -1374,22 +1537,51 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 if g.current_user["role"] == "learner"
                 else None
             )
-            res = rules.move_lesson(
-                conn,
-                actor_id=g.current_user["id"],
-                lesson_id=lesson_id,
-                new_date=data["new_date"],
-                new_start_time=data["new_start_time"],
-                new_instructor_id=data.get("new_instructor_id") or None,
-                new_vehicle_id=data.get("new_vehicle_id") or None,
-                learner_id_limit=learner_limit,
-                clock=_get_clock(app),
-            )
+            try:
+                inst_raw = data.get("new_instructor_id")
+                veh_raw = data.get("new_vehicle_id")
+                new_instructor_id = _safe_int(data, "new_instructor_id", "instructor") if inst_raw else None
+                new_vehicle_id = _safe_int(data, "new_vehicle_id", "vehicle") if veh_raw else None
+            except ValueError as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+            else:
+                res = rules.move_lesson(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    lesson_id=lesson_id,
+                    new_date=(data.get("new_date") or "").strip(),
+                    new_start_time=(data.get("new_start_time") or "").strip(),
+                    new_instructor_id=new_instructor_id,
+                    new_vehicle_id=new_vehicle_id,
+                    learner_id_limit=learner_limit,
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if g.current_user["role"] == "learner" and learner_limit:
+                    return _render_form_error(
+                        "my_lessons.html",
+                        data,
+                        res["error"],
+                        error_field="start_time",
+                        status=400,
+                        active_form=f"move_{lesson_id}",
+                        **_learner_lessons_context(conn, app, learner_limit),
+                    )
+                return _render_form_error(
+                    "bookings.html",
+                    data,
+                    res["error"],
+                    error_field="start_time",
+                    status=400,
+                    **_bookings_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Lesson moved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Lesson moved.", "success")
         return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
 
     def _enquiries_context(conn):
@@ -1818,6 +2010,60 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             return render_template("error.html", code=404, message="Signature file missing."), 404
         return send_file(full_path, mimetype="image/png")
 
+    def _instructor_progress_context(conn, instructor_id):
+        summary = rules.get_instructor_progress_summary(conn, instructor_id)
+        lessons = []
+        for r in conn.execute(
+            """
+            SELECT les.*, lu.name AS learner_name, v.label AS vehicle_label
+            FROM lessons les
+            JOIN learners l ON l.id = les.learner_id
+            JOIN users lu ON lu.id = l.user_id
+            JOIN vehicles v ON v.id = les.vehicle_id
+            WHERE les.instructor_id = ?
+            ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+            LIMIT 100
+            """,
+            (instructor_id,),
+        ).fetchall():
+            item = dict(r)
+            item["ratings"] = rules.get_lesson_ratings(conn, item["id"])
+            lessons.append(item)
+        return {
+            "user": g.current_user,
+            "mode": "instructor",
+            "summary": summary,
+            "lessons": lessons,
+            "learner": None,
+            "all_learners": [],
+            "skill_list": rules.SKILL_LIST,
+        }
+
+    def _staff_progress_context(conn):
+        all_learners = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT l.id, u.name, c.name AS course_name, l.stage,
+                       SUM(CASE WHEN les.status = 'completed' THEN 1 ELSE 0 END) AS completed_count
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                LEFT JOIN lessons les ON les.learner_id = l.id
+                GROUP BY l.id, u.name, c.name, l.stage
+                ORDER BY u.name
+                """
+            ).fetchall()
+        ]
+        return {
+            "user": g.current_user,
+            "mode": "staff",
+            "summary": [],
+            "lessons": [],
+            "learner": None,
+            "all_learners": all_learners,
+        }
+
     @app.route("/progress")
     @require_role("owner", "office_staff", "instructor", "learner", "parent")
     def progress_page():
@@ -1825,37 +2071,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         try:
             role = g.current_user["role"]
             if role == "instructor":
-                summary = rules.get_instructor_progress_summary(conn, g.current_user["id"])
-                lessons = []
-                for r in conn.execute(
-                    """
-                    SELECT les.*, lu.name AS learner_name, v.label AS vehicle_label
-                    FROM lessons les
-                    JOIN learners l ON l.id = les.learner_id
-                    JOIN users lu ON lu.id = l.user_id
-                    JOIN vehicles v ON v.id = les.vehicle_id
-                    WHERE les.instructor_id = ?
-                    ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
-                    LIMIT 100
-                    """,
-                    (g.current_user["id"],),
-                ).fetchall():
-                    item = dict(r)
-                    item["ratings"] = rules.get_lesson_ratings(conn, item["id"])
-                    lessons.append(item)
-                return (
-                    render_template(
-                        "progress.html",
-                        user=g.current_user,
-                        mode="instructor",
-                        summary=summary,
-                        lessons=lessons,
-                        learner=None,
-                        all_learners=[],
-                        skill_list=rules.SKILL_LIST,
-                    ),
-                    200,
-                )
+                return render_template("progress.html", **_instructor_progress_context(conn, g.current_user["id"])), 200
             if role in ("learner", "parent"):
                 lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
                 if lid is None:
@@ -1884,35 +2100,10 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     ),
                     200,
                 )
-            all_learners = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT l.id, u.name, c.name AS course_name, l.stage,
-                           SUM(CASE WHEN les.status = 'completed' THEN 1 ELSE 0 END) AS completed_count
-                    FROM learners l
-                    JOIN users u ON u.id = l.user_id
-                    JOIN courses c ON c.id = l.course_id
-                    LEFT JOIN lessons les ON les.learner_id = l.id
-                    GROUP BY l.id, u.name, c.name, l.stage
-                    ORDER BY u.name
-                    """
-                ).fetchall()
-            ]
+            ctx = _staff_progress_context(conn)
         finally:
             conn.close()
-        return (
-            render_template(
-                "progress.html",
-                user=g.current_user,
-                mode="staff",
-                summary=[],
-                lessons=[],
-                learner=None,
-                all_learners=all_learners,
-            ),
-            200,
-        )
+        return render_template("progress.html", **ctx), 200
 
     @app.route("/learners/<int:learner_id>/progress")
     @require_role("owner", "office_staff", "instructor", "learner", "parent")
@@ -1952,11 +2143,20 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 instructor_id_limit=limit,
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                ctx = (
+                    _instructor_progress_context(conn, g.current_user["id"])
+                    if g.current_user["role"] == "instructor"
+                    else _staff_progress_context(conn)
+                )
+                return _render_form_error("progress.html", request.form, res["error"], status=400, **ctx)
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Lesson marked completed." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Lesson marked completed.", "success")
         return redirect(url_for("progress_page"))
 
     @app.route("/lessons/<int:lesson_id>/notes", methods=["POST"])
@@ -1983,12 +2183,53 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 ratings=ratings,
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                ctx = (
+                    _instructor_progress_context(conn, g.current_user["id"])
+                    if g.current_user["role"] == "instructor"
+                    else _staff_progress_context(conn)
+                )
+                return _render_form_error(
+                    "progress.html",
+                    data,
+                    res["error"],
+                    error_field="skill_notes",
+                    status=400,
+                    active_form=f"notes_{lesson_id}",
+                    **ctx,
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Skill notes and ratings saved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Skill notes and ratings saved.", "success")
         return redirect(url_for("progress_page"))
+
+    def _vehicles_context(conn, today_str=None):
+        today_str = today_str or rules.today_ist(_get_clock(app))
+        vehicles = rules.get_vehicle_papers(conn, today=today_str)
+        incidents = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT vi.*, v.label AS vehicle_label, bv.label AS backup_label
+                FROM vehicle_incidents vi
+                JOIN vehicles v ON v.id = vi.vehicle_id
+                LEFT JOIN vehicles bv ON bv.id = vi.reassigned_to_vehicle_id
+                ORDER BY vi.id DESC
+                LIMIT 30
+                """
+            ).fetchall()
+        ]
+        return {
+            "user": g.current_user,
+            "vehicles": vehicles,
+            "incidents": incidents,
+            "today": today_str,
+            "window_days": config.REMINDER_WINDOW_DAYS,
+        }
 
     @app.route("/vehicles")
     @require_role("owner", "office_staff")
@@ -1996,33 +2237,10 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         today_str = request.args.get("today") or rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
-            vehicles = rules.get_vehicle_papers(conn, today=today_str)
-            incidents = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT vi.*, v.label AS vehicle_label, bv.label AS backup_label
-                    FROM vehicle_incidents vi
-                    JOIN vehicles v ON v.id = vi.vehicle_id
-                    LEFT JOIN vehicles bv ON bv.id = vi.reassigned_to_vehicle_id
-                    ORDER BY vi.id DESC
-                    LIMIT 30
-                    """
-                ).fetchall()
-            ]
+            ctx = _vehicles_context(conn, today_str)
         finally:
             conn.close()
-        return (
-            render_template(
-                "vehicles.html",
-                user=g.current_user,
-                vehicles=vehicles,
-                incidents=incidents,
-                today=today_str,
-                window_days=config.REMINDER_WINDOW_DAYS,
-            ),
-            200,
-        )
+        return render_template("vehicles.html", **ctx), 200
 
     @app.route("/vehicles/<int:vehicle_id>/papers", methods=["POST"])
     @require_role("owner", "office_staff")
@@ -2038,11 +2256,22 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 next_service_date=data.get("next_service_date"),
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "vehicles.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    active_form=f"papers_{vehicle_id}",
+                    **_vehicles_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Vehicle papers updated." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Vehicle papers updated.", "success")
         return redirect(url_for("vehicles_page"))
 
     @app.route("/reminders")
@@ -2056,62 +2285,62 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             conn.close()
         return render_template("reminders.html", user=g.current_user, reminders=data), 200
 
+    def _rto_context(conn):
+        today_str = rules.today_ist(_get_clock(app))
+        learner_rows = conn.execute(
+            """
+            SELECT l.*, u.name, u.phone, c.name AS course_name
+            FROM learners l
+            JOIN users u ON u.id = l.user_id
+            JOIN courses c ON c.id = l.course_id
+            ORDER BY l.id
+            """
+        ).fetchall()
+        learners = []
+        for r in learner_rows:
+            item = dict(r)
+            item["allowed_next"] = rules.ALLOWED_STAGE_TRANSITIONS.get(item["stage"], ())
+            item["rto_info"] = (
+                rules.ll_expiry_status(item["ll_issue_date"], today=today_str)
+                if item["ll_issue_date"]
+                else None
+            )
+            learners.append(item)
+        vehicles = [dict(r) for r in conn.execute("SELECT id, label, reg_no FROM vehicles ORDER BY id").fetchall()]
+        challans = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT ch.*, v.label AS vehicle_label,
+                       lu.name AS matched_learner_name, iu.name AS matched_instructor_name
+                FROM challans ch
+                JOIN vehicles v ON v.id = ch.vehicle_id
+                LEFT JOIN lessons les ON les.id = ch.matched_lesson_id
+                LEFT JOIN learners l ON l.id = les.learner_id
+                LEFT JOIN users lu ON lu.id = l.user_id
+                LEFT JOIN users iu ON iu.id = les.instructor_id
+                ORDER BY ch.id DESC
+                LIMIT 50
+                """
+            ).fetchall()
+        ]
+        return {
+            "user": g.current_user,
+            "learners": learners,
+            "vehicles": vehicles,
+            "challans": challans,
+            "today": today_str,
+        }
+
     @app.route("/rto")
     @require_role("owner", "office_staff")
     def rto_page():
-        today_str = rules.today_ist(_get_clock(app))
         conn = _get_conn(app)
         try:
-            learner_rows = conn.execute(
-                """
-                SELECT l.*, u.name, u.phone, c.name AS course_name
-                FROM learners l
-                JOIN users u ON u.id = l.user_id
-                JOIN courses c ON c.id = l.course_id
-                ORDER BY l.id
-                """
-            ).fetchall()
-            learners = []
-            for r in learner_rows:
-                item = dict(r)
-                item["allowed_next"] = rules.ALLOWED_STAGE_TRANSITIONS.get(item["stage"], ())
-                item["rto_info"] = (
-                    rules.ll_expiry_status(item["ll_issue_date"], today=today_str)
-                    if item["ll_issue_date"]
-                    else None
-                )
-                learners.append(item)
-            vehicles = [dict(r) for r in conn.execute("SELECT id, label, reg_no FROM vehicles ORDER BY id").fetchall()]
-            challans = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT ch.*, v.label AS vehicle_label,
-                           lu.name AS matched_learner_name, iu.name AS matched_instructor_name
-                    FROM challans ch
-                    JOIN vehicles v ON v.id = ch.vehicle_id
-                    LEFT JOIN lessons les ON les.id = ch.matched_lesson_id
-                    LEFT JOIN learners l ON l.id = les.learner_id
-                    LEFT JOIN users lu ON lu.id = l.user_id
-                    LEFT JOIN users iu ON iu.id = les.instructor_id
-                    ORDER BY ch.id DESC
-                    LIMIT 50
-                    """
-                ).fetchall()
-            ]
+            ctx = _rto_context(conn)
         finally:
             conn.close()
-        return (
-            render_template(
-                "rto.html",
-                user=g.current_user,
-                learners=learners,
-                vehicles=vehicles,
-                challans=challans,
-                today=today_str,
-            ),
-            200,
-        )
+        return render_template("rto.html", **ctx), 200
 
     @app.route("/my/rto")
     @require_role("learner", "parent")
@@ -2210,6 +2439,24 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             200,
         )
 
+    def _assessments_context(conn):
+        requests_list = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT ar.*, lu.name AS learner_name, c.name AS course_name,
+                       les.lesson_date, les.start_time
+                FROM assessment_requests ar
+                JOIN learners l ON l.id = ar.learner_id
+                JOIN users lu ON lu.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                LEFT JOIN lessons les ON les.id = ar.lesson_id
+                ORDER BY CASE WHEN ar.status = 'open' THEN 0 ELSE 1 END, ar.id DESC
+                """
+            ).fetchall()
+        ]
+        return {"user": g.current_user, "requests_list": requests_list}
+
     @app.route("/assessments", methods=["GET", "POST"])
     @require_role("office_staff", "learner")
     def assessments_page():
@@ -2222,19 +2469,39 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
                 if lid is None:
                     return jsonify({"ok": False, "error": "Learner profile not found"}), 404
-                res = rules.create_assessment_request(
-                    conn,
-                    actor_id=g.current_user["id"],
-                    learner_id=lid,
-                    lesson_id=data.get("lesson_id") or None,
-                    note=data.get("note", ""),
-                    clock=_get_clock(app),
-                )
+                try:
+                    raw_les = data.get("lesson_id")
+                    lesson_id = _safe_int(data, "lesson_id", "lesson") if raw_les else None
+                except ValueError as exc:
+                    res = {"ok": False, "status": 400, "error": str(exc)}
+                else:
+                    res = rules.create_assessment_request(
+                        conn,
+                        actor_id=g.current_user["id"],
+                        learner_id=lid,
+                        lesson_id=lesson_id,
+                        note=data.get("note", ""),
+                        clock=_get_clock(app),
+                    )
+                if not res["ok"]:
+                    if _wants_json():
+                        return jsonify(res), res["status"]
+                    return _render_form_error(
+                        "timeline.html",
+                        data,
+                        res["error"],
+                        error_field="lesson_id" if "lesson" in res["error"].lower() else "note",
+                        status=400,
+                        user=g.current_user,
+                        tl=rules.get_learner_timeline(conn, lid),
+                        learners=[],
+                        is_learner=True,
+                    )
             finally:
                 conn.close()
             if _wants_json():
                 return jsonify(res), res["status"]
-            flash("Assessment requested." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+            flash("Assessment requested.", "success")
             return redirect(url_for("timeline_page"))
 
         # GET /assessments is office_staff only
@@ -2242,24 +2509,10 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             return render_template("error.html", code=403, message="Forbidden."), 403
         conn = _get_conn(app)
         try:
-            requests_list = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT ar.*, lu.name AS learner_name, c.name AS course_name,
-                           les.lesson_date, les.start_time
-                    FROM assessment_requests ar
-                    JOIN learners l ON l.id = ar.learner_id
-                    JOIN users lu ON lu.id = l.user_id
-                    JOIN courses c ON c.id = l.course_id
-                    LEFT JOIN lessons les ON les.id = ar.lesson_id
-                    ORDER BY CASE WHEN ar.status = 'open' THEN 0 ELSE 1 END, ar.id DESC
-                    """
-                ).fetchall()
-            ]
+            ctx = _assessments_context(conn)
         finally:
             conn.close()
-        return render_template("assessments.html", user=g.current_user, requests_list=requests_list), 200
+        return render_template("assessments.html", **ctx), 200
 
     @app.route("/assessments/<int:request_id>/close", methods=["POST"])
     @require_role("office_staff")
@@ -2274,17 +2527,29 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 office_note=data.get("office_note", ""),
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "assessments.html",
+                    data,
+                    res["error"],
+                    error_field="office_note",
+                    status=400,
+                    active_form=f"assess_{request_id}",
+                    **_assessments_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Assessment request closed." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Assessment request closed.", "success")
         return redirect(url_for("assessments_page"))
 
     return app
 
 
-def _render_learner_lessons(conn, app, learner_id, read_only=False):
+def _learner_lessons_context(conn, app, learner_id, read_only=False, selected_date=None):
     learner = conn.execute(
         """
         SELECT l.*, u.name, c.name AS course_name, c.lesson_minutes, c.vehicle_type
@@ -2295,7 +2560,7 @@ def _render_learner_lessons(conn, app, learner_id, read_only=False):
         """,
         (learner_id,),
     ).fetchone()
-    selected_date = request.args.get("date") or rules.today_ist(_get_clock(app))
+    selected_date = selected_date or request.args.get("date") or rules.today_ist(_get_clock(app))
     female_only = bool(learner["prefer_female_instructor"]) or request.args.get("female_only") in ("1", "true", "yes", "on")
     selected_vehicle_type = (request.args.get("vehicle_type") or "").strip().lower() or None
     if learner["vehicle_type"] is not None or selected_vehicle_type not in ("car", "scooter"):
@@ -2325,20 +2590,20 @@ def _render_learner_lessons(conn, app, learner_id, read_only=False):
             (learner_id,),
         ).fetchall()
     ]
-    return (
-        render_template(
-            "my_lessons.html",
-            user=g.current_user,
-            learner=dict(learner),
-            lessons=lessons,
-            free_slots=free_slots,
-            selected_date=selected_date,
-            selected_vehicle_type=selected_vehicle_type,
-            female_only=female_only,
-            read_only=read_only,
-        ),
-        200,
-    )
+    return {
+        "user": g.current_user,
+        "learner": dict(learner),
+        "lessons": lessons,
+        "free_slots": free_slots,
+        "selected_date": selected_date,
+        "selected_vehicle_type": selected_vehicle_type,
+        "female_only": female_only,
+        "read_only": read_only,
+    }
+
+
+def _render_learner_lessons(conn, app, learner_id, read_only=False):
+    return render_template("my_lessons.html", **_learner_lessons_context(conn, app, learner_id, read_only=read_only)), 200
 
 
 app = create_app()

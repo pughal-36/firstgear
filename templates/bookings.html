@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Bookings &amp; Free-Slot Finder — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Bookings &amp; Free-Slot Finder</h1>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 <div class="card shadow-sm mb-4">
   <div class="card-header fw-semibold">Find Free Slots</div>
@@ -47,49 +50,58 @@
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Manual Booking</div>
       <div class="card-body">
+        {% set bk_fd = form_data if active_form in (None, 'manual_booking') else {} %}
+        {% set bk_err = field_errors if active_form in (None, 'manual_booking') else {} %}
         <form method="post" action="{{ url_for('bookings_page') }}">
           <div class="mb-2">
             <label for="learner_id" class="form-label small mb-1">Learner</label>
-            <select id="learner_id" name="learner_id" class="form-select form-select-sm" required>
+            {% set sel_bl = fh.val(bk_fd, 'learner_id') %}
+            <select id="learner_id" name="learner_id" class="form-select form-select-sm{{ fh.invalid_cls(bk_err, 'learner_id') }}" required>
               {% for l in learners %}
-              <option value="{{ l.id }}">{{ l.name }} — {{ l.course_name }} (rem: {{ l.remaining_lessons if l.remaining_lessons is not none else 'N/A' }})</option>
+              <option value="{{ l.id }}"{% if sel_bl == (l.id|string) %} selected{% endif %}>{{ l.name }} — {{ l.course_name }} (rem: {{ l.remaining_lessons if l.remaining_lessons is not none else 'N/A' }})</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(bk_err, 'learner_id') }}
           </div>
           <div class="mb-2">
             <label for="instructor_id" class="form-label small mb-1">Instructor</label>
-            <select id="instructor_id" name="instructor_id" class="form-select form-select-sm" required>
+            {% set sel_bi = fh.val(bk_fd, 'instructor_id') %}
+            <select id="instructor_id" name="instructor_id" class="form-select form-select-sm{{ fh.invalid_cls(bk_err, 'instructor_id') }}" required>
               {% for inst in instructors %}
-              <option value="{{ inst.id }}">{{ inst.name }} ({{ inst.gender or '-' }})</option>
+              <option value="{{ inst.id }}"{% if sel_bi == (inst.id|string) %} selected{% endif %}>{{ inst.name }} ({{ inst.gender or '-' }})</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(bk_err, 'instructor_id') }}
           </div>
           <div class="mb-2">
             <label for="vehicle_id" class="form-label small mb-1">Vehicle</label>
-            <select id="vehicle_id" name="vehicle_id" class="form-select form-select-sm" required>
+            {% set sel_bv = fh.val(bk_fd, 'vehicle_id') %}
+            <select id="vehicle_id" name="vehicle_id" class="form-select form-select-sm{{ fh.invalid_cls(bk_err, 'vehicle_id') }}" required>
               {% for v in vehicles %}
-              <option value="{{ v.id }}"{% if v.status != 'active' %} disabled{% endif %}>{{ v.label }} ({{ v.vehicle_type }}, {{ v.status }})</option>
+              <option value="{{ v.id }}"{% if v.status != 'active' %} disabled{% endif %}{% if sel_bv == (v.id|string) %} selected{% endif %}>{{ v.label }} ({{ v.vehicle_type }}, {{ v.status }})</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(bk_err, 'vehicle_id') }}
           </div>
           <div class="row g-2 mb-2">
             <div class="col-6">
               <label for="lesson_date" class="form-label small mb-1">Date</label>
-              <input type="date" id="lesson_date" name="lesson_date" class="form-control form-control-sm" value="{{ selected_date }}" required>
+              <input type="date" id="lesson_date" name="lesson_date" class="form-control form-control-sm{{ fh.invalid_cls(bk_err, 'date') }}" value="{{ fh.val(bk_fd, 'lesson_date', selected_date) }}" required>
+              {{ fh.field_error(bk_err, 'date') }}
             </div>
             <div class="col-6">
               <label for="start_time" class="form-label small mb-1">Start time</label>
-              <input type="time" id="start_time" name="start_time" class="form-control form-control-sm" value="07:00" step="900" required>
+              <input type="time" id="start_time" name="start_time" class="form-control form-control-sm{{ fh.invalid_cls(bk_err, 'start_time') }}" value="{{ fh.val(bk_fd, 'start_time', '07:00') }}" step="900" required>
+              {{ fh.field_error(bk_err, 'start_time') }}
             </div>
           </div>
           <div class="mb-3">
             <label for="lesson_type" class="form-label small mb-1">Lesson type</label>
+            {% set sel_bt = fh.val(bk_fd, 'lesson_type', 'driving') %}
             <select id="lesson_type" name="lesson_type" class="form-select form-select-sm">
-              <option value="driving">Driving</option>
-              <option value="simulator">Simulator</option>
-              <option value="refresher">Refresher</option>
-              <option value="trial">Trial</option>
-              <option value="extra">Extra</option>
+              {% for lt, lbl in [('driving', 'Driving'), ('simulator', 'Simulator'), ('refresher', 'Refresher'), ('trial', 'Trial'), ('extra', 'Extra')] %}
+              <option value="{{ lt }}"{% if sel_bt == lt %} selected{% endif %}>{{ lbl }}</option>
+              {% endfor %}
             </select>
           </div>
           <button type="submit" class="btn btn-success btn-sm w-100">Book Lesson</button>

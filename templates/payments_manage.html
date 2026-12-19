@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Payments &amp; Cash Receipts — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Payments &amp; Cash Receipts</h1>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 <div class="row g-4">
   <div class="col-lg-4">
@@ -11,37 +14,44 @@
         <form method="post" action="{{ url_for('record_payment_route') }}">
           <div class="mb-2">
             <label for="learner_id" class="form-label small mb-1">Learner</label>
-            <select id="learner_id" name="learner_id" class="form-select form-select-sm" required>
+            {% set sel_l = fh.val(form_data, 'learner_id') %}
+            <select id="learner_id" name="learner_id" class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'learner_id') }}" required>
               {% for l in learners %}
-              <option value="{{ l.id }}">{{ l.name }} — {{ l.course_name }}</option>
+              <option value="{{ l.id }}"{% if sel_l == (l.id|string) %} selected{% endif %}>{{ l.name }} — {{ l.course_name }}</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(field_errors, 'learner_id') }}
           </div>
           <div class="mb-2">
             <label for="school_fee" class="form-label small mb-1">School Fee (₹ whole, GST 18% applies)</label>
-            <input type="number" step="1" min="0" id="school_fee" name="school_fee" class="form-control form-control-sm" value="0" required>
+            <input type="number" step="1" min="0" id="school_fee" name="school_fee" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'school_fee') }}" value="{{ fh.val(form_data, 'school_fee', '0') }}" required>
+            {{ fh.field_error(field_errors, 'school_fee') }}
           </div>
           <div class="mb-2">
             <label for="govt_rto_fee" class="form-label small mb-1">Govt RTO Fee (₹ whole, no GST)</label>
-            <input type="number" step="1" min="0" id="govt_rto_fee" name="govt_rto_fee" class="form-control form-control-sm" value="0" required>
+            <input type="number" step="1" min="0" id="govt_rto_fee" name="govt_rto_fee" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'govt_rto_fee') }}" value="{{ fh.val(form_data, 'govt_rto_fee', '0') }}" required>
+            {{ fh.field_error(field_errors, 'govt_rto_fee') }}
           </div>
           <div class="mb-2">
             <label for="amount_paid" class="form-label small mb-1">Amount Paid Now (₹ whole)</label>
-            <input type="number" step="1" min="1" id="amount_paid" name="amount_paid" class="form-control form-control-sm" required>
+            <input type="number" step="1" min="1" id="amount_paid" name="amount_paid" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'amount_paid') }}" value="{{ fh.val(form_data, 'amount_paid') }}" required>
+            {{ fh.field_error(field_errors, 'amount_paid') }}
           </div>
           <div class="row g-2 mb-3">
             <div class="col-6">
               <label for="method" class="form-label small mb-1">Method</label>
+              {% set sel_m = fh.val(form_data, 'method', 'cash') %}
               <select id="method" name="method" class="form-select form-select-sm">
-                <option value="cash">Cash</option>
-                <option value="upi">UPI</option>
-                <option value="card">Card</option>
-                {% if online_enabled %}<option value="razorpay">Razorpay</option>{% endif %}
+                <option value="cash"{% if sel_m == 'cash' %} selected{% endif %}>Cash</option>
+                <option value="upi"{% if sel_m == 'upi' %} selected{% endif %}>UPI</option>
+                <option value="card"{% if sel_m == 'card' %} selected{% endif %}>Card</option>
+                {% if online_enabled %}<option value="razorpay"{% if sel_m == 'razorpay' %} selected{% endif %}>Razorpay</option>{% endif %}
               </select>
             </div>
             <div class="col-6">
               <label for="paid_date" class="form-label small mb-1">Date</label>
-              <input type="date" id="paid_date" name="paid_date" class="form-control form-control-sm" value="{{ today }}" required>
+              <input type="date" id="paid_date" name="paid_date" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'date') }}" value="{{ fh.val(form_data, 'paid_date', today) }}" required>
+              {{ fh.field_error(field_errors, 'date') }}
             </div>
           </div>
           <button type="submit" class="btn btn-success btn-sm w-100">Record Payment</button>
