@@ -43,7 +43,10 @@ CREATE TABLE IF NOT EXISTS learners (
   has_existing_ll INTEGER NOT NULL DEFAULT 0,
   consent_accepted INTEGER NOT NULL DEFAULT 0,
   consent_accepted_at TEXT,
-  enrolment_locked INTEGER NOT NULL DEFAULT 0
+  enrolment_locked INTEGER NOT NULL DEFAULT 0,
+  docs_verified INTEGER NOT NULL DEFAULT 0,
+  ll_verified INTEGER NOT NULL DEFAULT 0,
+  assigned_instructor_id INTEGER REFERENCES users(id)
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (

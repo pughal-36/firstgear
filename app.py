@@ -335,38 +335,86 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     def registrations_page():
         conn = _get_conn(app)
         try:
-            pending = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT id, name, phone, role, approval_status
-                    FROM users WHERE approval_status = 'pending'
-                    ORDER BY id DESC
-                    """
-                ).fetchall()
-            ]
+            pending_rows = conn.execute(
+                """
+                SELECT u.id, u.name, u.phone, u.role, u.approval_status,
+                       l.id AS learner_id, c.name AS course_name,
+                       l.pickup_address, l.guardian_name, l.guardian_phone,
+                       l.preferred_vehicle_type, l.preferred_time_window,
+                       l.prefer_female_instructor, l.has_existing_ll,
+                       l.ll_number, l.ll_issue_date, l.signature_path,
+                       l.docs_verified, l.ll_verified, l.assigned_instructor_id
+                FROM users u
+                LEFT JOIN learners l ON l.user_id = u.id
+                LEFT JOIN courses c ON c.id = l.course_id
+                WHERE u.approval_status = 'pending'
+                ORDER BY u.id DESC
+                """
+            ).fetchall()
+            pending = []
+            for r in pending_rows:
+                item = dict(r)
+                if item["learner_id"]:
+                    item["documents"] = [
+                        dict(d)
+                        for d in conn.execute(
+                            "SELECT id, doc_type, file_path FROM learner_documents WHERE learner_id = ? ORDER BY id",
+                            (item["learner_id"],),
+                        ).fetchall()
+                    ]
+                else:
+                    item["documents"] = []
+                pending.append(item)
+
             reviewed = [
                 dict(r)
                 for r in conn.execute(
                     """
-                    SELECT id, name, phone, role, approval_status
-                    FROM users WHERE role IN ('learner', 'parent') AND approval_status != 'pending'
-                    ORDER BY id DESC
+                    SELECT u.id, u.name, u.phone, u.role, u.approval_status,
+                           l.id AS learner_id, l.docs_verified, l.ll_verified,
+                           l.assigned_instructor_id, iu.name AS assigned_instructor_name
+                    FROM users u
+                    LEFT JOIN learners l ON l.user_id = u.id
+                    LEFT JOIN users iu ON iu.id = l.assigned_instructor_id
+                    WHERE u.role IN ('learner', 'parent') AND u.approval_status != 'pending'
+                    ORDER BY u.id DESC
                     LIMIT 30
                     """
                 ).fetchall()
             ]
+            instructors = rules.list_available_instructors(conn)
         finally:
             conn.close()
-        return render_template("registrations.html", user=g.current_user, pending=pending, reviewed=reviewed), 200
+        return (
+            render_template(
+                "registrations.html",
+                user=g.current_user,
+                pending=pending,
+                reviewed=reviewed,
+                instructors=instructors,
+            ),
+            200,
+        )
 
     @app.route("/registrations/<int:user_id>/review", methods=["POST"])
     @require_role("office_staff")
     def review_registration_route(user_id):
         data = request.get_json(silent=True) if request.is_json else request.form
+
+        def _truthy(val):
+            return str(val or "").strip().lower() in ("1", "true", "yes", "on")
+
         conn = _get_conn(app)
         try:
-            res = rules.review_registration(conn, g.current_user["id"], user_id, data.get("decision"))
+            res = rules.review_registration(
+                conn,
+                g.current_user["id"],
+                user_id,
+                data.get("decision"),
+                docs_verified=_truthy(data.get("docs_verified")),
+                ll_verified=_truthy(data.get("ll_verified")),
+                assigned_instructor_id=data.get("assigned_instructor_id") or None,
+            )
         finally:
             conn.close()
         if _wants_json():
@@ -376,6 +424,25 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             "success" if res["ok"] else "danger",
         )
         return redirect(url_for("registrations_page"))
+
+    @app.route("/learners/<int:learner_id>/assign-instructor", methods=["POST"])
+    @require_role("office_staff", "owner")
+    def assign_instructor_route(learner_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.assign_learner_instructor(
+                conn,
+                actor_id=g.current_user["id"],
+                learner_id=learner_id,
+                instructor_id=data["instructor_id"],
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Instructor assigned." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("registrations_page" if g.current_user["role"] == "office_staff" else "enrol_page"))
 
     @app.route("/demo-login/<role>", methods=["POST"])
     def demo_login(role):

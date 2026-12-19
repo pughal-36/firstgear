@@ -149,6 +149,13 @@ def book_lesson(
     if learner is None:
         return {"ok": False, "status": 404, "error": "Learner not found"}
 
+    if learner["assigned_instructor_id"] is None:
+        return {
+            "ok": False,
+            "status": 409,
+            "error": "An instructor must be assigned before booking the learner's first lesson",
+        }
+
     instructor = conn.execute(
         "SELECT id, role, gender FROM users WHERE id = ? AND role = 'instructor'",
         (instructor_id,),
@@ -2392,8 +2399,48 @@ def register_applicant(
     return result
 
 
-def review_registration(conn, actor_id, user_id, decision):
-    """Approve or reject a pending user registration (D-32, REQ-REG-02)."""
+def assign_learner_instructor(conn, actor_id, learner_id, instructor_id):
+    """Assign an instructor to a learner (D-50), respecting female-instructor preference."""
+    learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return {"ok": False, "status": 404, "error": "Learner not found"}
+    inst = conn.execute(
+        "SELECT id, name, gender FROM users WHERE id = ? AND role = 'instructor'",
+        (int(instructor_id),),
+    ).fetchone()
+    if inst is None:
+        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    if learner["prefer_female_instructor"] and inst["gender"] != "female":
+        return {"ok": False, "status": 409, "error": "Female instructor required for this learner"}
+
+    try:
+        conn.execute(
+            "UPDATE learners SET assigned_instructor_id = ? WHERE id = ?",
+            (inst["id"], learner_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "assign_instructor",
+            f"learner_id={learner_id} instructor_id={inst['id']}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ok": True, "status": 200, "learner_id": learner_id, "assigned_instructor_id": inst["id"]}
+
+
+def review_registration(
+    conn,
+    actor_id,
+    user_id,
+    decision,
+    docs_verified=False,
+    ll_verified=False,
+    assigned_instructor_id=None,
+):
+    """Approve or reject a pending user registration (D-32, D-50, REQ-REG-02)."""
     if decision not in ("approved", "rejected"):
         return {"ok": False, "status": 409, "error": "Decision must be approved or rejected"}
     user = conn.execute("SELECT id, name, phone, role, approval_status FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -2402,10 +2449,43 @@ def review_registration(conn, actor_id, user_id, decision):
     if user["approval_status"] != "pending":
         return {"ok": False, "status": 409, "error": "Only pending registrations can be reviewed"}
 
+    learner = None
+    if user["role"] == "learner":
+        learner = conn.execute("SELECT * FROM learners WHERE user_id = ? ORDER BY id LIMIT 1", (user_id,)).fetchone()
+
+    inst_id = None
+    if decision == "approved" and learner is not None:
+        if not docs_verified:
+            return {"ok": False, "status": 409, "error": "Documents must be verified before approval"}
+        if assigned_instructor_id not in (None, ""):
+            inst = conn.execute(
+                "SELECT id, gender FROM users WHERE id = ? AND role = 'instructor'",
+                (int(assigned_instructor_id),),
+            ).fetchone()
+            if inst is None:
+                return {"ok": False, "status": 404, "error": "Instructor not found"}
+            if learner["prefer_female_instructor"] and inst["gender"] != "female":
+                return {"ok": False, "status": 409, "error": "Female instructor required for this learner"}
+            inst_id = inst["id"]
+
     action = "approve_registration" if decision == "approved" else "reject_registration"
     try:
         conn.execute("UPDATE users SET approval_status = ? WHERE id = ?", (decision, user_id))
-        log_activity(conn, actor_id, action, f"user_id={user_id} role={user['role']} decision={decision}")
+        if learner is not None and decision == "approved":
+            conn.execute(
+                """
+                UPDATE learners
+                SET docs_verified = ?, ll_verified = ?, assigned_instructor_id = COALESCE(?, assigned_instructor_id)
+                WHERE id = ?
+                """,
+                (1 if docs_verified else 0, 1 if ll_verified else 0, inst_id, learner["id"]),
+            )
+        log_activity(
+            conn,
+            actor_id,
+            action,
+            f"user_id={user_id} role={user['role']} decision={decision} docs_verified={bool(docs_verified)} ll_verified={bool(ll_verified)} assigned_instructor_id={inst_id or 'none'}",
+        )
         conn.commit()
     except Exception:
         conn.rollback()

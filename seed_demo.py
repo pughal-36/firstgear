@@ -29,21 +29,25 @@ def _add_roster(conn, password_hash):
     course_ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM courses").fetchall()}
     user_by_phone = {r["phone"]: r["id"] for r in conn.execute("SELECT id, phone FROM users").fetchall()}
 
+    inst1_id = user_by_phone["OPEN-INST-01"]
     extra_learners = [
-        (user_by_phone["OPEN-LEARNER-01"], course_ids["Car Learner"], "enrolled", 0, 20, 20),
-        (user_by_phone["OPEN-LEARNER-02"], course_ids["Car + Licence"], "enrolled", 1, 20, 0),
-        (user_by_phone["OPEN-LEARNER-03"], course_ids["Two-Wheeler"], "docs_collected", 0, 10, 10),
-        (user_by_phone["OPEN-LEARNER-04"], course_ids["Refresher"], "enrolled", 0, None, None),
+        (user_by_phone["OPEN-LEARNER-01"], course_ids["Car Learner"], "enrolled", 0, 20, 20, inst1_id),
+        (user_by_phone["OPEN-LEARNER-02"], course_ids["Car + Licence"], "enrolled", 1, 20, 0, inst1_id),
+        (user_by_phone["OPEN-LEARNER-03"], course_ids["Two-Wheeler"], "docs_collected", 0, 10, 10, inst1_id),
+        (user_by_phone["OPEN-LEARNER-04"], course_ids["Refresher"], "enrolled", 0, None, None, inst1_id),
     ]
-    for uid, cid, stage, pref, tot, rem in extra_learners:
+    for uid, cid, stage, pref, tot, rem, assigned_inst in extra_learners:
         exists = conn.execute("SELECT id FROM learners WHERE user_id = ?", (uid,)).fetchone()
         if exists is None:
             conn.execute(
                 """
-                INSERT INTO learners (user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO learners (
+                    user_id, course_id, stage, prefer_female_instructor,
+                    total_lessons, remaining_lessons, assigned_instructor_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (uid, cid, stage, pref, tot, rem),
+                (uid, cid, stage, pref, tot, rem, assigned_inst),
             )
 
     today = date.today().isoformat()
@@ -102,13 +106,18 @@ def seed_demo_db(db_path=None):
             c_name = "Car Learner" if i <= 16 else "Two-Wheeler"
             count = 20 if i <= 16 else 10
             uid = user_by_phone[f"OPEN-LEARNER-{i:02d}"]
+            inst_num = ((i - 5) % 10) + 1
+            assigned_inst = user_by_phone[f"OPEN-INST-{inst_num:02d}"]
             if conn.execute("SELECT id FROM learners WHERE user_id = ?", (uid,)).fetchone() is None:
                 conn.execute(
                     """
-                    INSERT INTO learners (user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons)
-                    VALUES (?, ?, 'enrolled', 0, ?, ?)
+                    INSERT INTO learners (
+                        user_id, course_id, stage, prefer_female_instructor,
+                        total_lessons, remaining_lessons, assigned_instructor_id
+                    )
+                    VALUES (?, ?, 'enrolled', 0, ?, ?, ?)
                     """,
-                    (uid, course_ids[c_name], count, count),
+                    (uid, course_ids[c_name], count, count, assigned_inst),
                 )
 
         learner_by_phone = {

@@ -3,10 +3,14 @@ import io
 import re
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
+import config
 import db
+import rules
 import seed
+import seed_demo
 from app import create_app
 
 TINY_PNG = base64.b64decode(
@@ -33,6 +37,9 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
             return {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM courses").fetchall()}
         finally:
             conn.close()
+
+    def _login(self, phone):
+        return self.client.post("/login", data={"phone": phone, "password": config.DEMO_PASSWORD})
 
     def test_req_reg_03_fixed_course_fees_and_two_wheeler_rename(self):
         """GAP-02 / D-48 / D-52: exact fees in paise and 'Two-Wheeler' name."""
@@ -193,6 +200,110 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "SELECT COUNT(*) FROM activity_logs WHERE action = 'register_learner'"
             ).fetchone()[0]
             self.assertEqual(logs, 1)
+        finally:
+            conn.close()
+
+    def test_req_reg_02_office_verification_and_assigned_instructor_gate_d50(self):
+        """GAP-03 / D-50: approval requires docs_verified; booking requires assigned_instructor_id."""
+        cids = self._course_ids()
+        reg = self.client.post(
+            "/register",
+            data={
+                "name": "Verify Applicant (OPEN)",
+                "phone": "OPEN-VER-01",
+                "password": "pw123",
+                "role": "learner",
+                "course_id": cids["Car Learner"],
+                "pickup_address": "OPEN St 5",
+                "preferred_vehicle_type": "car",
+                "preferred_time_window": "morning",
+                "has_existing_ll": "yes",
+                "ll_number": "OPEN-LL-77",
+                "ll_issue_date": "2026-11-10",
+                "id_proof": (io.BytesIO(TINY_PNG), "id.png"),
+                "address_proof": (io.BytesIO(TINY_PNG), "addr.png"),
+                "photo": (io.BytesIO(TINY_PNG), "photo.png"),
+                "signature_data": SIG_DATA_URL,
+                "consent_accepted": "1",
+            },
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(reg.status_code, 200)
+        uid = reg.get_json()["user"]["id"]
+        lid = reg.get_json()["learner_id"]
+
+        self._login("OPEN-STAFF-1")
+        q = self.client.get("/registrations")
+        self.assertEqual(q.status_code, 200)
+        q_html = q.get_data(as_text=True)
+        self.assertIn("docs_verified", q_html)
+        self.assertIn("ll_verified", q_html)
+        self.assertIn("assigned_instructor_id", q_html)
+        self.assertIn("OPEN-LL-77", q_html)
+        self.assertIn("OPEN St 5", q_html)
+        self.assertIsNone(re.search(r"https?://", q_html, re.IGNORECASE))
+
+        # Approve WITHOUT docs_verified -> 409 (D-50)
+        no_ver = self.client.post(
+            f"/registrations/{uid}/review",
+            data={"decision": "approved"},
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(no_ver.status_code, 409)
+
+        # Approve WITH docs_verified and ll_verified, WITHOUT instructor -> 200 (D-50)
+        app_ok = self.client.post(
+            f"/registrations/{uid}/review",
+            data={"decision": "approved", "docs_verified": "1", "ll_verified": "1"},
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(app_ok.status_code, 200)
+
+        # First booking BEFORE instructor assigned -> 409 (D-50)
+        conn = db.get_db(self.db_path)
+        try:
+            today = date.today().isoformat()
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+            conn.execute(
+                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
+                (inst_id, today),
+            )
+            conn.commit()
+            blocked = rules.book_lesson(conn, staff_id, lid, inst_id, car1, today, "08:00")
+            self.assertFalse(blocked["ok"])
+            self.assertEqual(blocked["status"], 409)
+            self.assertIn("assigned", blocked["error"].lower())
+        finally:
+            conn.close()
+
+        # Office assigns instructor -> booking now succeeds
+        assign_resp = self.client.post(
+            f"/learners/{lid}/assign-instructor",
+            data={"instructor_id": inst_id},
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(assign_resp.status_code, 200)
+
+        conn = db.get_db(self.db_path)
+        try:
+            allowed = rules.book_lesson(conn, staff_id, lid, inst_id, car1, today, "08:00")
+            self.assertTrue(allowed["ok"])
+
+            # Even an unlocked learner (enrolment_locked=0) without assigned_instructor_id is blocked (D-50)
+            u_cur = conn.execute(
+                "INSERT INTO users (name, phone, password_hash, role) VALUES ('Unlocked', 'OPEN-UNL-1', 'x', 'learner')"
+            )
+            l_cur = conn.execute(
+                "INSERT INTO learners (user_id, course_id, total_lessons, remaining_lessons, enrolment_locked) VALUES (?, ?, 20, 20, 0)",
+                (u_cur.lastrowid, cids["Car Learner"]),
+            )
+            conn.commit()
+            unl_blocked = rules.book_lesson(conn, staff_id, l_cur.lastrowid, inst_id, car1, today, "09:00")
+            self.assertFalse(unl_blocked["ok"])
+            self.assertEqual(unl_blocked["status"], 409)
         finally:
             conn.close()
 
