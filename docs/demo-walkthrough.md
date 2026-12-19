@@ -1,69 +1,61 @@
-# FirstGear Round 2 Demo Walkthrough
+# FirstGear Demo Walkthrough (All Roles)
 
 ## 1. Offline Preparation (Before Jury Demo)
 
-1. Turn **Wi-Fi off** (or unplug Ethernet).
-2. Activate the virtual environment and rebuild the demo database:
+1. Turn **Wi-Fi off**.
+2. Activate the virtual environment and rebuild the demo database (`DEMO_DATE = 2026-12-19`):
    ```powershell
    .\.venv\Scripts\Activate.ps1
    $env:FIRSTGEAR_DEMO_PASSWORD = "demo-open-change-me"
    python seed.py
    ```
-3. Run the automated verification suite:
+3. Verify tests pass:
    ```powershell
    python -m unittest discover -s tests -v
    ```
-4. Start the local Flask server:
+4. Start the local server:
    ```powershell
    python app.py
    ```
-5. Open `http://127.0.0.1:5000/login` in the browser and verify in DevTools → Network that `bootstrap.min.css` and `bootstrap.bundle.min.js` load from `/static/` with status `200` and zero external requests.
+5. Open `http://127.0.0.1:5000/login` — verify zero external URLs in DevTools → Network (only `/static/css/bootstrap.min.css` and `/static/js/bootstrap.bundle.min.js`).
 
-## 2. Demo Login Accounts (OPEN Placeholders)
+> All seeded names, phone numbers (`OPEN-*`), and registration numbers (`OPEN-CAR-*`, `OPEN-SCOOTER-*`) are placeholder values (`D-29`).
 
-All accounts use the password from `FIRSTGEAR_DEMO_PASSWORD` (default placeholder: `demo-open-change-me`):
-- Owner: `OPEN-OWNER-1`
-- Office Staff: `OPEN-STAFF-1`
-- Instructor (female): `OPEN-INST-01`
-- Learner (Car Learner, 20 remaining): `OPEN-LEARNER-01`
-- Learner (Car + Licence, 0 remaining): `OPEN-LEARNER-02`
-- Learner (Scooter Learner, 20 remaining): `OPEN-LEARNER-03`
-- Learner (Refresher, NULL countdown): `OPEN-LEARNER-04`
+---
 
-## 3. Five Invariants Walkthrough
+## 2. Role-by-Role Click Path
 
-1. **Zero double-booking (`REQ-BOOK-01..04`)**
-   - Book `Car Learner` with `OPEN-INST-01` and `Car 01` at `08:00` (`POST /lessons`) → returns `200`, `end_time = 08:45`.
-   - Attempt an overlapping slot at `08:30` for the same instructor or vehicle → returns `409`, no row added.
-   - Attempt `05:30` or off-shift `14:00` → returns `409`.
-   - Query `GET /instructors?female_only=1` → returns only female instructors.
+### Owner (`Sign in as Owner`)
+1. **Owner Dashboard** (`/owner`): toggle `Today`, `This Week`, `This Month` to inspect income per course, cost per car, first-attempt pass rate, enquiry conversion rate, and instructor payouts.
+2. **Printable Report** (`/owner/reports`): click `Print` for a clean print view.
+3. **Staff Accounts** (`/staff`): create a new `office_staff` or `instructor` account; submitting a duplicate phone returns HTTP 409.
+4. **Backups** (`/backups`): click `Create Backup Now` to write a timestamped SQLite snapshot to `backups/` (git-ignored).
+5. Also has access to Office screens below.
 
-2. **Lesson countdown & late cancel (`REQ-CNT-01..05`)**
-   - Booking a `driving` or `simulator` lesson decrements `remaining_lessons` by 1.
-   - Cancelling `>= 3h` before start sets `cancelled`, frees the slot, and restores the count.
-   - Cancelling `< 3h` before start sets `cancelled_late`, keeps the slot blocked, and keeps the count used.
-   - Booking for `OPEN-LEARNER-02` (`remaining_lessons = 0`) creates `lesson_type = 'extra'`, `is_extra = 1`, `extra_fee = 450`.
+### Office Staff (`Sign in as Office Staff`)
+1. **Bookings & Free-Slot Finder** (`/bookings`): set Date to `2026-12-19`, pick `Car Learner`, toggle `Female instructor only`, click `Find Slots`. Notice `07:00` rush slots and `OPEN-INST-01` lunch block (`11:00–12:00`) are excluded automatically.
+2. **Calendar** (`/calendar`): view Day (15-min colour-coded grid) and Week views.
+3. **Enquiries & Trials** (`/enquiries`): add a WhatsApp/call/walk-in enquiry, update status, and click `Trial` to book a `trial` lesson using full overlap rules.
+4. **Enrolment & Guardians** (`/enrol`): enrol a learner or convert an open enquiry; link a parent account to a learner (`guardians`).
+5. **Fleet, Papers & Breakdown** (`/vehicles`): see `Car 03` and `Car 07` flagged `Due Soon` within 14 days. Click `Report Breakdown` on **Car 07** for `2026-12-19` `07:00` — both lessons move atomically to free backup cars (`Car 11`/`Car 12`).
+6. **In-App Reminders** (`/reminders`): view lessons tomorrow, `OPEN-LL-DEMO-03` expiring within 14 days, and vehicle papers due within 14 days.
+7. **RTO & Challans** (`/rto`): advance learner stages in order (skips return 409); record a challan at `2026-12-19` `07:15` on any rush car to trace the learner and instructor.
+8. **Payments & Cash Receipts** (`/payments`): record a cash payment with split `School Fee` (18% GST) and `Govt RTO Fee` (0% GST), then click `Bill` for the printable receipt.
+9. Verify navbar hides `Owner`, `Reports`, `Staff`, and `Backups`.
 
-3. **Breakdown recovery (`REQ-FLT-01..03`)**
-   - `POST /vehicles/<id>/breakdown` marks the vehicle `out_of_service`, reassigns same-day `booked` lessons to free backup vehicles of the same type (`status` stays `booked` per D-3), and logs both `vehicle_incidents` and `activity_logs` in one transaction.
-   - When no backup exists, the entire transaction rolls back and returns `409`.
+### Instructor (`Sign in as Instructor`)
+1. **Calendar** (`/calendar`): opens own schedule showing `07:00` rush lesson, `09:00` completed lesson, and `11:00–12:00` Lunch block (with `Remove` and `Add 60-min Lunch Block`).
+2. **Progress & Skill Notes** (`/progress`): see `Learners Taught` with completed count and last note; click `Mark Completed` on a booked lesson, then save skill notes.
+3. Verify navbar shows only `Dashboard`, `Calendar`, and `Progress`. Opening `/owner` returns HTTP 403.
 
-4. **RTO stages & challan tracing (`REQ-RTO-01..04`)**
-   - `POST /learners/<id>/stage` enforces `enrolled → docs_collected → ll_issued → ready_for_test → passed` (plus `ready_for_test → failed → ready_for_test` per D-14). Skipping returns `409`.
-   - `GET /learners/<id>/rto` shows `test_eligible_date = ll_issue_date + 30 days`, `expiry_date = ll_issue_date + 180 days`, and `warning = true` when `<= 14` days remain.
-   - `POST /challans` matches the lesson covering `[start_time, end_time)` on that vehicle and date.
+### Learner (`Sign in as Learner`)
+1. **My Lessons** (`/my/lessons`): see remaining lessons, browse free slots, book, move, or cancel own lessons (3-hour rule enforced in IST `+05:30`).
+2. **Progress** (`/progress`): view instructor skill notes for own lessons.
+3. **My Payments** (`/my/payments`): view `Cash` rows, balance due, and click `Print Bill` (`/payments/<id>/bill`).
+4. **My RTO** (`/my/rto`): see current stage and LL dates.
+5. **Documents & Signature** (`/my/documents`): upload ID/address proof (PDF/JPG/PNG, max 5 MB) and draw/save signature PNG via plain JS canvas (`static/js/signature.js`).
 
-5. **Split-fee billing, GST & payouts (`REQ-PAY-01..07`, `REQ-OWN-01`)**
-   - `POST /payments` stores `school_fee`, `gst_amount` (`ROUND(school_fee * 0.18, 2)` — never on `govt_rto_fee`), and `govt_rto_fee` separately with daily receipt numbers `FG-YYYYMMDD-NNNN`.
-   - Learners open `/learners/<id>/payments` to see only their own rows (method labelled `Cash`) and balance due; requesting another learner returns `403`.
-   - Owner opens `/owner` for monthly income per course and completed-lesson cost per car (`403` for non-owners).
-   - `GET /instructors/<id>/payout?month=YYYY-MM` returns completed hours × `hourly_rate` (`409` if rate is missing).
-   - `ONLINE_PAYMENTS_ENABLED = False`; Razorpay requests return `409`.
-
-## 4. Still OPEN (Confirm With Owner Before Production)
-
-- Course fees (currently `0` placeholders for Car Learner, Car + Licence, Scooter Learner; `700` for Refresher per D-11).
-- Whether course fees are GST-inclusive or GST-exclusive (`D-15`).
-- Real instructor names, phones, and hourly rates (`NULL` in seed).
-- Real vehicle registration numbers, insurance expiry, and next service dates (`NULL` in seed).
-- Refresher package size (`D-11`) and Car + Licence lesson count (`D-12`).
+### Parent (`Sign in as Parent`)
+1. Linked to `Learner 01 (OPEN)` via `guardians` (`D-23`).
+2. **Lessons** (`/my/lessons`), **Progress** (`/progress`), **Payments** (`/my/payments`), and **RTO** (`/my/rto`): read-only view of linked learner only.
+3. Direct URL for any unlinked learner (e.g. `/learners/2/payments`, `/learners/2/progress`, `/learners/2/lessons`, `/learners/2/rto`) returns HTTP 403.
