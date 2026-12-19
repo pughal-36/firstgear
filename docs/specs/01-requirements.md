@@ -71,3 +71,16 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 |---|---|---|---|
 | REQ-SET-01 | App runs offline. | Pages load with Wi-Fi off. Bootstrap loads from `static/`. | Done |
 | REQ-SET-02 | Seed script creates courses, demo users, and vehicles. | Re-running it rebuilds the database. | Done |
+
+
+REQ-AUTH-03	Login page offers one-click demo logins for each role when the demo flag is on.	Five buttons (owner, office, instructor, learner, parent). Clicking one logs in as that seeded user. Flag off: no buttons, and /demo-login/<role> returns 404.	Done
+REQ-UI-01	Minimalist login page with product caption, form, and a labelled demo section.	Page loads offline. No demo password appears in the HTML.	Done
+REQ-SET-03	"Now" for cancellation and challan matching uses Asia/Kolkata (UTC+05:30, fixed offset).	A test sets a fixed time and checks the 3-hour cancellation rule.	Draft
+REQ-BKP-01	One-click database backup to backups/ with a timestamped filename.	Backup file opens as a valid SQLite database. backups/ is git-ignored.	Draft
+REQ-STAFF-01	Owner creates office staff and instructor accounts.	Phone must be unique. Non-owner gets 403. Each creation writes an activity_logs row.	Draft
+REQ-BILL-01	Printable bill page for each payment, with GST and government fees on separate lines.	Bill shows school fee, GST (18% of school fee), and RTO fee separately.	Draft
+REQ-REM-01	In-app reminders list: lessons tomorrow, licence expiry within 14 days, insurance or service due within 14 days.	Items appear on the reminders page for the correct window.	Draft
+REQ-VEH-01	Vehicle papers list showing insurance and service due dates, flagged when within 14 days.	Overdue or due-soon vehicles are flagged.	Draft
+REQ-PROG-01	Instructor adds skill notes after a lesson. Learner and parent see progress.	Notes saved on the lesson. Learner sees own notes only.	Draft
+REQ-BOOK-05	Learner books and moves their own lessons on a screen.	Uses the same overlap, shift, and countdown rules as office booking.	Draft
+REQ-SEED-03	Demo seed includes a 7 AM rush on a fixed demo date and Car 7 with lessons ready for the breakdown demo.	Seed is marked placeholder data. No real names or numbers.	Draft

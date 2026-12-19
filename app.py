@@ -67,11 +67,15 @@ def wrapped_app_ref():
     return current_app
 
 
-def create_app(db_path=None, testing=False):
+def create_app(db_path=None, testing=False, demo_logins_enabled=None):
     app = Flask(__name__)
     app.config["SECRET_KEY"] = config.SECRET_KEY
     app.config["ONLINE_PAYMENTS_ENABLED"] = config.ONLINE_PAYMENTS_ENABLED
     app.config["GST_RATE"] = config.GST_RATE
+    app.config["DEMO_LOGINS_ENABLED"] = (
+        config.DEMO_LOGINS_ENABLED if demo_logins_enabled is None else bool(demo_logins_enabled)
+    )
+    app.config["DEMO_ACCOUNTS"] = dict(config.DEMO_ACCOUNTS)
     app.config["DB_PATH"] = db_path if db_path is not None else db.DATABASE
     app.config["TESTING"] = testing
 
@@ -88,7 +92,15 @@ def create_app(db_path=None, testing=False):
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if request.method == "GET":
-            return render_template("login.html", error=None), 200
+            return (
+                render_template(
+                    "login.html",
+                    error=None,
+                    demo_logins_enabled=app.config["DEMO_LOGINS_ENABLED"],
+                    demo_roles=list(app.config["DEMO_ACCOUNTS"].keys()),
+                ),
+                200,
+            )
 
         payload = request.get_json(silent=True) if request.is_json else request.form
         phone = (payload.get("phone") or "").strip()
@@ -106,12 +118,48 @@ def create_app(db_path=None, testing=False):
         if user is None or not check_password_hash(user["password_hash"], password):
             if request.is_json:
                 return jsonify({"error": "Invalid phone or password"}), 401
-            return render_template("login.html", error="Invalid phone or password."), 401
+            return (
+                render_template(
+                    "login.html",
+                    error="Invalid phone or password.",
+                    demo_logins_enabled=app.config["DEMO_LOGINS_ENABLED"],
+                    demo_roles=list(app.config["DEMO_ACCOUNTS"].keys()),
+                ),
+                401,
+            )
 
         session.clear()
         session["user_id"] = user["id"]
         if request.is_json:
             return jsonify({"user_id": user["id"], "role": user["role"]}), 200
+        return redirect(url_for("dashboard"))
+
+    @app.route("/demo-login/<role>", methods=["POST"])
+    def demo_login(role):
+        if not app.config["DEMO_LOGINS_ENABLED"]:
+            return render_template("error.html", code=404, message="Demo logins are disabled."), 404
+        phone = app.config["DEMO_ACCOUNTS"].get(role)
+        if not phone:
+            return render_template("error.html", code=404, message="Unknown demo role."), 404
+
+        conn = _get_conn(app)
+        try:
+            user = conn.execute(
+                "SELECT id, role FROM users WHERE phone = ? AND role = ?",
+                (phone, role),
+            ).fetchone()
+            if user is None:
+                return render_template("error.html", code=404, message="Demo account not found."), 404
+            rules.log_activity(conn, user["id"], "demo_login", f"role={role}")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+        session.clear()
+        session["user_id"] = user["id"]
         return redirect(url_for("dashboard"))
 
     @app.route("/logout", methods=["POST"])
