@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('owner','office_staff','instructor','parent','learner')),
-  gender TEXT,
+  gender TEXT CHECK (gender IS NULL OR gender IN ('male','female','other')),
   hourly_rate REAL,
   approval_status TEXT NOT NULL DEFAULT 'approved'
     CHECK (approval_status IN ('pending','approved','rejected'))
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS learners (
     CHECK (stage IN ('enrolled','docs_collected','ll_issued','ready_for_test','passed','failed')),
   prefer_female_instructor INTEGER NOT NULL DEFAULT 0,
   total_lessons INTEGER,
-  remaining_lessons INTEGER,
+  remaining_lessons INTEGER CHECK (remaining_lessons IS NULL OR remaining_lessons >= 0),
   ll_number TEXT,
   ll_issue_date TEXT,
   test_date TEXT,
@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS learners (
   enrolment_locked INTEGER NOT NULL DEFAULT 0,
   docs_verified INTEGER NOT NULL DEFAULT 0,
   ll_verified INTEGER NOT NULL DEFAULT 0,
-  assigned_instructor_id INTEGER REFERENCES users(id)
+  assigned_instructor_id INTEGER REFERENCES users(id),
+  CHECK (has_existing_ll = 0 OR (ll_number IS NOT NULL AND ll_issue_date IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (
@@ -79,17 +80,18 @@ CREATE TABLE IF NOT EXISTS lessons (
   status TEXT NOT NULL DEFAULT 'booked'
     CHECK (status IN ('booked','completed','cancelled','cancelled_late','reassigned')),
   is_extra INTEGER NOT NULL DEFAULT 0,
-  skill_notes TEXT
+  skill_notes TEXT,
+  CHECK (end_time > start_time)
 );
 
 CREATE TABLE IF NOT EXISTS payments (
   id INTEGER PRIMARY KEY,
   learner_id INTEGER NOT NULL REFERENCES learners(id),
   receipt_no TEXT UNIQUE NOT NULL,
-  school_fee_paise INTEGER NOT NULL DEFAULT 0,
-  gst_amount_paise INTEGER NOT NULL DEFAULT 0,
-  govt_rto_fee_paise INTEGER NOT NULL DEFAULT 0,
-  amount_paid_paise INTEGER NOT NULL,
+  school_fee_paise INTEGER NOT NULL DEFAULT 0 CHECK (school_fee_paise >= 0),
+  gst_amount_paise INTEGER NOT NULL DEFAULT 0 CHECK (gst_amount_paise >= 0),
+  govt_rto_fee_paise INTEGER NOT NULL DEFAULT 0 CHECK (govt_rto_fee_paise >= 0),
+  amount_paid_paise INTEGER NOT NULL CHECK (amount_paid_paise >= 0),
   method TEXT NOT NULL CHECK (method IN ('cash','card','upi','razorpay')),
   recorded_by INTEGER NOT NULL REFERENCES users(id),
   paid_at TEXT NOT NULL
@@ -128,7 +130,8 @@ CREATE TABLE IF NOT EXISTS instructor_blocks (
   block_date TEXT NOT NULL,
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,
-  block_type TEXT NOT NULL CHECK (block_type IN ('lunch','unavailable'))
+  block_type TEXT NOT NULL CHECK (block_type IN ('lunch','unavailable')),
+  CHECK (end_time > start_time)
 );
 
 CREATE TABLE IF NOT EXISTS enquiries (
