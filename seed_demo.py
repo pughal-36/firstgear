@@ -8,6 +8,7 @@ import config
 import db
 import rules
 import seed
+import utils
 
 
 def _add_roster(conn, password_hash):
@@ -42,12 +43,22 @@ def _add_roster(conn, password_hash):
             conn.execute(
                 """
                 INSERT INTO learners (
-                    user_id, course_id, stage, prefer_female_instructor,
+                    user_id, learner_code, application_no, course_id, stage, prefer_female_instructor,
                     total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
-                (uid, cid, stage, pref, tot, rem, assigned_inst),
+                (
+                    uid,
+                    utils.generate_learner_code(conn),
+                    utils.generate_application_no(conn),
+                    cid,
+                    stage,
+                    pref,
+                    tot,
+                    rem,
+                    assigned_inst,
+                ),
             )
 
     today = rules.today_ist()
@@ -112,12 +123,20 @@ def seed_demo_db(db_path=None):
                 conn.execute(
                     """
                     INSERT INTO learners (
-                        user_id, course_id, stage, prefer_female_instructor,
+                        user_id, learner_code, application_no, course_id, stage, prefer_female_instructor,
                         total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id
                     )
-                    VALUES (?, ?, 'enrolled', 0, ?, ?, 0, ?)
+                    VALUES (?, ?, ?, ?, 'enrolled', 0, ?, ?, 0, ?)
                     """,
-                    (uid, course_ids[c_name], count, count, assigned_inst),
+                    (
+                        uid,
+                        utils.generate_learner_code(conn),
+                        utils.generate_application_no(conn),
+                        course_ids[c_name],
+                        count,
+                        count,
+                        assigned_inst,
+                    ),
                 )
 
         learner_by_phone = {

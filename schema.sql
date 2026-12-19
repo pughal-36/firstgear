@@ -24,14 +24,16 @@ CREATE TABLE IF NOT EXISTS courses (
 
 CREATE TABLE IF NOT EXISTS learners (
   id INTEGER PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id),
+  user_id INTEGER UNIQUE NOT NULL REFERENCES users(id),
+  learner_code TEXT UNIQUE NOT NULL CHECK (length(learner_code) = 4 AND learner_code GLOB '[0-9][0-9][0-9][0-9]'),
+  application_no TEXT UNIQUE NOT NULL,
   course_id INTEGER NOT NULL REFERENCES courses(id),
   stage TEXT NOT NULL DEFAULT 'enrolled'
     CHECK (stage IN ('enrolled','docs_collected','ll_issued','ready_for_test','passed','failed')),
   prefer_female_instructor INTEGER NOT NULL DEFAULT 0,
   total_lessons INTEGER,
   remaining_lessons INTEGER CHECK (remaining_lessons IS NULL OR remaining_lessons >= 0),
-  ll_number TEXT,
+  ll_number TEXT UNIQUE,
   ll_issue_date TEXT,
   test_date TEXT,
   signature_path TEXT,
@@ -55,7 +57,13 @@ CREATE TABLE IF NOT EXISTS vehicles (
   label TEXT NOT NULL,
   vehicle_type TEXT NOT NULL CHECK (vehicle_type IN ('car','scooter')),
   reg_no TEXT UNIQUE NOT NULL,
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','out_of_service')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','maintenance')),
+  maintenance_reason TEXT CHECK (
+    maintenance_reason IS NULL OR maintenance_reason IN (
+      'breakdown','scheduled_service','insurance_complaint','accident','other'
+    )
+  ),
+  maintenance_notes TEXT,
   insurance_expiry TEXT,
   next_service_date TEXT
 );
@@ -112,7 +120,7 @@ CREATE TABLE IF NOT EXISTS challans (
   vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
   challan_date TEXT NOT NULL,
   challan_time TEXT NOT NULL,
-  amount REAL NOT NULL,
+  amount_paise INTEGER NOT NULL CHECK (amount_paise >= 0),
   matched_lesson_id INTEGER REFERENCES lessons(id)
 );
 
@@ -168,7 +176,7 @@ CREATE TABLE IF NOT EXISTS lesson_plans (
   lesson_type TEXT NOT NULL,
   title TEXT NOT NULL,
   goals TEXT,
-  status TEXT NOT NULL DEFAULT 'draft',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','archived')),
   UNIQUE (course_id, lesson_no)
 );
 
@@ -190,3 +198,9 @@ CREATE TABLE IF NOT EXISTS lesson_ratings (
   rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
   UNIQUE (lesson_id, skill)
 );
+
+CREATE INDEX IF NOT EXISTS idx_learners_learner_code ON learners(learner_code);
+CREATE INDEX IF NOT EXISTS idx_learners_application_no ON learners(application_no);
+CREATE INDEX IF NOT EXISTS idx_users_name ON users(name);
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone);
+CREATE INDEX IF NOT EXISTS idx_lessons_date_instructor ON lessons(lesson_date, instructor_id);

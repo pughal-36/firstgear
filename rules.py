@@ -9,6 +9,7 @@ from uuid import uuid4
 from werkzeug.security import generate_password_hash
 
 import config
+import utils
 
 IST = timezone(timedelta(hours=config.IST_OFFSET_HOURS, minutes=config.IST_OFFSET_MINUTES))
 
@@ -343,16 +344,51 @@ def cancel_lesson(conn, actor_id, lesson_id, now=None, clock=None):
     return {"ok": True, "status": 200, "lesson": updated, "restored": restore_count}
 
 
-def report_vehicle_breakdown(conn, actor_id, vehicle_id, incident_date, incident_time, notes="", clock=None):
-    """Mark a vehicle out_of_service and reassign its booked lessons for the day atomically."""
+VEHICLE_MAINTENANCE_REASONS = (
+    "breakdown",
+    "scheduled_service",
+    "insurance_complaint",
+    "accident",
+    "other",
+)
+
+MAINTENANCE_REASON_LABELS = {
+    "breakdown": "Breakdown",
+    "scheduled_service": "Scheduled Service",
+    "insurance_complaint": "Insurance Complaint",
+    "accident": "Accident",
+    "other": "Other",
+}
+
+
+def report_vehicle_breakdown(
+    conn,
+    actor_id,
+    vehicle_id,
+    incident_date,
+    incident_time,
+    notes="",
+    reason="breakdown",
+    clock=None,
+):
+    """Mark a vehicle maintenance and reassign its booked lessons for the day atomically."""
     vehicle = conn.execute("SELECT * FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
     if vehicle is None:
         return {"ok": False, "status": 404, "error": "Vehicle not found"}
 
+    clean_reason = (reason or "breakdown").strip().lower()
+    if clean_reason not in VEHICLE_MAINTENANCE_REASONS:
+        return {"ok": False, "status": 400, "error": "Invalid maintenance reason"}
+    clean_notes = (notes or "").strip() or None
+
     try:
         conn.execute(
-            "UPDATE vehicles SET status = 'out_of_service' WHERE id = ?",
-            (vehicle_id,),
+            """
+            UPDATE vehicles
+            SET status = 'maintenance', maintenance_reason = ?, maintenance_notes = ?
+            WHERE id = ?
+            """,
+            (clean_reason, clean_notes, vehicle_id),
         )
         booked_lessons = conn.execute(
             """
@@ -443,8 +479,34 @@ def report_vehicle_breakdown(conn, actor_id, vehicle_id, incident_date, incident
         "ok": True,
         "status": 200,
         "vehicle_id": vehicle_id,
+        "new_status": "maintenance",
+        "maintenance_reason": clean_reason,
         "reassignments": reassignments,
     }
+
+
+def reactivate_vehicle(conn, actor_id, vehicle_id, clock=None):
+    """Return a vehicle from maintenance back to active status."""
+    vehicle = conn.execute("SELECT id, label, status FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None:
+        return {"ok": False, "status": 404, "error": "Vehicle not found"}
+    try:
+        conn.execute(
+            "UPDATE vehicles SET status = 'active', maintenance_reason = NULL, maintenance_notes = NULL WHERE id = ?",
+            (vehicle_id,),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "vehicle_reactivated",
+            f"vehicle_id={vehicle_id} label={vehicle['label']}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ok": True, "status": 200, "vehicle_id": vehicle_id}
 
 
 ALLOWED_STAGE_TRANSITIONS = {
@@ -528,8 +590,17 @@ def ll_expiry_status(ll_issue_date_str, today=None):
     }
 
 
-def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_time, amount, clock=None):
-    """Match a challan to lessons covering [start_time, end_time) and store the challan."""
+def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_time, amount_paise, clock=None):
+    """Match a challan to lessons covering [start_time, end_time) and store the challan in integer paise."""
+    if isinstance(amount_paise, (bool, float)):
+        return {"ok": False, "status": 400, "error": "Challan amount must be integer paise"}
+    try:
+        amt_val = int(amount_paise)
+    except (TypeError, ValueError):
+        return {"ok": False, "status": 400, "error": "Invalid challan amount"}
+    if amt_val < 0:
+        return {"ok": False, "status": 400, "error": "Challan amount cannot be negative"}
+
     matches = conn.execute(
         """
         SELECT id, learner_id, instructor_id, vehicle_id, lesson_date, start_time, end_time
@@ -556,10 +627,10 @@ def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_t
     try:
         cursor = conn.execute(
             """
-            INSERT INTO challans (vehicle_id, challan_date, challan_time, amount, matched_lesson_id)
+            INSERT INTO challans (vehicle_id, challan_date, challan_time, amount_paise, matched_lesson_id)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (vehicle_id, challan_date, challan_time, amount, matched_lesson_id),
+            (vehicle_id, challan_date, challan_time, amt_val, matched_lesson_id),
         )
         challan_id = cursor.lastrowid
         log_activity(
@@ -1509,12 +1580,15 @@ def book_trial_from_enquiry(
                 l_cur = conn.execute(
                     """
                     INSERT INTO learners (
-                        user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons
+                        user_id, learner_code, application_no, course_id, stage,
+                        prefer_female_instructor, total_lessons, remaining_lessons
                     )
-                    VALUES (?, ?, 'enrolled', ?, ?, ?)
+                    VALUES (?, ?, ?, ?, 'enrolled', ?, ?, ?)
                     """,
                     (
                         u_cur.lastrowid,
+                        utils.generate_learner_code(conn),
+                        utils.generate_application_no(conn, year=today_ist(clock)[:4]),
                         course_id,
                         1 if prefer_female_only else 0,
                         course["total_lessons"],
@@ -1607,11 +1681,20 @@ def enrol_learner(
             l_cur = conn.execute(
                 """
                 INSERT INTO learners (
-                    user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons
+                    user_id, learner_code, application_no, course_id, stage,
+                    prefer_female_instructor, total_lessons, remaining_lessons
                 )
-                VALUES (?, ?, 'enrolled', ?, ?, ?)
+                VALUES (?, ?, ?, ?, 'enrolled', ?, ?, ?)
                 """,
-                (u_cur.lastrowid, course_id, pref_flag, course["total_lessons"], course["total_lessons"]),
+                (
+                    u_cur.lastrowid,
+                    utils.generate_learner_code(conn),
+                    utils.generate_application_no(conn, year=today_ist(clock)[:4]),
+                    course_id,
+                    pref_flag,
+                    course["total_lessons"],
+                    course["total_lessons"],
+                ),
             )
             learner_id = l_cur.lastrowid
 
@@ -2129,6 +2212,8 @@ def get_vehicle_papers(conn, today=None, window_days=None):
         item["service_days_left"] = svc_days
         item["service_flagged"] = svc_flag
         item["flagged"] = ins_flag or svc_flag
+        item["status_label"] = "Active" if item["status"] == "active" else "Maintenance"
+        item["maintenance_reason_label"] = MAINTENANCE_REASON_LABELS.get(item.get("maintenance_reason"))
         items.append(item)
     return items
 
@@ -2385,16 +2470,18 @@ def register_applicant(
             l_cur = conn.execute(
                 """
                 INSERT INTO learners (
-                    user_id, course_id, stage, prefer_female_instructor,
+                    user_id, learner_code, application_no, course_id, stage, prefer_female_instructor,
                     total_lessons, remaining_lessons, ll_number, ll_issue_date,
                     pickup_address, guardian_name, guardian_phone,
                     preferred_vehicle_type, preferred_time_window, has_existing_ll,
                     consent_accepted, consent_accepted_at, enrolment_locked
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
+                    utils.generate_learner_code(conn),
+                    utils.generate_application_no(conn, year=today_ist(clock)[:4]),
                     selected_course["id"],
                     stage,
                     1 if prefer_female_instructor else 0,
@@ -2784,3 +2871,169 @@ def close_assessment_request(conn, actor_id, request_id, office_note="", clock=N
         raise
     updated = dict(conn.execute("SELECT * FROM assessment_requests WHERE id = ?", (request_id,)).fetchone())
     return {"ok": True, "status": 200, "assessment": updated}
+
+
+def search_learners(conn, query=""):
+    """Search learners by name, phone, 4-digit learner_code, or application_no using parameterized LIKE."""
+    clean = (query or "").strip()
+    base_sql = """
+        SELECT l.*, u.name, u.phone, u.approval_status,
+               c.name AS course_name, c.lesson_minutes, c.vehicle_type
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+    """
+    if not clean:
+        rows = conn.execute(f"{base_sql} ORDER BY l.id").fetchall()
+        return [dict(r) for r in rows]
+
+    like = f"%{clean}%"
+    rows = conn.execute(
+        f"""
+        {base_sql}
+        WHERE u.name LIKE ?
+           OR u.phone LIKE ?
+           OR l.learner_code LIKE ?
+           OR l.application_no LIKE ?
+        ORDER BY l.id
+        """,
+        (like, like, like, like),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_public_learner_progress(conn, learner_code, today=None):
+    """Return ONLY safe progress fields for a 4-digit learner_code (no phone, address, or internal notes)."""
+    code = (learner_code or "").strip()
+    if len(code) != 4 or not code.isdigit():
+        return {"ok": False, "status": 400, "error": "Please enter a valid 4-digit learner code."}
+
+    row = conn.execute(
+        """
+        SELECT l.id, l.learner_code, l.application_no, l.stage,
+               l.total_lessons, l.remaining_lessons, l.test_date, l.ll_issue_date,
+               u.name AS learner_name, c.name AS course_name
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.learner_code = ? AND u.approval_status = 'approved'
+        """,
+        (code,),
+    ).fetchone()
+    if row is None:
+        return {"ok": False, "status": 404, "error": "No approved learner found for that 4-digit code."}
+
+    recent_rows = conn.execute(
+        """
+        SELECT id, lesson_date, start_time, end_time, lesson_type, status
+        FROM lessons
+        WHERE learner_id = ?
+        ORDER BY lesson_date DESC, start_time DESC, id DESC
+        LIMIT 10
+        """,
+        (row["id"],),
+    ).fetchall()
+    recent_lessons = []
+    for les in recent_rows:
+        item = dict(les)
+        item["ratings"] = get_lesson_ratings(conn, les["id"])
+        recent_lessons.append(item)
+
+    completed_count = conn.execute(
+        "SELECT COUNT(*) FROM lessons WHERE learner_id = ? AND status = 'completed'",
+        (row["id"],),
+    ).fetchone()[0]
+
+    ref_today = today or today_ist()
+    eligible_date = ll_test_eligible_date(row["ll_issue_date"]) if row["ll_issue_date"] else None
+    return {
+        "ok": True,
+        "status": 200,
+        "progress": {
+            "learner_name": row["learner_name"],
+            "learner_code": row["learner_code"],
+            "application_no": row["application_no"],
+            "course_name": row["course_name"],
+            "stage": row["stage"],
+            "total_lessons": row["total_lessons"],
+            "remaining_lessons": row["remaining_lessons"],
+            "completed_count": completed_count,
+            "test_date": row["test_date"],
+            "ll_test_eligible_date": eligible_date,
+            "as_of_date": ref_today,
+            "recent_lessons": recent_lessons,
+        },
+    }
+
+
+def add_instructor_shift(conn, actor_id, instructor_id, shift_date, shift, clock=None):
+    """Assign a morning or evening shift to an instructor on a date."""
+    clean_shift = (shift or "").strip().lower()
+    if clean_shift not in config.SHIFT_WINDOWS:
+        return {"ok": False, "status": 400, "error": "Shift must be morning or evening"}
+    clean_date = (shift_date or "").strip()
+    try:
+        date.fromisoformat(clean_date)
+    except ValueError:
+        return {"ok": False, "status": 400, "error": "Invalid shift date"}
+
+    inst = conn.execute(
+        "SELECT id, name FROM users WHERE id = ? AND role = 'instructor'",
+        (instructor_id,),
+    ).fetchone()
+    if inst is None:
+        return {"ok": False, "status": 404, "error": "Instructor not found"}
+
+    try:
+        conn.execute(
+            "INSERT INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, ?)",
+            (instructor_id, clean_date, clean_shift),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "assign_shift",
+            f"instructor_id={instructor_id} date={clean_date} shift={clean_shift}",
+            clock=clock,
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "status": 409, "error": "Shift already assigned for that date"}
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ok": True, "status": 200}
+
+
+def update_course_fee(conn, actor_id, course_id, fee_paise, extra_lesson_rate_paise=None, clock=None):
+    """Update a course fee in integer paise and log activity."""
+    course = conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone()
+    if course is None:
+        return {"ok": False, "status": 404, "error": "Course not found"}
+    try:
+        fee_val = int(fee_paise)
+        extra_val = int(extra_lesson_rate_paise) if extra_lesson_rate_paise is not None else course["extra_lesson_rate_paise"]
+    except (TypeError, ValueError):
+        return {"ok": False, "status": 400, "error": "Course fee must be a whole number"}
+    if fee_val < 0 or extra_val < 0:
+        return {"ok": False, "status": 400, "error": "Course fee cannot be negative"}
+
+    try:
+        conn.execute(
+            "UPDATE courses SET fee_paise = ?, extra_lesson_rate_paise = ? WHERE id = ?",
+            (fee_val, extra_val, course_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "update_course",
+            f"course_id={course_id} fee_paise={fee_val} extra_paise={extra_val}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ok": True, "status": 200}
+

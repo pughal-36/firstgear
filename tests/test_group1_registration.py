@@ -297,7 +297,7 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "INSERT INTO users (name, phone, password_hash, role) VALUES ('Unlocked', 'OPEN-UNL-1', 'x', 'learner')"
             )
             l_cur = conn.execute(
-                "INSERT INTO learners (user_id, course_id, total_lessons, remaining_lessons, enrolment_locked) VALUES (?, ?, 20, 20, 0)",
+                "INSERT INTO learners (user_id, learner_code, application_no, course_id, total_lessons, remaining_lessons, enrolment_locked) VALUES (?, '9876', 'APP-2026-9876', ?, 20, 20, 0)",
                 (u_cur.lastrowid, cids["Car Learner"]),
             )
             conn.commit()

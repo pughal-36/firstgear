@@ -228,7 +228,7 @@ class TestFormRetention(unittest.TestCase):
             ).fetchone()["id"]
             cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
             conn.execute(
-                "INSERT INTO learners (user_id, course_id, total_lessons, remaining_lessons) VALUES (?, ?, 20, 20)",
+                "INSERT INTO learners (user_id, learner_code, application_no, course_id, total_lessons, remaining_lessons) VALUES (?, '9875', 'APP-2026-9875', ?, 20, 20)",
                 (pend_uid, cid),
             )
             conn.commit()
@@ -352,7 +352,7 @@ class TestFormRetention(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             car7 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 07'").fetchone()["id"]
-            conn.execute("UPDATE vehicles SET status = 'out_of_service' WHERE vehicle_type = 'car' AND id != ?", (car7,))
+            conn.execute("UPDATE vehicles SET status = 'maintenance', maintenance_reason = 'scheduled_service' WHERE vehicle_type = 'car' AND id != ?", (car7,))
             conn.commit()
         finally:
             conn.close()

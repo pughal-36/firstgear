@@ -23,7 +23,7 @@
       </thead>
       <tbody>
         {% for v in vehicles %}
-        <tr{% if v.flagged %} class="table-warning"{% elif v.status == 'out_of_service' %} class="table-danger"{% endif %}>
+        <tr{% if v.flagged %} class="table-warning"{% elif v.status == 'maintenance' %} class="table-danger"{% endif %}>
           <td class="small fw-semibold">{{ v.label }}</td>
           <td class="small">{{ v.vehicle_type }}</td>
           <td class="small">{{ v.reg_no }}</td>

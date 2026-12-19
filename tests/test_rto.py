@@ -97,9 +97,9 @@ class TestRtoAndChallans(unittest.TestCase):
             )
             lesson_id = booked["lesson"]["id"]
 
-            # Exact start time matches (inclusive)
+            # Exact start time matches (inclusive) — amount stored in integer paise (50000 = ₹500.00)
             hit = rules.match_and_record_challan(
-                conn, self.staff_id, self.car1, self.today, "08:00", 500
+                conn, self.staff_id, self.car1, self.today, "08:00", 50000
             )
             self.assertEqual(hit["match_status"], "matched")
             self.assertEqual(hit["matched_lesson_id"], lesson_id)
@@ -108,8 +108,10 @@ class TestRtoAndChallans(unittest.TestCase):
 
             # Exact end time does NOT match (half-open [start, end))
             miss = rules.match_and_record_challan(
-                conn, self.staff_id, self.car1, self.today, "08:45", 500
+                conn, self.staff_id, self.car1, self.today, "08:45", 50000
             )
+            ch_row = conn.execute("SELECT amount_paise FROM challans WHERE id = ?", (hit["challan_id"],)).fetchone()
+            self.assertEqual(ch_row["amount_paise"], 50000)
             self.assertEqual(miss["match_status"], "no match")
             self.assertIsNone(miss["matched_lesson_id"])
 

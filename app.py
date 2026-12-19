@@ -880,7 +880,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         if _wants_json():
             return jsonify(res), res["status"]
         flash(
-            f"Vehicle marked out_of_service; {len(res['reassignments'])} lesson(s) reassigned atomically.",
+            f"Vehicle marked maintenance; {len(res['reassignments'])} lesson(s) reassigned atomically.",
             "warning",
         )
         return redirect(url_for("vehicles_page"))
@@ -954,18 +954,23 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 if not c_date or not c_time:
                     raise ValueError("Challan date and time are required")
             except (TypeError, ValueError) as exc:
-                err_msg = "Invalid challan amount" if "float" in str(exc).lower() else str(exc)
+                err_msg = "Invalid challan amount" if "float" in str(exc).lower() or "decimal" in str(exc).lower() else str(exc)
                 res = {"ok": False, "status": 400, "error": err_msg}
             else:
-                res = rules.match_and_record_challan(
-                    conn,
-                    actor_id=g.current_user["id"],
-                    vehicle_id=vehicle_id,
-                    challan_date=c_date,
-                    challan_time=c_time,
-                    amount=amount,
-                    clock=_get_clock(app),
-                )
+                try:
+                    amount_paise = rules.to_paise(raw_amt)
+                except Exception:
+                    res = {"ok": False, "status": 400, "error": "Invalid challan amount"}
+                else:
+                    res = rules.match_and_record_challan(
+                        conn,
+                        actor_id=g.current_user["id"],
+                        vehicle_id=vehicle_id,
+                        challan_date=c_date,
+                        challan_time=c_time,
+                        amount_paise=amount_paise,
+                        clock=_get_clock(app),
+                    )
             if not res["ok"]:
                 if _wants_json():
                     return jsonify(res), res["status"]

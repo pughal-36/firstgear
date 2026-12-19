@@ -8,6 +8,7 @@ import db
 import rules
 import seed
 import seed_demo
+import utils
 from app import create_app
 
 
@@ -42,12 +43,21 @@ class TestDbIntegrity(unittest.TestCase):
         l_cur = conn.execute(
             """
             INSERT INTO learners (
-                user_id, course_id, total_lessons, remaining_lessons,
+                user_id, learner_code, application_no, course_id, total_lessons, remaining_lessons,
                 has_existing_ll, ll_number, ll_issue_date
             )
-            VALUES (?, ?, 10, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, 10, ?, ?, ?, ?)
             """,
-            (u_cur.lastrowid, course_id, remaining, has_ll, ll_no, ll_date),
+            (
+                u_cur.lastrowid,
+                utils.generate_learner_code(conn),
+                utils.generate_application_no(conn),
+                course_id,
+                remaining,
+                has_ll,
+                ll_no,
+                ll_date,
+            ),
         )
         return u_cur.lastrowid, l_cur.lastrowid
 
@@ -316,6 +326,80 @@ class TestDbIntegrity(unittest.TestCase):
                 ).fetchone()[0],
                 0,
             )
+        finally:
+            conn.close()
+
+    def test_normalized_schema_constraints_and_indexes(self):
+        conn = db.get_db(self.db_path)
+        try:
+            course_id, _, _, veh_id = self._base_ids(conn)
+            uid, lid = self._insert_user_and_learner(conn, phone="OPEN-NORM-1", has_ll=1, ll_no="OPEN-UNIQ-LL", ll_date="2026-12-01")
+
+            # learners.user_id is UNIQUE
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO learners (user_id, learner_code, application_no, course_id) VALUES (?, '9001', 'APP-2026-9001', ?)",
+                    (uid, course_id),
+                )
+
+            # learner_code must be 4 numeric digits
+            u2 = conn.execute(
+                "INSERT INTO users (name, phone, password_hash, role) VALUES ('N2', 'OPEN-NORM-2', 'h', 'learner')"
+            ).lastrowid
+            for bad_code in ("123", "12345", "ABCD"):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    conn.execute(
+                        "INSERT INTO learners (user_id, learner_code, application_no, course_id) VALUES (?, ?, 'APP-2026-9002', ?)",
+                        (u2, bad_code, course_id),
+                    )
+
+            # ll_number is UNIQUE when non-null
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO learners (user_id, learner_code, application_no, course_id, has_existing_ll, ll_number, ll_issue_date) VALUES (?, '9002', 'APP-2026-9002', ?, 1, 'OPEN-UNIQ-LL', '2026-12-01')",
+                    (u2, course_id),
+                )
+
+            # vehicles.status CHECK ('active', 'maintenance') and maintenance_reason CHECK
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute("UPDATE vehicles SET status = 'out_of_service' WHERE id = ?", (veh_id,))
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute("UPDATE vehicles SET status = 'maintenance', maintenance_reason = 'bad_reason' WHERE id = ?", (veh_id,))
+
+            # challans.amount_paise non-negative integer
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO challans (vehicle_id, challan_date, challan_time, amount_paise) VALUES (?, '2026-12-20', '08:00', -10)",
+                    (veh_id,),
+                )
+
+            # lesson_plans.status CHECK ('draft','active','archived')
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO lesson_plans (course_id, lesson_no, lesson_type, title, status) VALUES (?, 99, 'driving', 'Bad', 'invalid')",
+                    (course_id,),
+                )
+
+            # Indexes exist
+            idx_names = {
+                r["name"]
+                for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()
+            }
+            for expected in (
+                "idx_learners_learner_code",
+                "idx_learners_application_no",
+                "idx_users_name",
+                "idx_users_phone",
+                "idx_lessons_date_instructor",
+            ):
+                self.assertIn(expected, idx_names)
+
+            # Utils generators produce valid unique formats
+            code = utils.generate_learner_code(conn)
+            self.assertEqual(len(code), 4)
+            self.assertTrue(code.isdigit())
+            app_no = utils.generate_application_no(conn, year=2026)
+            self.assertRegex(app_no, r"^APP-2026-\d{4}$")
         finally:
             conn.close()
 

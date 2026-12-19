@@ -60,8 +60,9 @@ class TestBreakdownRecovery(unittest.TestCase):
             self.assertTrue(res["ok"])
             self.assertEqual(res["status"], 200)
 
-            v = conn.execute("SELECT status FROM vehicles WHERE id = ?", (self.car1,)).fetchone()
-            self.assertEqual(v["status"], "out_of_service")
+            v = conn.execute("SELECT status, maintenance_reason FROM vehicles WHERE id = ?", (self.car1,)).fetchone()
+            self.assertEqual(v["status"], "maintenance")
+            self.assertEqual(v["maintenance_reason"], "breakdown")
 
             for lid in (l1, l2):
                 lesson = conn.execute("SELECT vehicle_id, status FROM lessons WHERE id = ?", (lid,)).fetchone()
@@ -88,9 +89,9 @@ class TestBreakdownRecovery(unittest.TestCase):
             l1 = rules.book_lesson(
                 conn, self.staff_id, self.car_learner, self.morning_insts[0], self.car1, self.today, "08:00"
             )["lesson"]["id"]
-            # Put every other car out_of_service so no backup car exists
+            # Put every other car in maintenance so no backup car exists
             conn.execute(
-                "UPDATE vehicles SET status = 'out_of_service' WHERE vehicle_type = 'car' AND id != ?",
+                "UPDATE vehicles SET status = 'maintenance', maintenance_reason = 'scheduled_service' WHERE vehicle_type = 'car' AND id != ?",
                 (self.car1,),
             )
             conn.commit()

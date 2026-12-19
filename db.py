@@ -1,3 +1,4 @@
+import sys
 import sqlite3
 from pathlib import Path
 
@@ -17,10 +18,37 @@ def get_db(db_path=None):
 
 
 def init_db(db_path=None):
-    """Create all tables from schema.sql. Safe to run more than once."""
+    """Create all tables and indexes from schema.sql. Safe to run more than once."""
     conn = get_db(db_path)
     try:
         conn.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
         conn.commit()
     finally:
         conn.close()
+
+
+def reset_db(db_path=None, with_demo=False):
+    """Drop/recreate the SQLite database cleanly using base or demo seeders."""
+    if with_demo:
+        import seed_demo
+
+        seed_demo.seed_demo_db(db_path)
+    else:
+        import seed
+
+        seed.seed_db(db_path)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "init"
+    if cmd == "init":
+        init_db()
+        print(f"Initialized database schema at {DATABASE}")
+    elif cmd == "reset":
+        demo_flag = "--demo" in sys.argv[2:]
+        reset_db(with_demo=demo_flag)
+        mode = "demo" if demo_flag else "base"
+        print(f"Reset database ({mode} seed) at {DATABASE}")
+    else:
+        print("Usage: python db.py [init | reset [--demo]]")
+        sys.exit(1)

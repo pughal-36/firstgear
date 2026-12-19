@@ -81,14 +81,14 @@ class TestRemindersFleetAndRtoUI(unittest.TestCase):
         self.assertIn("Due Soon", html)
         self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
 
-        # Breakdown button via form POST works atomically and keeps page 200
+        # Maintenance button via form POST works atomically and keeps page 200
         bd = self.client.post(
             f"/vehicles/{self.car1}/breakdown",
             data={"incident_date": self.tomorrow_str, "incident_time": "08:00", "notes": "Flat tyre"},
             follow_redirects=True,
         )
         self.assertEqual(bd.status_code, 200)
-        self.assertIn("out_of_service", bd.get_data(as_text=True))
+        self.assertIn("maintenance", bd.get_data(as_text=True).lower())
 
     def test_req_rem_01_reminders_window_shows_lessons_licence_and_vehicle_alerts(self):
         self.assertEqual(self.client.get("/reminders").status_code, 401)

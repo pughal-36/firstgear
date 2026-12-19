@@ -108,7 +108,7 @@
               <td class="small">{{ ch.challan_date }}</td>
               <td class="small">{{ ch.challan_time }}</td>
               <td class="small">{{ ch.vehicle_label }}</td>
-              <td class="small text-end">{{ "%.2f"|format(ch.amount) }}</td>
+              <td class="small text-end">{{ ch.amount_paise|rupees }}</td>
               <td class="small">
                 {% if ch.matched_learner_name %}
                   {{ ch.matched_learner_name }} / {{ ch.matched_instructor_name }}
