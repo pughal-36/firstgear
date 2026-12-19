@@ -10,6 +10,9 @@ import seed_demo
 from app import create_app
 
 
+ROOT = Path(__file__).resolve().parent.parent
+
+
 class TestGroup2ClockAndCleanups(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
@@ -145,6 +148,13 @@ class TestGroup2ClockAndCleanups(unittest.TestCase):
             self.assertEqual(reset_log["created_at"], "2026-12-22T09:30:00+05:30")
         finally:
             conn.close()
+
+    def test_gap_07_seeds_use_ist(self):
+        """seed.py and seed_demo.py contain no date.today() and no datetime.now()."""
+        for fname in ("seed.py", "seed_demo.py"):
+            src = (ROOT / fname).read_text(encoding="utf-8")
+            self.assertFalse("date.today()" in src, f"{fname} uses date.today()")
+            self.assertFalse("datetime.now(" in src, f"{fname} uses datetime.now(")
 
 
 if __name__ == "__main__":

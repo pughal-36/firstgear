@@ -1,4 +1,3 @@
-from datetime import date
 from pathlib import Path
 
 from werkzeug.security import generate_password_hash
@@ -126,7 +125,7 @@ def _seed_vehicles(conn):
 
 
 def _seed_base_shift(conn, user_by_phone):
-    today = date.today().isoformat()
+    today = rules.today_ist()
     conn.execute(
         "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
         (user_by_phone["OPEN-INST-01"], today),

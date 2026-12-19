@@ -50,7 +50,7 @@ def _add_roster(conn, password_hash):
                 (uid, cid, stage, pref, tot, rem, assigned_inst),
             )
 
-    today = date.today().isoformat()
+    today = rules.today_ist()
     inst_rows = conn.execute("SELECT id FROM users WHERE role = 'instructor' ORDER BY id").fetchall()
     for idx, row in enumerate(inst_rows):
         shift = "morning" if idx % 2 == 0 else "evening"
