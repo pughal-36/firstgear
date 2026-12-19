@@ -19,6 +19,16 @@
           {% endfor %}
         </select>
       </div>
+      {% if is_flexible_course %}
+      <div class="col-auto">
+        <label for="vehicle_type" class="form-label small mb-1">Vehicle Type</label>
+        <select id="vehicle_type" name="vehicle_type" class="form-select form-select-sm">
+          <option value="">All (Car / Scooter)</option>
+          <option value="car"{% if selected_vehicle_type == 'car' %} selected{% endif %}>Car</option>
+          <option value="scooter"{% if selected_vehicle_type == 'scooter' %} selected{% endif %}>Scooter</option>
+        </select>
+      </div>
+      {% endif %}
       <div class="col-auto">
         <div class="form-check mb-1">
           <input class="form-check-input" type="checkbox" id="female_only" name="female_only" value="1"{% if female_only %} checked{% endif %}>

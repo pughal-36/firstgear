@@ -1131,14 +1131,17 @@ def build_instructor_week_grid(conn, instructor_id, start_date_str):
     return days
 
 
-def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60):
+def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, vehicle_type=None):
     """List free start slots matching operating hours, shifts, blocks, vehicle type, and gender."""
     course = conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone()
     if course is None:
         return []
 
     duration = course["lesson_minutes"]
-    v_type = course["vehicle_type"]
+    req_vtype = (vehicle_type or "").strip().lower() or None
+    if req_vtype is not None and req_vtype not in ("car", "scooter"):
+        return []
+    v_type = course["vehicle_type"] if course["vehicle_type"] is not None else req_vtype
 
     if female_only:
         instructors = conn.execute(
@@ -1229,6 +1232,7 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60):
                     "instructor_gender": inst["gender"],
                     "vehicle_id": chosen_vehicle["id"],
                     "vehicle_label": chosen_vehicle["label"],
+                    "vehicle_type": chosen_vehicle["vehicle_type"],
                 }
             )
             if len(free) >= limit:

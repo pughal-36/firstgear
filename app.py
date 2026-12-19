@@ -1096,8 +1096,19 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             req_course = request.args.get("course_id")
             course_id = int(req_course) if req_course and req_course.isdigit() else (courses[0]["id"] if courses else None)
             female_only = request.args.get("female_only") in ("1", "true", "yes", "on")
+            selected_course = next((c for c in courses if c["id"] == course_id), None)
+            is_flexible_course = selected_course is not None and selected_course["vehicle_type"] is None
+            selected_vehicle_type = (request.args.get("vehicle_type") or "").strip().lower() or None
+            if not is_flexible_course or selected_vehicle_type not in ("car", "scooter"):
+                selected_vehicle_type = None
             free_slots = (
-                rules.find_free_slots(conn, selected_date, course_id, female_only=female_only)
+                rules.find_free_slots(
+                    conn,
+                    selected_date,
+                    course_id,
+                    female_only=female_only,
+                    vehicle_type=selected_vehicle_type,
+                )
                 if course_id
                 else []
             )
@@ -1129,6 +1140,8 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 user=g.current_user,
                 selected_date=selected_date,
                 selected_course_id=course_id,
+                is_flexible_course=is_flexible_course,
+                selected_vehicle_type=selected_vehicle_type,
                 female_only=female_only,
                 courses=courses,
                 learners=learners,
@@ -2033,7 +2046,20 @@ def _render_learner_lessons(conn, app, learner_id, read_only=False):
     ).fetchone()
     selected_date = request.args.get("date") or rules.today_ist(_get_clock(app))
     female_only = bool(learner["prefer_female_instructor"]) or request.args.get("female_only") in ("1", "true", "yes", "on")
-    free_slots = rules.find_free_slots(conn, selected_date, learner["course_id"], female_only=female_only) if not read_only else []
+    selected_vehicle_type = (request.args.get("vehicle_type") or "").strip().lower() or None
+    if learner["vehicle_type"] is not None or selected_vehicle_type not in ("car", "scooter"):
+        selected_vehicle_type = None
+    free_slots = (
+        rules.find_free_slots(
+            conn,
+            selected_date,
+            learner["course_id"],
+            female_only=female_only,
+            vehicle_type=selected_vehicle_type,
+        )
+        if not read_only
+        else []
+    )
     lessons = [
         dict(r)
         for r in conn.execute(
@@ -2056,6 +2082,7 @@ def _render_learner_lessons(conn, app, learner_id, read_only=False):
             lessons=lessons,
             free_slots=free_slots,
             selected_date=selected_date,
+            selected_vehicle_type=selected_vehicle_type,
             female_only=female_only,
             read_only=read_only,
         ),
