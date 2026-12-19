@@ -42,6 +42,11 @@
 | D-39 | Step 1 | Lesson plans: each course has a fixed list of rows in `lesson_plans` (Car Learner: 20, Car + Licence: 20, Scooter Learner / Two-Wheeler: 10, Refresher: 5 topics with `lesson_no` 1–5). All seeded `status = 'draft'` (owner to confirm). | Structured curriculum timeline (`REQ-LES-01`) | Locked |
 | D-40 | Step 1 | Assessment request: learner requests an assessment for any lesson; office sees open requests and closes them with a note (`assessment_requests`). Both actions write `activity_logs`. | Formal readiness check (`REQ-LES-02`) | Locked |
 | D-41 | Step 1 | Instructor notes: free text per lesson plus 1–5 skill ratings (`lesson_ratings`) for `steering`, `reverse parking`, `hill start`, `clutch`, `brake`. | Structured skill tracking (`REQ-PROG-03`) | Locked |
+| D-48 | Group 1 | Course fees in paise: Two-Wheeler `350000`, Car Learner `750000`, Car + Licence `1050000`, Refresher `70000` per lesson. GST exclusive at 18% (`D-15`, still "to confirm"). | Fixed fees on registration plan table and billing (`GAP-02`) | To confirm (GST) |
+| D-49 | Group 1 | Signature and consent required for Two-Wheeler, Car Learner, and Car + Licence. ID, address, and photo optional for Two-Wheeler. Refresher needs ID and consent. | Consistent onboarding paperwork and consent lock (`GAP-01`) | Locked |
+| D-50 | Group 1 | Approval requires `docs_verified`. `assigned_instructor_id` is required for ALL learners before the learner's first booking, not before approval. | Enforces document check at approval without blocking unassigned learners (`GAP-03`) | Locked |
+| D-51 | Group 1 | Demo clock passed as `clock=` through every mutating function in `rules.py` to `log_activity()` and `paid_at`. Clock stays in memory. | Ensures consistent IST demo timestamps across logs and payments (`GAP-06`, scheduled next group) | Locked |
+| D-52 | Group 1 | Course `"Scooter Learner"` renamed to `"Two-Wheeler"` in `seed.py`, schema, and templates. | Matches brief terminology cleanly (`GAP-02`) | Locked |
 
 ## Open items (do not build until answered)
 1. GST rate per course.

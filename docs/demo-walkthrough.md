@@ -33,8 +33,8 @@
 ### Self-Registration (Public, `/register`)
 1. From `/login`, click `New learner or parent? Register here`.
 2. Inspect the **Course Plans & Fees** table loaded from `courses` (`rupees(fee_paise)`).
-3. Select `Car Learner` or `Car + Licence` — requires **ID proof**, **address proof**, **photo** (PDF/JPG/PNG, max 5 MB), and **drawn signature** (`static/js/signature.js`). Missing items block submission with HTTP `409`.
-4. `Refresher` requires **ID proof** only; `Scooter Learner` (Two-Wheeler) documents are optional (`D-38`).
+3. Select `Car Learner` or `Car + Licence` — requires **ID proof**, **address proof**, **photo** (PDF/JPG/PNG, max 5 MB), **drawn signature** (`static/js/signature.js`), and **consent checkbox**. Missing items block submission with HTTP `409`.
+4. `Refresher` requires **ID proof** and **consent**; `Two-Wheeler` requires **signature** and **consent** (documents optional, `D-49`).
 5. Submitted accounts are `pending`; attempting to log in before approval returns HTTP `403`.
 
 ### Owner (`Sign in as Owner`)
