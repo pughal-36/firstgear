@@ -40,8 +40,8 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-ENQ-01 | Enquiry log: name, phone, source (call, walk-in, WhatsApp), interest, status (new, trial booked, enrolled, lost). Conversion rate on owner page. | List, add, and update status work for office/owner; others get 403. | Draft |
-| REQ-ENQ-02 | Trial lesson: book a trial from an enquiry, using the trial lesson type. | Creates a `trial` lesson using overlap, shift, and lunch block rules; sets enquiry status to `trial booked`. | Draft |
+| REQ-ENQ-01 | Enquiry log: name, phone, source (call, walk-in, WhatsApp), interest, status (new, trial booked, enrolled, lost). Conversion rate on owner page. | List, add, and update status work for office/owner; others get 403. | Done |
+| REQ-ENQ-02 | Trial lesson: book a trial from an enquiry, using the trial lesson type. | Creates a `trial` lesson using overlap, shift, and lunch block rules; sets enquiry status to `trial booked`. | Done |
 | REQ-ENR-01 | Enrolment: convert an enquiry or trial into a learner with a course. | Creates user + learner with course lesson count and female-instructor flag; marks enquiry `enrolled`. | Draft |
 | REQ-DOC-01 | Documents: upload ID and address proof and photos to `uploads/<learner_id>/`. Stored with the file path in `learner_documents`. Served only to office, owner and the learner. | Allows pdf, jpg, png up to 5 MB; rejects others; unauthorized download returns 403. | Draft |
 | REQ-DOC-02 | Signature: drawn on a canvas in the browser and saved as PNG in `uploads/<learner_id>/` with the path stored on the learner. | Plain JS `static/js/signature.js` posts PNG data; file saved and `learners.signature_path` updated. | Draft |

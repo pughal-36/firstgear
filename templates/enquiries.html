@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Enquiries &amp; Trials — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Enquiries &amp; Trial Lessons</h1>
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Log New Enquiry</div>
+  <div class="card-body">
+    <form method="post" action="{{ url_for('enquiries_page') }}" class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label for="name" class="form-label small mb-1">Name</label>
+        <input type="text" id="name" name="name" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-md-2">
+        <label for="phone" class="form-label small mb-1">Phone</label>
+        <input type="text" id="phone" name="phone" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-md-2">
+        <label for="source" class="form-label small mb-1">Source</label>
+        <select id="source" name="source" class="form-select form-select-sm" required>
+          {% for s in sources %}
+          <option value="{{ s }}">{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label for="interest" class="form-label small mb-1">Interest</label>
+        <input type="text" id="interest" name="interest" class="form-control form-control-sm" placeholder="e.g. Car Learner" required>
+      </div>
+      <div class="col-md-2">
+        <button type="submit" class="btn btn-primary btn-sm w-100">Add Enquiry</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Enquiry Log ({{ enquiries|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Name</th>
+          <th>Phone</th>
+          <th>Source</th>
+          <th>Interest</th>
+          <th>Status</th>
+          <th>Update Status</th>
+          <th>Book Trial</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in enquiries %}
+        <tr>
+          <td class="small">{{ e.id }}</td>
+          <td class="small fw-semibold">{{ e.name }}</td>
+          <td class="small">{{ e.phone }}</td>
+          <td class="small"><span class="badge text-bg-light">{{ e.source }}</span></td>
+          <td class="small">{{ e.interest }}</td>
+          <td class="small">
+            {% if e.status == 'enrolled' %}
+              {% set st_cls = 'text-bg-success' %}
+            {% elif e.status == 'trial booked' %}
+              {% set st_cls = 'text-bg-primary' %}
+            {% elif e.status == 'lost' %}
+              {% set st_cls = 'text-bg-danger' %}
+            {% else %}
+              {% set st_cls = 'text-bg-secondary' %}
+            {% endif %}
+            <span class="badge {{ st_cls }}">{{ e.status }}</span>
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('update_enquiry_status_route', enquiry_id=e.id) }}" class="d-flex gap-1 m-0">
+              <select name="status" class="form-select form-select-sm" style="width: 120px;">
+                {% for st in statuses %}
+                <option value="{{ st }}"{% if st == e.status %} selected{% endif %}>{{ st }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="btn btn-outline-secondary btn-sm">Save</button>
+            </form>
+          </td>
+          <td>
+            {% if e.status != 'enrolled' %}
+            <form method="post" action="{{ url_for('book_enquiry_trial_route', enquiry_id=e.id) }}" class="d-flex flex-wrap gap-1 m-0">
+              <select name="course_id" class="form-select form-select-sm" style="width: 115px;">
+                {% for c in courses %}
+                <option value="{{ c.id }}">{{ c.name }}</option>
+                {% endfor %}
+              </select>
+              <select name="instructor_id" class="form-select form-select-sm" style="width: 115px;">
+                {% for i in instructors %}
+                <option value="{{ i.id }}">{{ i.name }}</option>
+                {% endfor %}
+              </select>
+              <select name="vehicle_id" class="form-select form-select-sm" style="width: 95px;">
+                {% for v in vehicles %}
+                <option value="{{ v.id }}">{{ v.label }}</option>
+                {% endfor %}
+              </select>
+              <input type="date" name="lesson_date" value="{{ today }}" class="form-control form-control-sm" style="width: 125px;" required>
+              <input type="time" name="start_time" value="08:00" step="900" class="form-control form-control-sm" style="width: 90px;" required>
+              <button type="submit" class="btn btn-outline-primary btn-sm">Trial</button>
+            </form>
+            {% else %}
+            <span class="small text-muted">Enrolled</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-muted text-center small">No enquiries recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

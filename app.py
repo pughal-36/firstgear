@@ -37,6 +37,7 @@ def _get_nav_links(role):
             [
                 {"label": "Bookings", "url": "/bookings"},
                 {"label": "Calendar", "url": "/calendar"},
+                {"label": "Enquiries", "url": "/enquiries"},
                 {"label": "Owner", "url": "/owner"},
                 {"label": "Staff", "url": "/staff"},
                 {"label": "Backups", "url": "/backups"},
@@ -47,6 +48,7 @@ def _get_nav_links(role):
             [
                 {"label": "Bookings", "url": "/bookings"},
                 {"label": "Calendar", "url": "/calendar"},
+                {"label": "Enquiries", "url": "/enquiries"},
             ]
         )
     elif role == "instructor":
@@ -756,6 +758,98 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             return jsonify(res), res["status"]
         flash("Lesson moved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
         return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
+
+    @app.route("/enquiries", methods=["GET", "POST"])
+    @require_role("owner", "office_staff")
+    def enquiries_page():
+        conn = _get_conn(app)
+        try:
+            if request.method == "POST":
+                data = request.get_json(silent=True) if request.is_json else request.form
+                res = rules.create_enquiry(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    name=data.get("name"),
+                    phone=data.get("phone"),
+                    source=data.get("source"),
+                    interest=data.get("interest"),
+                    clock=app.config["CLOCK"],
+                )
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                flash("Enquiry logged." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+                return redirect(url_for("enquiries_page"))
+
+            enquiries = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT e.*, u.name AS linked_learner_name
+                    FROM enquiries e
+                    LEFT JOIN learners l ON l.id = e.learner_id
+                    LEFT JOIN users u ON u.id = l.user_id
+                    ORDER BY e.id DESC
+                    """
+                ).fetchall()
+            ]
+            courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+            instructors = rules.list_available_instructors(conn)
+            vehicles = [dict(r) for r in conn.execute("SELECT * FROM vehicles WHERE status = 'active' ORDER BY id").fetchall()]
+        finally:
+            conn.close()
+
+        return (
+            render_template(
+                "enquiries.html",
+                user=g.current_user,
+                enquiries=enquiries,
+                courses=courses,
+                instructors=instructors,
+                vehicles=vehicles,
+                sources=rules.ENQUIRY_SOURCES,
+                statuses=rules.ENQUIRY_STATUSES,
+                today=rules.today_ist(app.config["CLOCK"]),
+            ),
+            200,
+        )
+
+    @app.route("/enquiries/<int:enquiry_id>/status", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def update_enquiry_status_route(enquiry_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.update_enquiry_status(conn, g.current_user["id"], enquiry_id, data.get("status"))
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Enquiry status updated." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("enquiries_page"))
+
+    @app.route("/enquiries/<int:enquiry_id>/trial", methods=["POST"])
+    @require_role("owner", "office_staff")
+    def book_enquiry_trial_route(enquiry_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.book_trial_from_enquiry(
+                conn,
+                actor_id=g.current_user["id"],
+                enquiry_id=enquiry_id,
+                course_id=int(data["course_id"]),
+                instructor_id=int(data["instructor_id"]),
+                vehicle_id=int(data["vehicle_id"]),
+                lesson_date=data["lesson_date"],
+                start_time=data["start_time"],
+                prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes", "on"),
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Trial lesson booked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("enquiries_page"))
 
     return app
 

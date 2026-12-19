@@ -1270,3 +1270,176 @@ def move_lesson(
 
     updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
     return {"ok": True, "status": 200, "lesson": updated}
+
+
+ENQUIRY_SOURCES = ("call", "walk-in", "WhatsApp")
+ENQUIRY_STATUSES = ("new", "trial booked", "enrolled", "lost")
+
+
+def create_enquiry(conn, actor_id, name, phone, source, interest, clock=None):
+    """Create a new enquiry record and log activity."""
+    name = (name or "").strip()
+    phone = (phone or "").strip()
+    source = (source or "").strip()
+    interest = (interest or "").strip()
+
+    if not name or not phone or not interest:
+        return {"ok": False, "status": 409, "error": "Name, phone, and interest are required"}
+    if source not in ENQUIRY_SOURCES:
+        return {"ok": False, "status": 409, "error": "Invalid enquiry source"}
+
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO enquiries (name, phone, source, interest, status, learner_id, created_at)
+            VALUES (?, ?, ?, ?, 'new', NULL, ?)
+            """,
+            (name, phone, source, interest, now_ist(clock).replace(microsecond=0).isoformat()),
+        )
+        enq_id = cursor.lastrowid
+        log_activity(conn, actor_id, "create_enquiry", f"enquiry_id={enq_id} source={source} interest={interest}", clock=clock)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    enq = dict(conn.execute("SELECT * FROM enquiries WHERE id = ?", (enq_id,)).fetchone())
+    return {"ok": True, "status": 200, "enquiry": enq}
+
+
+def update_enquiry_status(conn, actor_id, enquiry_id, new_status):
+    """Update an enquiry's status and log activity."""
+    new_status = (new_status or "").strip()
+    if new_status not in ENQUIRY_STATUSES:
+        return {"ok": False, "status": 409, "error": "Invalid enquiry status"}
+    enq = conn.execute("SELECT * FROM enquiries WHERE id = ?", (enquiry_id,)).fetchone()
+    if enq is None:
+        return {"ok": False, "status": 404, "error": "Enquiry not found"}
+
+    try:
+        conn.execute("UPDATE enquiries SET status = ? WHERE id = ?", (new_status, enquiry_id))
+        log_activity(
+            conn,
+            actor_id,
+            "update_enquiry_status",
+            f"enquiry_id={enquiry_id} {enq['status']}->{new_status}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated = dict(conn.execute("SELECT * FROM enquiries WHERE id = ?", (enquiry_id,)).fetchone())
+    return {"ok": True, "status": 200, "enquiry": updated}
+
+
+def book_trial_from_enquiry(
+    conn,
+    actor_id,
+    enquiry_id,
+    course_id,
+    instructor_id,
+    vehicle_id,
+    lesson_date,
+    start_time,
+    prefer_female_only=False,
+):
+    """Book a trial lesson for an enquiry with full overlap, shift, and lunch block checks."""
+    enq = conn.execute("SELECT * FROM enquiries WHERE id = ?", (enquiry_id,)).fetchone()
+    if enq is None:
+        return {"ok": False, "status": 404, "error": "Enquiry not found"}
+
+    course = conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone()
+    if course is None:
+        return {"ok": False, "status": 404, "error": "Course not found"}
+
+    instructor = conn.execute(
+        "SELECT id, gender FROM users WHERE id = ? AND role = 'instructor'",
+        (instructor_id,),
+    ).fetchone()
+    if instructor is None:
+        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    if prefer_female_only and instructor["gender"] != "female":
+        return {"ok": False, "status": 409, "error": "Female instructor required for this trial"}
+
+    vehicle = conn.execute("SELECT id, vehicle_type, status FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None or vehicle["status"] != "active":
+        return {"ok": False, "status": 409, "error": "Vehicle is not available"}
+    if course["vehicle_type"] is not None and vehicle["vehicle_type"] != course["vehicle_type"]:
+        return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
+
+    end_time = compute_end_time(start_time, course["lesson_minutes"])
+    if not _check_operating_hours(start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
+    if not _check_instructor_shift(conn, instructor_id, lesson_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Lesson is outside instructor shift"}
+    if _has_block_overlap(conn, instructor_id, lesson_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Instructor is blocked in this slot"}
+    if _has_overlap(conn, "instructor_id", instructor_id, lesson_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Instructor already booked in this slot"}
+    if _has_overlap(conn, "vehicle_id", vehicle_id, lesson_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
+
+    try:
+        learner_id = enq["learner_id"]
+        if learner_id is None:
+            existing_user = conn.execute("SELECT id, role FROM users WHERE phone = ?", (enq["phone"],)).fetchone()
+            if existing_user is not None:
+                existing_learner = conn.execute(
+                    "SELECT id FROM learners WHERE user_id = ? ORDER BY id LIMIT 1", (existing_user["id"],)
+                ).fetchone()
+                if existing_learner is not None:
+                    learner_id = existing_learner["id"]
+                else:
+                    return {"ok": False, "status": 409, "error": "Phone already belongs to a non-learner account"}
+            else:
+                pw_hash = generate_password_hash(config.DEMO_PASSWORD)
+                u_cur = conn.execute(
+                    "INSERT INTO users (name, phone, password_hash, role) VALUES (?, ?, ?, 'learner')",
+                    (enq["name"], enq["phone"], pw_hash),
+                )
+                l_cur = conn.execute(
+                    """
+                    INSERT INTO learners (
+                        user_id, course_id, stage, prefer_female_instructor, total_lessons, remaining_lessons
+                    )
+                    VALUES (?, ?, 'enrolled', ?, ?, ?)
+                    """,
+                    (
+                        u_cur.lastrowid,
+                        course_id,
+                        1 if prefer_female_only else 0,
+                        course["total_lessons"],
+                        course["total_lessons"],
+                    ),
+                )
+                learner_id = l_cur.lastrowid
+
+        les_cur = conn.execute(
+            """
+            INSERT INTO lessons (
+                learner_id, instructor_id, vehicle_id, lesson_type,
+                lesson_date, start_time, end_time, status, is_extra
+            )
+            VALUES (?, ?, ?, 'trial', ?, ?, ?, 'booked', 0)
+            """,
+            (learner_id, instructor_id, vehicle_id, lesson_date, start_time, end_time),
+        )
+        lesson_id = les_cur.lastrowid
+        conn.execute(
+            "UPDATE enquiries SET status = 'trial booked', learner_id = ? WHERE id = ?",
+            (learner_id, enquiry_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "book_trial",
+            f"enquiry_id={enquiry_id} lesson_id={lesson_id} learner_id={learner_id} {lesson_date} {start_time}-{end_time}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    lesson = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
+    return {"ok": True, "status": 200, "lesson": lesson, "learner_id": learner_id}
