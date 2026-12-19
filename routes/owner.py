@@ -1,0 +1,417 @@
+from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, url_for
+
+import config
+import rules
+import utils
+from routes.staff import rto_context
+
+owner_bp = Blueprint("owner", __name__)
+
+
+def _staff_context(conn):
+    staff_rows = conn.execute(
+        """
+        SELECT id, name, phone, role, gender, hourly_rate
+        FROM users WHERE role IN ('owner', 'office_staff', 'instructor')
+        ORDER BY role, id
+        """
+    ).fetchall()
+    return {"user": g.current_user, "staff": [dict(r) for r in staff_rows]}
+
+
+def vehicles_context(conn, today_str=None):
+    today_str = today_str or rules.today_ist(utils.get_clock())
+    vehicles = rules.get_vehicle_papers(conn, today=today_str)
+    incidents = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT vi.*, v.label AS vehicle_label, bv.label AS backup_label
+            FROM vehicle_incidents vi
+            JOIN vehicles v ON v.id = vi.vehicle_id
+            LEFT JOIN vehicles bv ON bv.id = vi.reassigned_to_vehicle_id
+            ORDER BY vi.id DESC
+            LIMIT 30
+            """
+        ).fetchall()
+    ]
+    return {
+        "user": g.current_user,
+        "vehicles": vehicles,
+        "incidents": incidents,
+        "today": today_str,
+        "window_days": config.REMINDER_WINDOW_DAYS,
+        "maintenance_reasons": [
+            (key, rules.MAINTENANCE_REASON_LABELS[key]) for key in rules.VEHICLE_MAINTENANCE_REASONS
+        ],
+    }
+
+
+def _handle_vehicle_maintenance(vehicle_id):
+    data = request.get_json(silent=True) if request.is_json else request.form
+    conn = utils.get_conn()
+    try:
+        incident_date = (data.get("incident_date") or "").strip()
+        if not incident_date:
+            res = {"ok": False, "status": 400, "error": "Incident date is required"}
+        else:
+            res = rules.report_vehicle_breakdown(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=vehicle_id,
+                incident_date=incident_date,
+                incident_time=data.get("incident_time", "00:00"),
+                notes=data.get("notes", ""),
+                reason=data.get("reason") or data.get("maintenance_reason") or "breakdown",
+                clock=utils.get_clock(),
+            )
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            return utils.render_form_error(
+                "vehicles.html",
+                data,
+                res["error"],
+                status=400,
+                active_form=f"maintenance_{vehicle_id}",
+                **vehicles_context(conn, rules.today_ist(utils.get_clock())),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash(
+        f"Vehicle marked Maintenance; {len(res['reassignments'])} lesson(s) reassigned atomically.",
+        "warning",
+    )
+    return redirect(url_for("owner.vehicles_page"))
+
+
+@owner_bp.route("/owner")
+@utils.role_required("owner")
+def owner_home():
+    period = request.args.get("period", "month")
+    month = request.args.get("month") or rules.today_ist(utils.get_clock())[:7]
+    ref_date = rules.today_ist(utils.get_clock())
+    conn = utils.get_conn()
+    try:
+        summary = rules.get_owner_dashboard_metrics(
+            conn,
+            period=period,
+            ref_date=ref_date,
+            year_month=month if period == "month" else None,
+        )
+        payouts = rules.get_all_instructor_payouts(conn, month)
+    finally:
+        conn.close()
+    if request.args.get("format") == "json":
+        return jsonify(summary), 200
+    return render_template("owner.html", user=g.current_user, summary=summary, payouts=payouts), 200
+
+
+@owner_bp.route("/owner/reports")
+@utils.role_required("owner")
+def owner_reports_page():
+    period = request.args.get("period", "month")
+    month = request.args.get("month") or rules.today_ist(utils.get_clock())[:7]
+    ref_date = rules.today_ist(utils.get_clock())
+    conn = utils.get_conn()
+    try:
+        summary = rules.get_owner_dashboard_metrics(
+            conn,
+            period=period,
+            ref_date=ref_date,
+            year_month=month if period == "month" else None,
+        )
+        payouts = rules.get_all_instructor_payouts(conn, month)
+    finally:
+        conn.close()
+    return render_template("owner_reports.html", user=g.current_user, summary=summary, payouts=payouts), 200
+
+
+@owner_bp.route("/staff", methods=["GET", "POST"])
+@utils.role_required("owner")
+def staff_page():
+    conn = utils.get_conn()
+    try:
+        if request.method == "POST":
+            data = request.get_json(silent=True) if request.is_json else request.form
+            res = rules.create_staff_account(
+                conn,
+                actor_id=g.current_user["id"],
+                name=data.get("name"),
+                phone=data.get("phone"),
+                password=data.get("password"),
+                role=data.get("role"),
+                gender=data.get("gender"),
+                hourly_rate=data.get("hourly_rate"),
+                clock=utils.get_clock(),
+            )
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            if res["ok"]:
+                flash(f"Created {res['user']['role']} account for {res['user']['name']}.", "success")
+                return redirect(url_for("owner.staff_page"))
+            return utils.render_form_error("staff.html", data, res["error"], status=400, **_staff_context(conn))
+
+        ctx = _staff_context(conn)
+    finally:
+        conn.close()
+    return render_template("staff.html", **ctx), 200
+
+
+@owner_bp.route("/courses", methods=["GET", "POST"])
+@utils.role_required("owner")
+def courses_page():
+    conn = utils.get_conn()
+    try:
+        if request.method == "POST":
+            data = request.get_json(silent=True) if request.is_json else request.form
+            try:
+                course_id = utils.safe_int(data, "course_id", "course")
+                fee_paise = rules.to_paise(data.get("fee_rupees"))
+                extra_paise = (
+                    rules.to_paise(data.get("extra_rupees"))
+                    if (data.get("extra_rupees") or "").strip()
+                    else None
+                )
+            except Exception as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+            else:
+                res = rules.update_course_fee(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    course_id=course_id,
+                    fee_paise=fee_paise,
+                    extra_lesson_rate_paise=extra_paise,
+                    clock=utils.get_clock(),
+                )
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            if res["ok"]:
+                flash("Course fees updated.", "success")
+                return redirect(url_for("owner.courses_page"))
+            courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+            return utils.render_form_error(
+                "courses.html",
+                data,
+                res["error"],
+                status=400,
+                active_form=f"course_{data.get('course_id', '')}",
+                user=g.current_user,
+                courses=courses,
+            )
+
+        courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+    finally:
+        conn.close()
+    return render_template("courses.html", user=g.current_user, courses=courses), 200
+
+
+@owner_bp.route("/vehicles")
+@utils.role_required("owner", "office_staff")
+def vehicles_page():
+    today_str = request.args.get("today") or rules.today_ist(utils.get_clock())
+    conn = utils.get_conn()
+    try:
+        ctx = vehicles_context(conn, today_str)
+    finally:
+        conn.close()
+    return render_template("vehicles.html", **ctx), 200
+
+
+@owner_bp.route("/vehicles/<int:vehicle_id>/papers", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def update_vehicle_papers_route(vehicle_id):
+    data = request.get_json(silent=True) if request.is_json else request.form
+    conn = utils.get_conn()
+    try:
+        res = rules.update_vehicle_papers(
+            conn,
+            actor_id=g.current_user["id"],
+            vehicle_id=vehicle_id,
+            insurance_expiry=data.get("insurance_expiry"),
+            next_service_date=data.get("next_service_date"),
+            clock=utils.get_clock(),
+        )
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            return utils.render_form_error(
+                "vehicles.html",
+                data,
+                res["error"],
+                status=400,
+                active_form=f"papers_{vehicle_id}",
+                **vehicles_context(conn),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash("Vehicle papers updated.", "success")
+    return redirect(url_for("owner.vehicles_page"))
+
+
+@owner_bp.route("/vehicles/<int:vehicle_id>/maintenance", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def vehicle_maintenance_route(vehicle_id):
+    return _handle_vehicle_maintenance(vehicle_id)
+
+
+@owner_bp.route("/vehicles/<int:vehicle_id>/breakdown", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def vehicle_breakdown_route(vehicle_id):
+    return _handle_vehicle_maintenance(vehicle_id)
+
+
+@owner_bp.route("/vehicles/<int:vehicle_id>/activate", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def vehicle_activate_route(vehicle_id):
+    conn = utils.get_conn()
+    try:
+        res = rules.reactivate_vehicle(conn, g.current_user["id"], vehicle_id, clock=utils.get_clock())
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            return utils.render_form_error(
+                "vehicles.html",
+                request.form,
+                res["error"],
+                status=400,
+                **vehicles_context(conn),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash("Vehicle returned to Active status.", "success")
+    return redirect(url_for("owner.vehicles_page"))
+
+
+@owner_bp.route("/challans", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def record_challan_route():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    conn = utils.get_conn()
+    try:
+        try:
+            vehicle_id = utils.safe_int(data, "vehicle_id", "vehicle")
+            raw_amt = (str(data.get("amount") or "")).strip()
+            amount = float(raw_amt)
+            if amount < 0:
+                raise ValueError("Challan amount cannot be negative")
+            c_date = (data.get("challan_date") or "").strip()
+            c_time = (data.get("challan_time") or "").strip()
+            if not c_date or not c_time:
+                raise ValueError("Challan date and time are required")
+        except (TypeError, ValueError) as exc:
+            err_msg = "Invalid challan amount" if "float" in str(exc).lower() or "decimal" in str(exc).lower() else str(exc)
+            res = {"ok": False, "status": 400, "error": err_msg}
+        else:
+            try:
+                amount_paise = rules.to_paise(raw_amt)
+            except Exception:
+                res = {"ok": False, "status": 400, "error": "Invalid challan amount"}
+            else:
+                res = rules.match_and_record_challan(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    vehicle_id=vehicle_id,
+                    challan_date=c_date,
+                    challan_time=c_time,
+                    amount_paise=amount_paise,
+                    clock=utils.get_clock(),
+                )
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            return utils.render_form_error(
+                "rto.html",
+                data,
+                res["error"],
+                error_field="amount" if "amount" in res["error"].lower() else None,
+                status=400,
+                active_form="challan",
+                **rto_context(conn),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash(f"Challan recorded: {res['match_status']}.", "info")
+    return redirect(url_for("staff.rto_page"))
+
+
+@owner_bp.route("/activity-logs")
+@utils.role_required("owner")
+def activity_logs_page():
+    action_filter = (request.args.get("action") or "").strip()
+    conn = utils.get_conn()
+    try:
+        if action_filter:
+            rows = conn.execute(
+                """
+                SELECT a.*, u.name AS actor_name, u.role AS actor_role
+                FROM activity_logs a
+                LEFT JOIN users u ON u.id = a.actor_id
+                WHERE a.action LIKE ?
+                ORDER BY a.id DESC
+                LIMIT 100
+                """,
+                (f"%{action_filter}%",),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT a.*, u.name AS actor_name, u.role AS actor_role
+                FROM activity_logs a
+                LEFT JOIN users u ON u.id = a.actor_id
+                ORDER BY a.id DESC
+                LIMIT 100
+                """
+            ).fetchall()
+    finally:
+        conn.close()
+    return (
+        render_template(
+            "activity_logs.html",
+            user=g.current_user,
+            logs=[dict(r) for r in rows],
+            action_filter=action_filter,
+        ),
+        200,
+    )
+
+
+@owner_bp.route("/instructors/<int:instructor_id>/payout")
+@utils.role_required("owner")
+def instructor_payout_route(instructor_id):
+    month = request.args.get("month") or rules.today_ist(utils.get_clock())[:7]
+    conn = utils.get_conn()
+    try:
+        res = rules.calculate_instructor_payout(conn, instructor_id, month)
+    finally:
+        conn.close()
+    return jsonify(res), res["status"]
+
+
+@owner_bp.route("/backups", methods=["GET", "POST"])
+@utils.role_required("owner")
+def backups_page():
+    if request.method == "POST":
+        res = rules.create_backup(
+            db_path=current_app.config["DB_PATH"],
+            backups_dir=current_app.config["BACKUPS_DIR"],
+            actor_id=g.current_user["id"],
+            clock=utils.get_clock(),
+        )
+        if utils.wants_json():
+            return jsonify(res), res["status"]
+        flash(f"Backup created: {res['filename']}", "success")
+        return redirect(url_for("owner.backups_page"))
+
+    backups = rules.list_backups(current_app.config["BACKUPS_DIR"])
+    if utils.wants_json():
+        return jsonify({"backups": backups}), 200
+    return render_template("backups.html", user=g.current_user, backups=backups), 200

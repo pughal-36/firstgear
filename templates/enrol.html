@@ -13,7 +13,7 @@
       <div class="card-body">
         {% set enr_fd = form_data if active_form in (None, 'enrol') else {} %}
         {% set enr_err = field_errors if active_form in (None, 'enrol') else {} %}
-        <form method="post" action="{{ url_for('enrol_page') }}">
+        <form method="post" action="{{ url_for('staff.enrol_page') }}">
           <div class="mb-2">
             <label for="enquiry_id" class="form-label small mb-1">Convert from Enquiry (optional)</label>
             {% set sel_enq = fh.val(enr_fd, 'enquiry_id') %}
@@ -66,7 +66,7 @@
       <div class="card-body">
         {% set g_fd = form_data if active_form == 'guardian' else {} %}
         {% set g_err = field_errors if active_form == 'guardian' else {} %}
-        <form method="post" action="{{ url_for('link_guardian_route') }}" class="row g-2 align-items-end">
+        <form method="post" action="{{ url_for('staff.link_guardian_route') }}" class="row g-2 align-items-end">
           <div class="col-5">
             <label for="parent_user_id" class="form-label small mb-1">Parent Account</label>
             {% set sel_p = fh.val(g_fd, 'parent_user_id') %}
@@ -129,9 +129,9 @@
           <td class="small">{{ l.course_name }}</td>
           <td class="small"><span class="badge text-bg-secondary">{{ l.stage }}</span></td>
           <td class="small">
-            <a href="{{ url_for('learner_documents_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">Docs &amp; Sign</a>
-            <a href="{{ url_for('learner_lessons_page', learner_id=l.id) }}" class="btn btn-outline-secondary btn-sm">Lessons</a>
-            <a href="{{ url_for('learner_payments_route', learner_id=l.id) }}" class="btn btn-outline-secondary btn-sm">Payments</a>
+            <a href="{{ url_for('learner.learner_documents_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">Docs &amp; Sign</a>
+            <a href="{{ url_for('learner.learner_lessons_page', learner_id=l.id) }}" class="btn btn-outline-secondary btn-sm">Lessons</a>
+            <a href="{{ url_for('learner.learner_payments_route', learner_id=l.id) }}" class="btn btn-outline-secondary btn-sm">Payments</a>
           </td>
         </tr>
         {% else %}

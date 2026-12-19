@@ -51,7 +51,7 @@
           <td class="text-end">{{ p.gst_amount_paise|rupees }}</td>
           <td class="text-end">{{ p.govt_rto_fee_paise|rupees }}</td>
           <td class="text-end">{{ p.amount_paid_paise|rupees }}</td>
-          <td><a href="{{ url_for('payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Print Bill</a></td>
+          <td><a href="{{ url_for('learner.payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Print Bill</a></td>
         </tr>
         {% else %}
         <tr><td colspan="8" class="text-muted text-center">No payments recorded.</td></tr>

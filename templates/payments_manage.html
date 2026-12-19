@@ -11,7 +11,7 @@
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Record Receipt</div>
       <div class="card-body">
-        <form method="post" action="{{ url_for('record_payment_route') }}">
+        <form method="post" action="{{ url_for('staff.record_payment_route') }}">
           <div class="mb-2">
             <label for="learner_id" class="form-label small mb-1">Learner</label>
             {% set sel_l = fh.val(form_data, 'learner_id') %}
@@ -89,7 +89,7 @@
               <td class="small text-end">{{ p.gst_amount_paise|rupees }}</td>
               <td class="small text-end">{{ p.govt_rto_fee_paise|rupees }}</td>
               <td class="small text-end fw-semibold">{{ p.amount_paid_paise|rupees }}</td>
-              <td><a href="{{ url_for('payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Bill</a></td>
+              <td><a href="{{ url_for('learner.payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Bill</a></td>
             </tr>
             {% else %}
             <tr><td colspan="9" class="text-muted text-center small">No payments recorded yet.</td></tr>

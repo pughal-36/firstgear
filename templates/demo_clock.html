@@ -18,7 +18,7 @@
       {% endif %}
     </div>
 
-    <form method="post" action="{{ url_for('demo_clock_page') }}" class="row g-2 align-items-end mb-3">
+    <form method="post" action="{{ url_for('staff.demo_clock_page') }}" class="row g-2 align-items-end mb-3">
       <div class="col-5">
         <label for="date" class="form-label small mb-1">Date</label>
         <input type="date" id="date" name="date" value="{{ fh.val(form_data, 'date', current_date) }}" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'date') }}" required>
@@ -33,7 +33,7 @@
       </div>
     </form>
 
-    <form method="post" action="{{ url_for('demo_clock_reset') }}" class="m-0">
+    <form method="post" action="{{ url_for('staff.demo_clock_reset') }}" class="m-0">
       <button type="submit" class="btn btn-outline-secondary btn-sm">Reset to Real Clock</button>
     </form>
   </div>

@@ -54,7 +54,7 @@
 
         {{ fh.form_alerts(error, file_notice) }}
 
-        <form id="signature-form" method="post" action="{{ url_for('register_page') }}" enctype="multipart/form-data">
+        <form id="signature-form" method="post" action="{{ url_for('auth.register_page') }}" enctype="multipart/form-data">
           <div class="row g-2 mb-2">
             <div class="col-md-6">
               <label for="name" class="form-label small mb-1">Full Name</label>
@@ -205,7 +205,7 @@
         </form>
 
         <div class="text-center mt-3">
-          <a href="{{ url_for('login') }}" class="small text-decoration-none">Back to login</a>
+          <a href="{{ url_for('auth.login') }}" class="small text-decoration-none">Back to login</a>
         </div>
       </div>
     </div>
@@ -214,20 +214,4 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/signature.js') }}"></script>
-<script>
-  (function () {
-    var llSelect = document.getElementById("has_existing_ll");
-    var llFields = document.querySelectorAll(".ll-fields");
-    function toggleLl() {
-      var show = llSelect && llSelect.value === "yes";
-      for (var i = 0; i < llFields.length; i++) {
-        llFields[i].classList.toggle("d-none", !show);
-      }
-    }
-    if (llSelect) {
-      llSelect.addEventListener("change", toggleLl);
-      toggleLl();
-    }
-  })();
-</script>
 {% endblock %}

@@ -14,7 +14,7 @@
       <div class="card-body">
         {% set doc_fd = form_data if active_form in (None, 'upload_doc') else {} %}
         {% set doc_err = field_errors if active_form in (None, 'upload_doc') else {} %}
-        <form method="post" action="{{ url_for('learner_documents_page', learner_id=learner.id) }}" enctype="multipart/form-data">
+        <form method="post" action="{{ url_for('learner.learner_documents_page', learner_id=learner.id) }}" enctype="multipart/form-data">
           <div class="mb-2">
             <label for="doc_type" class="form-label small mb-1">Document Type</label>
             {% set sel_dt = fh.val(doc_fd, 'doc_type', 'ID Proof') %}
@@ -40,7 +40,7 @@
         {% for d in documents %}
         <li class="list-group-item d-flex justify-content-between align-items-center">
           <span class="small"><strong>{{ d.doc_type }}</strong> <span class="text-muted">({{ d.uploaded_at }})</span></span>
-          <a href="{{ url_for('download_document_file', doc_id=d.id) }}" class="btn btn-outline-secondary btn-sm">View</a>
+          <a href="{{ url_for('learner.download_document_file', doc_id=d.id) }}" class="btn btn-outline-secondary btn-sm">View</a>
         </li>
         {% else %}
         <li class="list-group-item text-muted small">No documents uploaded yet.</li>
@@ -55,7 +55,7 @@
       <div class="card-body">
         {% set sig_fd = form_data if active_form == 'signature' else {} %}
         {% set sig_err = field_errors if active_form == 'signature' else {} %}
-        <form id="signature-form" method="post" action="{{ url_for('save_signature_route', learner_id=learner.id) }}">
+        <form id="signature-form" method="post" action="{{ url_for('learner.save_signature_route', learner_id=learner.id) }}">
           <input type="hidden" id="signature_data" name="signature_data" value="{{ fh.val(sig_fd, 'signature_data') }}">
           <div class="border rounded bg-white mb-2 p-1">
             <canvas id="signature-canvas" width="460" height="160" class="w-100" style="touch-action: none; cursor: crosshair;"></canvas>
@@ -69,7 +69,7 @@
         {% if learner.signature_path %}
         <hr>
         <div class="small text-muted mb-1">Saved Signature:</div>
-        <img src="{{ url_for('get_signature_file', learner_id=learner.id) }}" alt="Learner signature" class="img-fluid border rounded bg-white">
+        <img src="{{ url_for('learner.get_signature_file', learner_id=learner.id) }}" alt="Learner signature" class="img-fluid border rounded bg-white">
         {% endif %}
       </div>
     </div>

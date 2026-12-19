@@ -27,7 +27,7 @@
           <td class="small">{{ s.course_name }}</td>
           <td class="small text-end">{{ s.completed_count }}</td>
           <td class="small">{{ s.last_note or '—' }} {% if s.last_note_date %}<span class="text-muted">({{ s.last_note_date }})</span>{% endif %}</td>
-          <td class="small"><a href="{{ url_for('learner_progress_page', learner_id=s.learner_id) }}" class="btn btn-outline-primary btn-sm">Details</a></td>
+          <td class="small"><a href="{{ url_for('learner.learner_progress_page', learner_id=s.learner_id) }}" class="btn btn-outline-primary btn-sm">Details</a></td>
         </tr>
         {% else %}
         <tr><td colspan="5" class="text-muted text-center small">No learners taught yet.</td></tr>
@@ -54,14 +54,14 @@
           <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
           <td>
             {% if les.status == 'booked' %}
-            <form method="post" action="{{ url_for('complete_lesson_route', lesson_id=les.id) }}" class="m-0">
+            <form method="post" action="{{ url_for('instructor.complete_lesson_route', lesson_id=les.id) }}" class="m-0">
               <button type="submit" class="btn btn-outline-success btn-sm">Mark Completed</button>
             </form>
             {% elif les.status == 'completed' %}
             {% set nt_active = (active_form == ('notes_' ~ les.id)) %}
             {% set nt_fd = form_data if nt_active else {} %}
             {% set nt_err = field_errors if nt_active else {} %}
-            <form method="post" action="{{ url_for('save_skill_notes_route', lesson_id=les.id) }}" class="m-0">
+            <form method="post" action="{{ url_for('instructor.save_skill_notes_route', lesson_id=les.id) }}" class="m-0">
               <div class="d-flex gap-1 mb-1">
                 <input type="text" name="skill_notes" class="form-control form-control-sm{{ fh.invalid_cls(nt_err, 'skill_notes') }}" value="{{ fh.val(nt_fd, 'skill_notes', les.skill_notes or '') }}" placeholder="Add skill notes...">
                 <button type="submit" class="btn btn-primary btn-sm">Save</button>
@@ -107,7 +107,7 @@
           <td class="small">{{ l.course_name }}</td>
           <td class="small"><span class="badge text-bg-secondary">{{ l.stage }}</span></td>
           <td class="small text-end">{{ l.completed_count }}</td>
-          <td class="small"><a href="{{ url_for('learner_progress_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">Open</a></td>
+          <td class="small"><a href="{{ url_for('learner.learner_progress_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">Open</a></td>
         </tr>
         {% else %}
         <tr><td colspan="5" class="text-muted text-center small">No learners found.</td></tr>

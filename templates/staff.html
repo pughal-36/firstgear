@@ -13,7 +13,7 @@
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Create Account</div>
       <div class="card-body">
-        <form method="post" action="{{ url_for('staff_page') }}">
+        <form method="post" action="{{ url_for('owner.staff_page') }}">
           <div class="mb-2">
             <label for="name" class="form-label small mb-1">Full Name</label>
             <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'name') }}" id="name" name="name" value="{{ fh.val(form_data, 'name') }}" required>

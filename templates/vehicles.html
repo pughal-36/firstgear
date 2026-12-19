@@ -33,7 +33,7 @@
           </td>
           <td>
             {% set p_fd = form_data if active_form == ('papers_' ~ v.id) else {} %}
-            <form method="post" action="{{ url_for('update_vehicle_papers_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+            <form method="post" action="{{ url_for('owner.update_vehicle_papers_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
               <input type="date" name="insurance_expiry" value="{{ fh.val(p_fd, 'insurance_expiry', v.insurance_expiry or '') }}" class="form-control form-control-sm" style="width: 135px;" title="Insurance expiry">
               <input type="date" name="next_service_date" value="{{ fh.val(p_fd, 'next_service_date', v.next_service_date or '') }}" class="form-control form-control-sm" style="width: 135px;" title="Next service date">
               <button type="submit" class="btn btn-outline-primary btn-sm">Save</button>
@@ -45,9 +45,10 @@
           </td>
           <td>
             {% if v.status == 'active' %}
-            {% set b_fd = form_data if active_form == ('breakdown_' ~ v.id) else {} %}
-            {% set b_err = field_errors if active_form == ('breakdown_' ~ v.id) else {} %}
-            <form method="post" action="{{ url_for('vehicle_breakdown_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+            {% set b_active = (active_form == ('maintenance_' ~ v.id) or active_form == ('breakdown_' ~ v.id)) %}
+            {% set b_fd = form_data if b_active else {} %}
+            {% set b_err = field_errors if b_active else {} %}
+            <form method="post" action="{{ url_for('owner.vehicle_breakdown_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
               <input type="date" name="incident_date" value="{{ fh.val(b_fd, 'incident_date', today) }}" class="form-control form-control-sm" style="width: 130px;" required>
               <input type="time" name="incident_time" value="{{ fh.val(b_fd, 'incident_time', '07:00') }}" class="form-control form-control-sm" style="width: 90px;" required>
               <input type="text" name="notes" placeholder="Reason" value="{{ fh.val(b_fd, 'notes') }}" class="form-control form-control-sm" style="width: 110px;">

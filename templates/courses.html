@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
+{% block title %}Courses &amp; Fees — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Courses &amp; Fee Structure</h1>
+<p class="text-muted small mb-4">Fees are stored as integer paise and GST (18%) applies to school fees at billing (D-48, D-60).</p>
+
+{{ fh.form_alerts(error, file_notice) }}
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Course</th>
+          <th>Vehicle Type</th>
+          <th class="text-end">Total Lessons</th>
+          <th class="text-end">Duration</th>
+          <th class="text-end">Fee</th>
+          <th class="text-end">Extra Rate</th>
+          <th>Update Fees (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in courses %}
+        <tr>
+          <td class="small fw-semibold">{{ c.name }}</td>
+          <td class="small">{{ c.vehicle_type or 'Car or Scooter' }}</td>
+          <td class="small text-end">{{ c.total_lessons if c.total_lessons is not none else 'Per lesson' }}</td>
+          <td class="small text-end">{{ c.lesson_minutes }} min</td>
+          <td class="small text-end">{{ c.fee_paise|rupees }}</td>
+          <td class="small text-end">{{ c.extra_lesson_rate_paise|rupees }}</td>
+          <td>
+            {% set c_fd = form_data if active_form == ('course_' ~ c.id) else {} %}
+            <form method="post" action="{{ url_for('owner.courses_page') }}" class="d-flex gap-1 align-items-center m-0">
+              <input type="hidden" name="course_id" value="{{ c.id }}">
+              <input type="number" step="0.01" min="0" name="fee_rupees" class="form-control form-control-sm" style="width: 110px;"
+                     value="{{ fh.val(c_fd, 'fee_rupees', '%.2f'|format(c.fee_paise / 100)) }}" required>
+              <input type="number" step="0.01" min="0" name="extra_rupees" class="form-control form-control-sm" style="width: 95px;"
+                     value="{{ fh.val(c_fd, 'extra_rupees', '%.2f'|format(c.extra_lesson_rate_paise / 100)) }}" required>
+              <button type="submit" class="btn btn-outline-primary btn-sm">Save</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

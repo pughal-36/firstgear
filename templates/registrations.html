@@ -32,12 +32,12 @@
           {% if u.documents %}
             <div class="fw-semibold mb-1">Documents:</div>
             {% for d in u.documents %}
-            <a href="{{ url_for('download_document_file', doc_id=d.id) }}" class="btn btn-outline-secondary btn-sm me-1 mb-1">{{ d.doc_type }}</a>
+            <a href="{{ url_for('learner.download_document_file', doc_id=d.id) }}" class="btn btn-outline-secondary btn-sm me-1 mb-1">{{ d.doc_type }}</a>
             {% endfor %}
           {% endif %}
           {% if u.signature_path and u.learner_id %}
           <div class="mt-1">
-            <a href="{{ url_for('get_signature_file', learner_id=u.learner_id) }}" class="btn btn-outline-secondary btn-sm">View Signature</a>
+            <a href="{{ url_for('learner.get_signature_file', learner_id=u.learner_id) }}" class="btn btn-outline-secondary btn-sm">View Signature</a>
           </div>
           {% endif %}
         </div>
@@ -46,7 +46,7 @@
       {% set rev_active = (active_form == ('review_' ~ u.id)) %}
       {% set rev_fd = form_data if rev_active else {} %}
       {% set rev_err = field_errors if rev_active else {} %}
-      <form method="post" action="{{ url_for('review_registration_route', user_id=u.id) }}" class="row g-2 align-items-center mt-2">
+      <form method="post" action="{{ url_for('staff.review_registration_route', user_id=u.id) }}" class="row g-2 align-items-center mt-2">
         {% if u.learner_id %}
         <div class="col-auto">
           <div class="form-check">
@@ -109,7 +109,7 @@
             {% set asg_fd = form_data if asg_active else {} %}
             {% set asg_err = field_errors if asg_active else {} %}
             {% set sel_asg_inst = fh.val(asg_fd, 'instructor_id', (u.assigned_instructor_id|string if u.assigned_instructor_id else '')) %}
-            <form method="post" action="{{ url_for('assign_instructor_route', learner_id=u.learner_id) }}" class="d-flex flex-wrap gap-1 m-0 align-items-start">
+            <form method="post" action="{{ url_for('staff.assign_instructor_route', learner_id=u.learner_id) }}" class="d-flex flex-wrap gap-1 m-0 align-items-start">
               <div>
                 <select name="instructor_id" class="form-select form-select-sm{{ fh.invalid_cls(asg_err, 'instructor_id') }}" style="width: 170px;" required>
                   <option value="">Select instructor</option>

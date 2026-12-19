@@ -6,15 +6,15 @@
   <h1 class="h4 mb-0">Instructor Calendar</h1>
   <div class="btn-group btn-group-sm" role="group" aria-label="Calendar view">
     <a class="btn btn-outline-primary{% if view == 'day' %} active{% endif %}"
-       href="{{ url_for('calendar_page', view='day', date=selected_date, instructor_id=selected_instructor.id if selected_instructor else '') }}">Day</a>
+       href="{{ url_for('instructor.calendar_page', view='day', date=selected_date, instructor_id=selected_instructor.id if selected_instructor else '') }}">Day</a>
     <a class="btn btn-outline-primary{% if view == 'week' %} active{% endif %}"
-       href="{{ url_for('calendar_page', view='week', date=selected_date, instructor_id=selected_instructor.id if selected_instructor else '') }}">Week</a>
+       href="{{ url_for('instructor.calendar_page', view='week', date=selected_date, instructor_id=selected_instructor.id if selected_instructor else '') }}">Week</a>
   </div>
 </div>
 
 {{ fh.form_alerts(error, file_notice) }}
 
-<form method="get" action="{{ url_for('calendar_page') }}" class="row g-2 align-items-end mb-3">
+<form method="get" action="{{ url_for('instructor.calendar_page') }}" class="row g-2 align-items-end mb-3">
   <input type="hidden" name="view" value="{{ view }}">
   <div class="col-auto">
     <label for="date" class="form-label small mb-1">Date</label>
@@ -89,7 +89,7 @@
       <div class="card shadow-sm mb-3">
         <div class="card-header fw-semibold">Mark Lunch Block (60 min)</div>
         <div class="card-body">
-          <form method="post" action="{{ url_for('add_calendar_block_route') }}">
+          <form method="post" action="{{ url_for('instructor.add_calendar_block_route') }}">
             <input type="hidden" name="instructor_id" value="{{ selected_instructor.id }}">
             <input type="hidden" name="block_date" value="{{ fh.val(form_data, 'block_date', day_data.date) }}">
             <input type="hidden" name="block_type" value="lunch">
@@ -111,7 +111,7 @@
             <span class="small">
               <strong>{{ b.block_type|title }}</strong>: {{ b.start_time }}–{{ b.end_time }}
             </span>
-            <form method="post" action="{{ url_for('delete_calendar_block_route', block_id=b.id) }}" class="m-0">
+            <form method="post" action="{{ url_for('instructor.delete_calendar_block_route', block_id=b.id) }}" class="m-0">
               <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
             </form>
           </li>
@@ -128,7 +128,7 @@
     <div class="col-md-6 col-xl-4">
       <div class="card shadow-sm h-100">
         <div class="card-header d-flex justify-content-between align-items-center">
-          <a href="{{ url_for('calendar_page', view='day', date=day.date, instructor_id=selected_instructor.id) }}" class="fw-semibold text-decoration-none">
+          <a href="{{ url_for('instructor.calendar_page', view='day', date=day.date, instructor_id=selected_instructor.id) }}" class="fw-semibold text-decoration-none">
             {{ day.weekday }} {{ day.date }}
           </a>
           <span class="badge text-bg-light">{{ day.shifts|join(', ') if day.shifts else 'Off' }}</span>

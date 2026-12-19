@@ -4,9 +4,9 @@
 <div class="d-flex justify-content-between align-items-center mb-3 d-print-none">
   <h1 class="h4 mb-0">Printable Report</h1>
   <div class="d-flex gap-2">
-    <a href="{{ url_for('owner_reports_page', period='today') }}" class="btn btn-outline-primary btn-sm">Today</a>
-    <a href="{{ url_for('owner_reports_page', period='week') }}" class="btn btn-outline-primary btn-sm">This Week</a>
-    <a href="{{ url_for('owner_reports_page', period='month', month=summary.month) }}" class="btn btn-outline-primary btn-sm">This Month</a>
+    <a href="{{ url_for('owner.owner_reports_page', period='today') }}" class="btn btn-outline-primary btn-sm">Today</a>
+    <a href="{{ url_for('owner.owner_reports_page', period='week') }}" class="btn btn-outline-primary btn-sm">This Week</a>
+    <a href="{{ url_for('owner.owner_reports_page', period='month', month=summary.month) }}" class="btn btn-outline-primary btn-sm">This Month</a>
     <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">Print</button>
   </div>
 </div>

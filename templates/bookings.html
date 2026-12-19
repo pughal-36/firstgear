@@ -9,7 +9,7 @@
 <div class="card shadow-sm mb-4">
   <div class="card-header fw-semibold">Find Free Slots</div>
   <div class="card-body">
-    <form method="get" action="{{ url_for('bookings_page') }}" class="row g-2 align-items-end">
+    <form method="get" action="{{ url_for('staff.bookings_page') }}" class="row g-2 align-items-end">
       <div class="col-auto">
         <label for="date" class="form-label small mb-1">Date</label>
         <input type="date" id="date" name="date" class="form-control form-control-sm" value="{{ selected_date }}">
@@ -52,7 +52,7 @@
       <div class="card-body">
         {% set bk_fd = form_data if active_form in (None, 'manual_booking') else {} %}
         {% set bk_err = field_errors if active_form in (None, 'manual_booking') else {} %}
-        <form method="post" action="{{ url_for('bookings_page') }}">
+        <form method="post" action="{{ url_for('staff.bookings_page') }}">
           <div class="mb-2">
             <label for="learner_id" class="form-label small mb-1">Learner</label>
             {% set sel_bl = fh.val(bk_fd, 'learner_id') %}
@@ -130,7 +130,7 @@
               <td class="small">{{ s.instructor_name }} ({{ s.instructor_gender or '-' }})</td>
               <td class="small">{{ s.vehicle_label }}</td>
               <td>
-                <form method="post" action="{{ url_for('bookings_page') }}" class="d-flex gap-1 m-0">
+                <form method="post" action="{{ url_for('staff.bookings_page') }}" class="d-flex gap-1 m-0">
                   <input type="hidden" name="instructor_id" value="{{ s.instructor_id }}">
                   <input type="hidden" name="vehicle_id" value="{{ s.vehicle_id }}">
                   <input type="hidden" name="lesson_date" value="{{ s.lesson_date }}">
@@ -182,7 +182,7 @@
           <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
           <td>
             {% if les.status == 'booked' %}
-            <form method="post" action="{{ url_for('cancel_lesson_route', lesson_id=les.id) }}" class="m-0 d-inline">
+            <form method="post" action="{{ url_for('learner.cancel_lesson_route', lesson_id=les.id) }}" class="m-0 d-inline">
               <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
             </form>
             {% endif %}

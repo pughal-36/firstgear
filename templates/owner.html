@@ -5,11 +5,11 @@
   <h1 class="h4 mb-0">Owner Dashboard</h1>
   <div class="d-flex flex-wrap gap-2">
     <div class="btn-group btn-group-sm" role="group" aria-label="Period filter">
-      <a class="btn btn-outline-primary{% if summary.period == 'today' %} active{% endif %}" href="{{ url_for('owner_home', period='today') }}">Today</a>
-      <a class="btn btn-outline-primary{% if summary.period == 'week' %} active{% endif %}" href="{{ url_for('owner_home', period='week') }}">This Week</a>
-      <a class="btn btn-outline-primary{% if summary.period == 'month' %} active{% endif %}" href="{{ url_for('owner_home', period='month', month=summary.month) }}">This Month</a>
+      <a class="btn btn-outline-primary{% if summary.period == 'today' %} active{% endif %}" href="{{ url_for('owner.owner_home', period='today') }}">Today</a>
+      <a class="btn btn-outline-primary{% if summary.period == 'week' %} active{% endif %}" href="{{ url_for('owner.owner_home', period='week') }}">This Week</a>
+      <a class="btn btn-outline-primary{% if summary.period == 'month' %} active{% endif %}" href="{{ url_for('owner.owner_home', period='month', month=summary.month) }}">This Month</a>
     </div>
-    <a href="{{ url_for('owner_reports_page', period=summary.period, month=summary.month) }}" class="btn btn-outline-dark btn-sm">Printable Report</a>
+    <a href="{{ url_for('owner.owner_reports_page', period=summary.period, month=summary.month) }}" class="btn btn-outline-dark btn-sm">Printable Report</a>
   </div>
 </div>
 

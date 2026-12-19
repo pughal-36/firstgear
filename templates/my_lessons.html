@@ -34,7 +34,7 @@
 <div class="card shadow-sm mb-4">
   <div class="card-header fw-semibold">Book a Free Slot</div>
   <div class="card-body">
-    <form method="get" action="{{ url_for('my_lessons_page') }}" class="row g-2 align-items-end mb-3">
+    <form method="get" action="{{ url_for('learner.my_lessons_page') }}" class="row g-2 align-items-end mb-3">
       <div class="col-auto">
         <label for="date" class="form-label small mb-1">Date</label>
         <input type="date" id="date" name="date" class="form-control form-control-sm" value="{{ selected_date }}">
@@ -70,7 +70,7 @@
             <td class="small">{{ s.instructor_name }} ({{ s.instructor_gender or '-' }})</td>
             <td class="small">{{ s.vehicle_label }}</td>
             <td>
-              <form method="post" action="{{ url_for('learner_book_own_lesson') }}" class="m-0">
+              <form method="post" action="{{ url_for('learner.learner_book_own_lesson') }}" class="m-0">
                 <input type="hidden" name="instructor_id" value="{{ s.instructor_id }}">
                 <input type="hidden" name="vehicle_id" value="{{ s.vehicle_id }}">
                 <input type="hidden" name="lesson_date" value="{{ s.lesson_date }}">
@@ -121,12 +121,12 @@
             {% set mv_fd = form_data if mv_active else {} %}
             {% set mv_err = field_errors if mv_active else {} %}
             <div class="d-flex flex-wrap gap-1 align-items-center">
-              <form method="post" action="{{ url_for('move_lesson_route', lesson_id=les.id) }}" class="d-flex gap-1 m-0">
+              <form method="post" action="{{ url_for('learner.move_lesson_route', lesson_id=les.id) }}" class="d-flex gap-1 m-0">
                 <input type="date" name="new_date" class="form-control form-control-sm" value="{{ fh.val(mv_fd, 'new_date', les.lesson_date) }}" style="width: 135px;" required>
                 <input type="time" name="new_start_time" class="form-control form-control-sm{{ fh.invalid_cls(mv_err, 'start_time') }}" value="{{ fh.val(mv_fd, 'new_start_time', les.start_time) }}" step="900" style="width: 100px;" required>
                 <button type="submit" class="btn btn-outline-primary btn-sm">Move</button>
               </form>
-              <form method="post" action="{{ url_for('cancel_lesson_route', lesson_id=les.id) }}" class="m-0">
+              <form method="post" action="{{ url_for('learner.cancel_lesson_route', lesson_id=les.id) }}" class="m-0">
                 <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
               </form>
             </div>
