@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Instructor Calendar — FirstGear{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0">Instructor Calendar</h1>
+  <div class="btn-group btn-group-sm" role="group" aria-label="Calendar view">
+    <a class="btn btn-outline-primary{% if view == 'day' %} active{% endif %}"
+       href="{{ url_for('calendar_page', view='day', date=selected_date, instructor_id=selected_instructor.id if selected_instructor else '') }}">Day</a>
+    <a class="btn btn-outline-primary{% if view == 'week' %} active{% endif %}"
+       href="{{ url_for('calendar_page', view='week', date=selected_date, instructor_id=selected_instructor.id if selected_instructor else '') }}">Week</a>
+  </div>
+</div>
+
+<form method="get" action="{{ url_for('calendar_page') }}" class="row g-2 align-items-end mb-3">
+  <input type="hidden" name="view" value="{{ view }}">
+  <div class="col-auto">
+    <label for="date" class="form-label small mb-1">Date</label>
+    <input type="date" id="date" name="date" class="form-control form-control-sm" value="{{ selected_date }}">
+  </div>
+  {% if user.role != 'instructor' %}
+  <div class="col-auto">
+    <label for="instructor_id" class="form-label small mb-1">Instructor</label>
+    <select id="instructor_id" name="instructor_id" class="form-select form-select-sm">
+      {% for inst in instructors %}
+      <option value="{{ inst.id }}"{% if selected_instructor and inst.id == selected_instructor.id %} selected{% endif %}>
+        {{ inst.name }}{% if inst.gender %} ({{ inst.gender }}){% endif %}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <div class="col-auto">
+    <button type="submit" class="btn btn-primary btn-sm">Go</button>
+  </div>
+</form>
+
+<div class="d-flex flex-wrap gap-2 mb-3 small">
+  <span class="badge text-bg-success">Free (in shift)</span>
+  <span class="badge text-bg-primary">Booked lesson</span>
+  <span class="badge text-bg-warning">Lunch block</span>
+  <span class="badge text-bg-danger">Unavailable</span>
+  <span class="badge text-bg-secondary">Off shift</span>
+</div>
+
+{% if selected_instructor %}
+  {% if view == 'day' and day_data %}
+  <div class="row g-3">
+    <div class="col-lg-8">
+      <div class="card shadow-sm">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span class="fw-semibold">{{ selected_instructor.name }} — {{ day_data.date }}</span>
+          <span class="small text-muted">
+            Shifts: {{ day_data.shifts|join(', ') if day_data.shifts else 'None scheduled' }}
+          </span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered mb-0 align-middle">
+            <thead class="table-light">
+              <tr><th style="width: 110px;">Slot</th><th>Status / Details</th></tr>
+            </thead>
+            <tbody>
+              {% for slot in day_data.slots %}
+              {% if slot.state == 'free' %}
+                {% set row_class = 'table-success' %}
+              {% elif slot.state == 'booked' %}
+                {% set row_class = 'table-primary' %}
+              {% elif slot.state == 'lunch' %}
+                {% set row_class = 'table-warning' %}
+              {% elif slot.state == 'unavailable' %}
+                {% set row_class = 'table-danger' %}
+              {% else %}
+                {% set row_class = 'table-secondary text-muted' %}
+              {% endif %}
+              <tr class="{{ row_class }}">
+                <td class="small fw-semibold">{{ slot.start_time }}–{{ slot.end_time }}</td>
+                <td class="small">{{ slot.label }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card shadow-sm mb-3">
+        <div class="card-header fw-semibold">Mark Lunch Block (60 min)</div>
+        <div class="card-body">
+          <form method="post" action="{{ url_for('add_calendar_block_route') }}">
+            <input type="hidden" name="instructor_id" value="{{ selected_instructor.id }}">
+            <input type="hidden" name="block_date" value="{{ day_data.date }}">
+            <input type="hidden" name="block_type" value="lunch">
+            <div class="mb-2">
+              <label for="start_time" class="form-label small mb-1">Start time</label>
+              <input type="time" id="start_time" name="start_time" class="form-control form-control-sm" value="12:00" step="900" required>
+            </div>
+            <button type="submit" class="btn btn-warning btn-sm w-100">Add 60-min Lunch Block</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-header fw-semibold">Blocks on {{ day_data.date }}</div>
+        <ul class="list-group list-group-flush">
+          {% for b in day_data.blocks %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <span class="small">
+              <strong>{{ b.block_type|title }}</strong>: {{ b.start_time }}–{{ b.end_time }}
+            </span>
+            <form method="post" action="{{ url_for('delete_calendar_block_route', block_id=b.id) }}" class="m-0">
+              <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
+            </form>
+          </li>
+          {% else %}
+          <li class="list-group-item text-muted small">No blocks scheduled.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+  {% elif view == 'week' and week_data %}
+  <div class="row g-3">
+    {% for day in week_data %}
+    <div class="col-md-6 col-xl-4">
+      <div class="card shadow-sm h-100">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <a href="{{ url_for('calendar_page', view='day', date=day.date, instructor_id=selected_instructor.id) }}" class="fw-semibold text-decoration-none">
+            {{ day.weekday }} {{ day.date }}
+          </a>
+          <span class="badge text-bg-light">{{ day.shifts|join(', ') if day.shifts else 'Off' }}</span>
+        </div>
+        <div class="card-body p-2">
+          <div class="small mb-2">
+            <span class="badge text-bg-primary">{{ day.lessons|length }} lessons</span>
+            <span class="badge text-bg-warning">{{ day.blocks|length }} blocks</span>
+          </div>
+          <div class="d-flex flex-wrap gap-1">
+            {% for slot in day.slots %}
+              {% if slot.state == 'free' %}
+                {% set badge_cls = 'text-bg-success' %}
+              {% elif slot.state == 'booked' %}
+                {% set badge_cls = 'text-bg-primary' %}
+              {% elif slot.state == 'lunch' %}
+                {% set badge_cls = 'text-bg-warning' %}
+              {% elif slot.state == 'unavailable' %}
+                {% set badge_cls = 'text-bg-danger' %}
+              {% else %}
+                {% set badge_cls = 'text-bg-secondary' %}
+              {% endif %}
+              <span class="badge {{ badge_cls }}" title="{{ slot.start_time }}–{{ slot.end_time }} {{ slot.label }}">{{ slot.start_time }}</span>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% else %}
+<div class="alert alert-info">No instructors found.</div>
+{% endif %}
+{% endblock %}

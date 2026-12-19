@@ -23,8 +23,8 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-BOOK-04 | Lesson length follows the course. | Car = 45 min, scooter = 30 min, Refresher = 60 min. | Partial (missing booking screen; API only) |
 | REQ-BOOK-05 | Learner screen: learner books, moves and cancels own lessons with the same rules as office booking (D-26). | Learner gets 200 on own screen, cannot edit other learners (403), rules match office booking. | Draft |
 | REQ-BOOK-06 | Free-slot finder: pick date, course and optional female-instructor filter; the page lists free slots that pass every booking rule. | Lists only slots within shift, free of lesson overlap and lunch blocks, matching gender filter. | Draft |
-| REQ-CAL-01 | Instructor calendar: day and week views showing shift, booked lessons, lunch blocks and free 15-minute slots. | Day and week views render 15-min grid with Bootstrap utility classes; wrong role gets 403. | Draft |
-| REQ-CAL-02 | Lunch block: instructor or office staff marks and removes a 60-minute lunch block inside the instructor's shift. Lunch blocks stop bookings. | Block outside shift returns 409. Booking overlapping lunch block returns 409. Remove frees slots. | Draft |
+| REQ-CAL-01 | Instructor calendar: day and week views showing shift, booked lessons, lunch blocks and free 15-minute slots. | Day and week views render 15-min grid with Bootstrap utility classes; wrong role gets 403. | Done |
+| REQ-CAL-02 | Lunch block: instructor or office staff marks and removes a 60-minute lunch block inside the instructor's shift. Lunch blocks stop bookings. | Block outside shift returns 409. Booking overlapping lunch block returns 409. Remove frees slots. | Done |
 
 ## Countdown and cancellation
 

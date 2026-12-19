@@ -85,6 +85,18 @@ def _check_instructor_shift(conn, instructor_id, lesson_date, start_time, end_ti
     return False
 
 
+def _has_block_overlap(conn, instructor_id, block_date, start_time, end_time):
+    rows = conn.execute(
+        """
+        SELECT id FROM instructor_blocks
+        WHERE instructor_id = ? AND block_date = ?
+          AND start_time < ? AND end_time > ?
+        """,
+        (instructor_id, block_date, end_time, start_time),
+    ).fetchall()
+    return len(rows) > 0
+
+
 def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exclude_lesson_id=None):
     # Only 'cancelled' frees the slot; 'cancelled_late', 'booked', 'completed', 'reassigned' block it.
     if exclude_lesson_id is not None:
@@ -161,6 +173,8 @@ def book_lesson(
         return {"ok": False, "status": 409, "error": "Lesson is outside instructor shift"}
 
     try:
+        if _has_block_overlap(conn, instructor_id, lesson_date, start_time, end_time):
+            return {"ok": False, "status": 409, "error": "Instructor is blocked for lunch or unavailable in this slot"}
         if _has_overlap(conn, "instructor_id", instructor_id, lesson_date, start_time, end_time):
             return {"ok": False, "status": 409, "error": "Instructor already booked in this slot"}
         if _has_overlap(conn, "vehicle_id", vehicle_id, lesson_date, start_time, end_time):
@@ -900,3 +914,171 @@ def get_primary_learner_id_for_user(conn, user):
         ).fetchone()
         return row["learner_id"] if row else None
     return None
+
+
+def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, block_type="lunch", duration_minutes=None):
+    """Add a lunch (default 60 min) or unavailable block inside the instructor's shift."""
+    if block_type not in ("lunch", "unavailable"):
+        return {"ok": False, "status": 409, "error": "Invalid block type"}
+    dur = int(duration_minutes) if duration_minutes else config.LUNCH_BLOCK_MINUTES
+    if dur <= 0:
+        return {"ok": False, "status": 409, "error": "Duration must be positive"}
+
+    end_time = compute_end_time(start_time, dur)
+    if not _check_operating_hours(start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Block must be within 06:00 to 20:00"}
+    if not _check_instructor_shift(conn, instructor_id, block_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Block must fit inside instructor shift"}
+    if _has_overlap(conn, "instructor_id", instructor_id, block_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Block overlaps an existing lesson"}
+    if _has_block_overlap(conn, instructor_id, block_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Block overlaps an existing block"}
+
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO instructor_blocks (instructor_id, block_date, start_time, end_time, block_type)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (instructor_id, block_date, start_time, end_time, block_type),
+        )
+        block_id = cursor.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "add_instructor_block",
+            f"block_id={block_id} instructor_id={instructor_id} {block_date} {start_time}-{end_time} type={block_type}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    block = dict(conn.execute("SELECT * FROM instructor_blocks WHERE id = ?", (block_id,)).fetchone())
+    return {"ok": True, "status": 200, "block": block}
+
+
+def remove_instructor_block(conn, actor_id, block_id, instructor_id_limit=None):
+    """Remove an instructor block and record an activity_logs row."""
+    block = conn.execute("SELECT * FROM instructor_blocks WHERE id = ?", (block_id,)).fetchone()
+    if block is None:
+        return {"ok": False, "status": 404, "error": "Block not found"}
+    if instructor_id_limit is not None and block["instructor_id"] != instructor_id_limit:
+        return {"ok": False, "status": 403, "error": "You can remove only your own blocks"}
+
+    try:
+        conn.execute("DELETE FROM instructor_blocks WHERE id = ?", (block_id,))
+        log_activity(
+            conn,
+            actor_id,
+            "remove_instructor_block",
+            f"block_id={block_id} instructor_id={block['instructor_id']} {block['block_date']} {block['start_time']}-{block['end_time']}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ok": True, "status": 200}
+
+
+def build_instructor_day_slots(conn, instructor_id, day_str):
+    """Build 15-minute slots across operating hours with shift, lesson, and block state."""
+    shifts = [
+        row["shift"]
+        for row in conn.execute(
+            "SELECT shift FROM instructor_shifts WHERE instructor_id = ? AND shift_date = ?",
+            (instructor_id, day_str),
+        ).fetchall()
+    ]
+    lessons = [
+        dict(row)
+        for row in conn.execute(
+            """
+            SELECT les.*, u.name AS learner_name, v.label AS vehicle_label
+            FROM lessons les
+            JOIN learners l ON l.id = les.learner_id
+            JOIN users u ON u.id = l.user_id
+            JOIN vehicles v ON v.id = les.vehicle_id
+            WHERE les.instructor_id = ? AND les.lesson_date = ? AND les.status != 'cancelled'
+            ORDER BY les.start_time
+            """,
+            (instructor_id, day_str),
+        ).fetchall()
+    ]
+    blocks = [
+        dict(row)
+        for row in conn.execute(
+            """
+            SELECT * FROM instructor_blocks
+            WHERE instructor_id = ? AND block_date = ?
+            ORDER BY start_time
+            """,
+            (instructor_id, day_str),
+        ).fetchall()
+    ]
+
+    op_start = _to_minutes(config.OPERATING_START)
+    op_end = _to_minutes(config.OPERATING_END)
+    step = config.SLOT_STEP_MINUTES
+
+    slots = []
+    cur = op_start
+    while cur < op_end:
+        s_str = f"{cur // 60:02d}:{cur % 60:02d}"
+        e_min = cur + step
+        e_str = f"{e_min // 60:02d}:{e_min % 60:02d}"
+
+        in_shift = False
+        for sh in shifts:
+            ws, we = config.SHIFT_WINDOWS[sh]
+            if cur >= _to_minutes(ws) and e_min <= _to_minutes(we):
+                in_shift = True
+                break
+
+        matched_lesson = next(
+            (les for les in lessons if slots_overlap(s_str, e_str, les["start_time"], les["end_time"])),
+            None,
+        )
+        matched_block = next(
+            (b for b in blocks if slots_overlap(s_str, e_str, b["start_time"], b["end_time"])),
+            None,
+        )
+
+        if matched_lesson:
+            state = "booked"
+            label = f"{matched_lesson['learner_name']} ({matched_lesson['vehicle_label']}, {matched_lesson['lesson_type']})"
+        elif matched_block:
+            state = matched_block["block_type"]
+            label = "Lunch Break" if matched_block["block_type"] == "lunch" else "Unavailable"
+        elif in_shift:
+            state = "free"
+            label = "Free"
+        else:
+            state = "off_shift"
+            label = "Off shift"
+
+        slots.append(
+            {
+                "start_time": s_str,
+                "end_time": e_str,
+                "state": state,
+                "label": label,
+                "lesson": matched_lesson,
+                "block": matched_block,
+            }
+        )
+        cur = e_min
+
+    return {"date": day_str, "shifts": shifts, "blocks": blocks, "lessons": lessons, "slots": slots}
+
+
+def build_instructor_week_grid(conn, instructor_id, start_date_str):
+    """Build 7 consecutive day summaries starting from start_date_str."""
+    start = date.fromisoformat(start_date_str)
+    days = []
+    for offset in range(7):
+        d_str = (start + timedelta(days=offset)).isoformat()
+        day_data = build_instructor_day_slots(conn, instructor_id, d_str)
+        day_data["weekday"] = (start + timedelta(days=offset)).strftime("%a")
+        days.append(day_data)
+    return days

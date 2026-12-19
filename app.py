@@ -35,11 +35,16 @@ def _get_nav_links(role):
     if role == "owner":
         links.extend(
             [
+                {"label": "Calendar", "url": "/calendar"},
                 {"label": "Owner", "url": "/owner"},
                 {"label": "Staff", "url": "/staff"},
                 {"label": "Backups", "url": "/backups"},
             ]
         )
+    elif role == "office_staff":
+        links.append({"label": "Calendar", "url": "/calendar"})
+    elif role == "instructor":
+        links.append({"label": "Calendar", "url": "/calendar"})
     return links
 
 
@@ -447,6 +452,106 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         if _wants_json():
             return jsonify({"backups": backups}), 200
         return render_template("backups.html", user=g.current_user, backups=backups), 200
+
+    @app.route("/calendar")
+    @require_role("owner", "office_staff", "instructor")
+    def calendar_page():
+        view = request.args.get("view", "day")
+        if view not in ("day", "week"):
+            view = "day"
+        day_str = request.args.get("date") or rules.today_ist(app.config["CLOCK"])
+        conn = _get_conn(app)
+        try:
+            instructors = rules.list_available_instructors(conn)
+            if g.current_user["role"] == "instructor":
+                selected_id = g.current_user["id"]
+            else:
+                req_id = request.args.get("instructor_id")
+                if req_id and req_id.isdigit():
+                    selected_id = int(req_id)
+                elif instructors:
+                    selected_id = instructors[0]["id"]
+                else:
+                    selected_id = None
+
+            selected_instructor = next((i for i in instructors if i["id"] == selected_id), None)
+            day_data = None
+            week_data = None
+            if selected_id is not None:
+                if view == "day":
+                    day_data = rules.build_instructor_day_slots(conn, selected_id, day_str)
+                else:
+                    week_data = rules.build_instructor_week_grid(conn, selected_id, day_str)
+        finally:
+            conn.close()
+
+        return (
+            render_template(
+                "calendar.html",
+                user=g.current_user,
+                view=view,
+                selected_date=day_str,
+                instructors=instructors,
+                selected_instructor=selected_instructor,
+                day_data=day_data,
+                week_data=week_data,
+            ),
+            200,
+        )
+
+    @app.route("/calendar/blocks", methods=["POST"])
+    @require_role("owner", "office_staff", "instructor")
+    def add_calendar_block_route():
+        data = request.get_json(silent=True) if request.is_json else request.form
+        instructor_id = int(data.get("instructor_id") or g.current_user["id"])
+        if g.current_user["role"] == "instructor" and instructor_id != g.current_user["id"]:
+            if _wants_json():
+                return jsonify({"ok": False, "error": "Forbidden"}), 403
+            return render_template("error.html", code=403, message="You can block only your own schedule."), 403
+
+        block_date = data.get("block_date") or rules.today_ist(app.config["CLOCK"])
+        start_time = data.get("start_time") or "12:00"
+        block_type = data.get("block_type") or "lunch"
+        conn = _get_conn(app)
+        try:
+            res = rules.add_instructor_block(
+                conn,
+                actor_id=g.current_user["id"],
+                instructor_id=instructor_id,
+                block_date=block_date,
+                start_time=start_time,
+                block_type=block_type,
+            )
+        finally:
+            conn.close()
+
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash(
+            f"Added {block_type} block at {start_time}." if res["ok"] else res["error"],
+            "success" if res["ok"] else "danger",
+        )
+        return redirect(url_for("calendar_page", view="day", date=block_date, instructor_id=instructor_id))
+
+    @app.route("/calendar/blocks/<int:block_id>/delete", methods=["POST"])
+    @require_role("owner", "office_staff", "instructor")
+    def delete_calendar_block_route(block_id):
+        limit = g.current_user["id"] if g.current_user["role"] == "instructor" else None
+        conn = _get_conn(app)
+        try:
+            block = conn.execute("SELECT * FROM instructor_blocks WHERE id = ?", (block_id,)).fetchone()
+            res = rules.remove_instructor_block(conn, g.current_user["id"], block_id, instructor_id_limit=limit)
+        finally:
+            conn.close()
+
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Block removed." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        if block:
+            return redirect(
+                url_for("calendar_page", view="day", date=block["block_date"], instructor_id=block["instructor_id"])
+            )
+        return redirect(url_for("calendar_page"))
 
     return app
 
