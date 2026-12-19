@@ -42,4 +42,22 @@ FirstGear Driving School Management System. Offline-first, solo build, 24-hour h
 - All acceptance criteria for the REQ pass in `unittest`.
 - Pages load with status 200 with Wi-Fi off.
 - Every state change has an `activity_logs` row.
-- No `http://` or `https://` URLs in any `<link>` or `<script>` tag.
+- No `http://` or `https://` URLs in any `<link>` or `<script>` tag./
+
+## Git and commit messages
+- Work directly on `main`. Do not create branches unless the exception below applies.
+- Branch exception: create a branch only when the owner explicitly asks for one, or when a change would leave `main` with failing tests and needs review first. Name it `wip/<short-name>` and merge it back once tests pass.
+- Commit after each approved task, never in the middle of one.
+- Run `python -m unittest discover -s tests` before every commit. Do not commit if any test fails.
+- Push to `origin main` only after the tests pass and the owner approves the task.
+- Use Conventional Commits: `type(scope): summary`.
+- Allowed types: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `style`.
+- Scope is the area touched, for example `booking`, `auth`, `db`, `rules`, `payments`, `ui`, `setup`.
+- Summary: imperative mood, lowercase, no full stop, 72 characters or fewer.
+- Body (when the change is not obvious): explain why, not what. Wrap at 72 characters.
+- Footer: `Refs: REQ-...` listing the requirement IDs covered.
+- One logical change per commit. Tests and the code they test go in the same commit.
+- Never commit `instance/`, `uploads/`, `.venv/`, `__pycache__/`, or any `.db` file.
+- Never use vague messages such as `update`, `fix bug`, `changes`, or `wip`.
+- Never force-push, rewrite published history, or delete `main`.
+- After each push, report the output of `git log --oneline -5` and `git status`.
