@@ -26,6 +26,10 @@
           <button type="submit" class="btn btn-primary w-100">Log in</button>
         </form>
 
+        <div class="text-center mt-3">
+          <a href="{{ url_for('register_page') }}" class="small text-decoration-none">New learner or parent? Register here</a>
+        </div>
+
         {% if demo_logins_enabled %}
         <hr class="my-4">
         <section aria-label="Demo access">

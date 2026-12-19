@@ -7,7 +7,9 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('owner','office_staff','instructor','parent','learner')),
   gender TEXT,
-  hourly_rate REAL
+  hourly_rate REAL,
+  approval_status TEXT NOT NULL DEFAULT 'approved'
+    CHECK (approval_status IN ('pending','approved','rejected'))
 );
 
 CREATE TABLE IF NOT EXISTS courses (

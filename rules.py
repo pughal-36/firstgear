@@ -2083,3 +2083,74 @@ def get_reminders(conn, today=None, window_days=None):
         "expiring_licences": expiring_licences,
         "vehicle_alerts": vehicle_alerts,
     }
+
+
+def register_pending_user(conn, name, phone, password, role):
+    """Self-register a pending learner or parent account (D-32, REQ-REG-01)."""
+    name = (name or "").strip()
+    phone = (phone or "").strip()
+    password = password or ""
+    role = (role or "").strip()
+
+    if role not in ("learner", "parent"):
+        return {"ok": False, "status": 409, "error": "Self-registration is allowed only for learner or parent"}
+    if not name or not phone or not password:
+        return {"ok": False, "status": 409, "error": "Name, phone, and password are required"}
+
+    existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
+    if existing is not None:
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO users (name, phone, password_hash, role, approval_status)
+            VALUES (?, ?, ?, ?, 'pending')
+            """,
+            (name, phone, generate_password_hash(password), role),
+        )
+        user_id = cursor.lastrowid
+        log_activity(conn, user_id, "register_user", f"user_id={user_id} role={role} status=pending")
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+    except Exception:
+        conn.rollback()
+        raise
+
+    user = dict(
+        conn.execute(
+            "SELECT id, name, phone, role, approval_status FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    )
+    return {"ok": True, "status": 200, "user": user}
+
+
+def review_registration(conn, actor_id, user_id, decision):
+    """Approve or reject a pending user registration (D-32, REQ-REG-02)."""
+    if decision not in ("approved", "rejected"):
+        return {"ok": False, "status": 409, "error": "Decision must be approved or rejected"}
+    user = conn.execute("SELECT id, name, phone, role, approval_status FROM users WHERE id = ?", (user_id,)).fetchone()
+    if user is None:
+        return {"ok": False, "status": 404, "error": "User not found"}
+    if user["approval_status"] != "pending":
+        return {"ok": False, "status": 409, "error": "Only pending registrations can be reviewed"}
+
+    action = "approve_registration" if decision == "approved" else "reject_registration"
+    try:
+        conn.execute("UPDATE users SET approval_status = ? WHERE id = ?", (decision, user_id))
+        log_activity(conn, actor_id, action, f"user_id={user_id} role={user['role']} decision={decision}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated = dict(
+        conn.execute(
+            "SELECT id, name, phone, role, approval_status FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    )
+    return {"ok": True, "status": 200, "user": updated}

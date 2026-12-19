@@ -55,6 +55,7 @@ def _get_nav_links(role):
     elif role == "office_staff":
         links.extend(
             [
+                {"label": "Registrations", "url": "/registrations"},
                 {"label": "Bookings", "url": "/bookings"},
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Enquiries", "url": "/enquiries"},
@@ -196,7 +197,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         conn = _get_conn(app)
         try:
             user = conn.execute(
-                "SELECT id, name, phone, password_hash, role FROM users WHERE phone = ?",
+                "SELECT id, name, phone, password_hash, role, approval_status FROM users WHERE phone = ?",
                 (phone,),
             ).fetchone()
         finally:
@@ -215,11 +216,99 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 401,
             )
 
+        if user["approval_status"] != "approved":
+            msg = (
+                "Your account is pending office staff approval."
+                if user["approval_status"] == "pending"
+                else "Your registration was rejected by office staff."
+            )
+            if request.is_json:
+                return jsonify({"error": msg}), 403
+            return (
+                render_template(
+                    "login.html",
+                    error=msg,
+                    demo_logins_enabled=app.config["DEMO_LOGINS_ENABLED"],
+                    demo_roles=list(app.config["DEMO_ACCOUNTS"].keys()),
+                ),
+                403,
+            )
+
         session.clear()
         session["user_id"] = user["id"]
         if request.is_json:
             return jsonify({"user_id": user["id"], "role": user["role"]}), 200
         return redirect(url_for("dashboard"))
+
+    @app.route("/register", methods=["GET", "POST"])
+    def register_page():
+        if request.method == "GET":
+            return render_template("register.html", error=None), 200
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.register_pending_user(
+                conn,
+                name=data.get("name"),
+                phone=data.get("phone"),
+                password=data.get("password"),
+                role=data.get("role"),
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        if res["ok"]:
+            flash("Registration submitted. Please wait for office staff approval before logging in.", "info")
+            return redirect(url_for("login"))
+        return render_template("register.html", error=res["error"]), res["status"]
+
+    @app.route("/registrations")
+    @require_role("office_staff")
+    def registrations_page():
+        conn = _get_conn(app)
+        try:
+            pending = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT id, name, phone, role, approval_status
+                    FROM users WHERE approval_status = 'pending'
+                    ORDER BY id DESC
+                    """
+                ).fetchall()
+            ]
+            reviewed = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT id, name, phone, role, approval_status
+                    FROM users WHERE role IN ('learner', 'parent') AND approval_status != 'pending'
+                    ORDER BY id DESC
+                    LIMIT 30
+                    """
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+        return render_template("registrations.html", user=g.current_user, pending=pending, reviewed=reviewed), 200
+
+    @app.route("/registrations/<int:user_id>/review", methods=["POST"])
+    @require_role("office_staff")
+    def review_registration_route(user_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.review_registration(conn, g.current_user["id"], user_id, data.get("decision"))
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash(
+            f"Registration {data.get('decision')}." if res["ok"] else res["error"],
+            "success" if res["ok"] else "danger",
+        )
+        return redirect(url_for("registrations_page"))
 
     @app.route("/demo-login/<role>", methods=["POST"])
     def demo_login(role):

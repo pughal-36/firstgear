@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Register — FirstGear{% endblock %}
+{% block content %}
+<div class="row justify-content-center py-4">
+  <div class="col-12 col-sm-9 col-md-6 col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <div class="text-center mb-3">
+          <h1 class="h4 fw-bold mb-1">Create Account</h1>
+          <p class="text-muted small mb-0">Learners and parents only. Office staff approve before login.</p>
+        </div>
+
+        {% if error %}
+        <div class="alert alert-danger py-2 small" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('register_page') }}">
+          <div class="mb-2">
+            <label for="name" class="form-label small mb-1">Full Name</label>
+            <input type="text" class="form-control form-control-sm" id="name" name="name" required>
+          </div>
+          <div class="mb-2">
+            <label for="phone" class="form-label small mb-1">Phone (unique)</label>
+            <input type="text" class="form-control form-control-sm" id="phone" name="phone" required>
+          </div>
+          <div class="mb-2">
+            <label for="role" class="form-label small mb-1">Account Type</label>
+            <select class="form-select form-select-sm" id="role" name="role" required>
+              <option value="learner">Learner</option>
+              <option value="parent">Parent</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label for="password" class="form-label small mb-1">Password</label>
+            <input type="password" class="form-control form-control-sm" id="password" name="password" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm w-100">Submit Registration</button>
+        </form>
+
+        <div class="text-center mt-3">
+          <a href="{{ url_for('login') }}" class="small text-decoration-none">Back to login</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
