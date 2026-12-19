@@ -14,6 +14,7 @@ from werkzeug.security import check_password_hash
 
 import config
 import db
+import rules
 
 
 def _get_conn(app):
@@ -127,6 +128,38 @@ def create_app(db_path=None, testing=False):
     @require_role("owner")
     def owner_home():
         return render_template("owner.html", user=g.current_user, summary=None), 200
+
+    @app.route("/instructors")
+    @require_role("owner", "office_staff", "learner")
+    def instructors_list():
+        female_only = request.args.get("female_only") in ("1", "true", "yes")
+        conn = _get_conn(app)
+        try:
+            instructors = rules.list_available_instructors(conn, female_only=female_only)
+        finally:
+            conn.close()
+        return jsonify({"instructors": instructors}), 200
+
+    @app.route("/lessons", methods=["POST"])
+    @require_role("owner", "office_staff", "learner")
+    def create_lesson():
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            res = rules.book_lesson(
+                conn,
+                actor_id=g.current_user["id"],
+                learner_id=int(data["learner_id"]),
+                instructor_id=int(data["instructor_id"]),
+                vehicle_id=int(data["vehicle_id"]),
+                lesson_date=data["lesson_date"],
+                start_time=data["start_time"],
+                lesson_type=data.get("lesson_type", "driving"),
+                prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+            )
+        finally:
+            conn.close()
+        return jsonify(res), res["status"]
 
     return app
 
