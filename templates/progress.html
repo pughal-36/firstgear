@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Progress &amp; Skill Notes — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Progress &amp; Skill Notes</h1>
+
+{% if mode == 'instructor' %}
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Learners Taught ({{ summary|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0">
+      <thead>
+        <tr>
+          <th>Learner</th>
+          <th>Course</th>
+          <th class="text-end">Completed Lessons</th>
+          <th>Last Note</th>
+          <th>View</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in summary %}
+        <tr>
+          <td class="small fw-semibold">{{ s.learner_name }}</td>
+          <td class="small">{{ s.course_name }}</td>
+          <td class="small text-end">{{ s.completed_count }}</td>
+          <td class="small">{{ s.last_note or '—' }} {% if s.last_note_date %}<span class="text-muted">({{ s.last_note_date }})</span>{% endif %}</td>
+          <td class="small"><a href="{{ url_for('learner_progress_page', learner_id=s.learner_id) }}" class="btn btn-outline-primary btn-sm">Details</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center small">No learners taught yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">My Lessons &amp; Skill Notes</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr><th>Date</th><th>Time</th><th>Learner</th><th>Vehicle</th><th>Status</th><th>Complete / Skill Note</th></tr>
+      </thead>
+      <tbody>
+        {% for les in lessons %}
+        <tr>
+          <td class="small">{{ les.lesson_date }}</td>
+          <td class="small">{{ les.start_time }}–{{ les.end_time }}</td>
+          <td class="small">{{ les.learner_name }}</td>
+          <td class="small">{{ les.vehicle_label }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
+          <td>
+            {% if les.status == 'booked' %}
+            <form method="post" action="{{ url_for('complete_lesson_route', lesson_id=les.id) }}" class="m-0">
+              <button type="submit" class="btn btn-outline-success btn-sm">Mark Completed</button>
+            </form>
+            {% elif les.status == 'completed' %}
+            <form method="post" action="{{ url_for('save_skill_notes_route', lesson_id=les.id) }}" class="d-flex gap-1 m-0">
+              <input type="text" name="skill_notes" class="form-control form-control-sm" value="{{ les.skill_notes or '' }}" placeholder="Add skill notes...">
+              <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            </form>
+            {% else %}
+            <span class="small text-muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-muted text-center small">No lessons assigned.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif mode == 'staff' %}
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Learner Progress Overview</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0">
+      <thead><tr><th>Learner</th><th>Course</th><th>Stage</th><th class="text-end">Completed</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for l in all_learners %}
+        <tr>
+          <td class="small fw-semibold">{{ l.name }}</td>
+          <td class="small">{{ l.course_name }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ l.stage }}</span></td>
+          <td class="small text-end">{{ l.completed_count }}</td>
+          <td class="small"><a href="{{ url_for('learner_progress_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">Open</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center small">No learners found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else %}
+  {% if not learner %}
+  <div class="alert alert-info">No learner profile is linked to this account yet.</div>
+  {% else %}
+  <p class="text-muted small mb-3">Learner: <strong>{{ learner.name }}</strong> · Course: {{ learner.course_name }} · Stage: <span class="badge text-bg-secondary">{{ learner.stage }}</span></p>
+  <div class="card shadow-sm">
+    <div class="card-header fw-semibold">Lesson History &amp; Skill Notes</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped mb-0 align-middle">
+        <thead><tr><th>Date</th><th>Time</th><th>Instructor</th><th>Vehicle</th><th>Status</th><th>Skill Notes</th></tr></thead>
+        <tbody>
+          {% for les in lessons %}
+          <tr>
+            <td class="small">{{ les.lesson_date }}</td>
+            <td class="small">{{ les.start_time }}–{{ les.end_time }}</td>
+            <td class="small">{{ les.instructor_name }}</td>
+            <td class="small">{{ les.vehicle_label }}</td>
+            <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
+            <td class="small">{{ les.skill_notes or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="text-muted text-center small">No lessons yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}

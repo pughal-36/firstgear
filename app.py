@@ -41,6 +41,7 @@ def _get_nav_links(role):
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Enquiries", "url": "/enquiries"},
                 {"label": "Enrolment", "url": "/enrol"},
+                {"label": "Progress", "url": "/progress"},
                 {"label": "Owner", "url": "/owner"},
                 {"label": "Staff", "url": "/staff"},
                 {"label": "Backups", "url": "/backups"},
@@ -53,19 +54,31 @@ def _get_nav_links(role):
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Enquiries", "url": "/enquiries"},
                 {"label": "Enrolment", "url": "/enrol"},
+                {"label": "Progress", "url": "/progress"},
             ]
         )
     elif role == "instructor":
-        links.append({"label": "Calendar", "url": "/calendar"})
+        links.extend(
+            [
+                {"label": "Calendar", "url": "/calendar"},
+                {"label": "Progress", "url": "/progress"},
+            ]
+        )
     elif role == "learner":
         links.extend(
             [
                 {"label": "My Lessons", "url": "/my/lessons"},
+                {"label": "Progress", "url": "/progress"},
                 {"label": "Documents", "url": "/my/documents"},
             ]
         )
     elif role == "parent":
-        links.append({"label": "Lessons", "url": "/my/lessons"})
+        links.extend(
+            [
+                {"label": "Lessons", "url": "/my/lessons"},
+                {"label": "Progress", "url": "/progress"},
+            ]
+        )
     return links
 
 
@@ -1089,6 +1102,160 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         if not full_path.exists():
             return render_template("error.html", code=404, message="Signature file missing."), 404
         return send_file(full_path, mimetype="image/png")
+
+    @app.route("/progress")
+    @require_role("owner", "office_staff", "instructor", "learner", "parent")
+    def progress_page():
+        conn = _get_conn(app)
+        try:
+            role = g.current_user["role"]
+            if role == "instructor":
+                summary = rules.get_instructor_progress_summary(conn, g.current_user["id"])
+                lessons = [
+                    dict(r)
+                    for r in conn.execute(
+                        """
+                        SELECT les.*, lu.name AS learner_name, v.label AS vehicle_label
+                        FROM lessons les
+                        JOIN learners l ON l.id = les.learner_id
+                        JOIN users lu ON lu.id = l.user_id
+                        JOIN vehicles v ON v.id = les.vehicle_id
+                        WHERE les.instructor_id = ?
+                        ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+                        LIMIT 100
+                        """,
+                        (g.current_user["id"],),
+                    ).fetchall()
+                ]
+                return (
+                    render_template(
+                        "progress.html",
+                        user=g.current_user,
+                        mode="instructor",
+                        summary=summary,
+                        lessons=lessons,
+                        learner=None,
+                        all_learners=[],
+                    ),
+                    200,
+                )
+            if role in ("learner", "parent"):
+                lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
+                if lid is None:
+                    return (
+                        render_template(
+                            "progress.html",
+                            user=g.current_user,
+                            mode="learner",
+                            summary=[],
+                            lessons=[],
+                            learner=None,
+                            all_learners=[],
+                        ),
+                        200,
+                    )
+                data = rules.get_learner_progress(conn, lid)
+                return (
+                    render_template(
+                        "progress.html",
+                        user=g.current_user,
+                        mode="learner",
+                        summary=[],
+                        lessons=data["lessons"],
+                        learner=data["learner"],
+                        all_learners=[],
+                    ),
+                    200,
+                )
+            all_learners = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT l.id, u.name, c.name AS course_name, l.stage,
+                           SUM(CASE WHEN les.status = 'completed' THEN 1 ELSE 0 END) AS completed_count
+                    FROM learners l
+                    JOIN users u ON u.id = l.user_id
+                    JOIN courses c ON c.id = l.course_id
+                    LEFT JOIN lessons les ON les.learner_id = l.id
+                    GROUP BY l.id, u.name, c.name, l.stage
+                    ORDER BY u.name
+                    """
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+        return (
+            render_template(
+                "progress.html",
+                user=g.current_user,
+                mode="staff",
+                summary=[],
+                lessons=[],
+                learner=None,
+                all_learners=all_learners,
+            ),
+            200,
+        )
+
+    @app.route("/learners/<int:learner_id>/progress")
+    @require_role("owner", "office_staff", "instructor", "learner", "parent")
+    def learner_progress_page(learner_id):
+        conn = _get_conn(app)
+        try:
+            if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=True):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+            data = rules.get_learner_progress(conn, learner_id)
+            if data is None:
+                return render_template("error.html", code=404, message="Learner not found."), 404
+        finally:
+            conn.close()
+        return (
+            render_template(
+                "progress.html",
+                user=g.current_user,
+                mode="learner",
+                summary=[],
+                lessons=data["lessons"],
+                learner=data["learner"],
+                all_learners=[],
+            ),
+            200,
+        )
+
+    @app.route("/lessons/<int:lesson_id>/complete", methods=["POST"])
+    @require_role("owner", "office_staff", "instructor")
+    def complete_lesson_route(lesson_id):
+        limit = g.current_user["id"] if g.current_user["role"] == "instructor" else None
+        conn = _get_conn(app)
+        try:
+            res = rules.complete_lesson(conn, g.current_user["id"], lesson_id, instructor_id_limit=limit)
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Lesson marked completed." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("progress_page"))
+
+    @app.route("/lessons/<int:lesson_id>/notes", methods=["POST"])
+    @require_role("owner", "office_staff", "instructor")
+    def save_skill_notes_route(lesson_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        limit = g.current_user["id"] if g.current_user["role"] == "instructor" else None
+        conn = _get_conn(app)
+        try:
+            res = rules.save_skill_notes(
+                conn,
+                g.current_user["id"],
+                lesson_id,
+                data.get("skill_notes", ""),
+                instructor_id_limit=limit,
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Skill notes saved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("progress_page"))
 
     return app
 

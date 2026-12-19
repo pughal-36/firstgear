@@ -1653,3 +1653,111 @@ def save_learner_signature(conn, actor_id, learner_id, data_url, uploads_dir=Non
         raise
 
     return {"ok": True, "status": 200, "signature_path": rel_path}
+
+
+def complete_lesson(conn, actor_id, lesson_id, instructor_id_limit=None):
+    """Mark a booked lesson as completed and log activity."""
+    lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+    if lesson is None:
+        return {"ok": False, "status": 404, "error": "Lesson not found"}
+    if instructor_id_limit is not None and lesson["instructor_id"] != instructor_id_limit:
+        return {"ok": False, "status": 403, "error": "You can complete only your own lessons"}
+    if lesson["status"] != "booked":
+        return {"ok": False, "status": 409, "error": "Only booked lessons can be marked completed"}
+
+    try:
+        conn.execute("UPDATE lessons SET status = 'completed' WHERE id = ?", (lesson_id,))
+        log_activity(conn, actor_id, "complete_lesson", f"lesson_id={lesson_id}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
+    return {"ok": True, "status": 200, "lesson": updated}
+
+
+def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit=None):
+    """Save instructor skill notes on a completed lesson (REQ-PROG-01)."""
+    lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+    if lesson is None:
+        return {"ok": False, "status": 404, "error": "Lesson not found"}
+    if instructor_id_limit is not None and lesson["instructor_id"] != instructor_id_limit:
+        return {"ok": False, "status": 403, "error": "You can add notes only to your own lessons"}
+    if lesson["status"] != "completed":
+        return {"ok": False, "status": 409, "error": "Skill notes can be added only after a lesson is completed"}
+
+    notes_text = (skill_notes or "").strip()
+    try:
+        conn.execute("UPDATE lessons SET skill_notes = ? WHERE id = ?", (notes_text, lesson_id))
+        log_activity(conn, actor_id, "save_skill_notes", f"lesson_id={lesson_id}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
+    return {"ok": True, "status": 200, "lesson": updated}
+
+
+def get_instructor_progress_summary(conn, instructor_id):
+    """Return each learner taught by instructor_id with completed count and last note (REQ-PROG-02)."""
+    rows = conn.execute(
+        """
+        SELECT l.id AS learner_id, u.name AS learner_name, c.name AS course_name,
+               SUM(CASE WHEN les.status = 'completed' THEN 1 ELSE 0 END) AS completed_count
+        FROM lessons les
+        JOIN learners l ON l.id = les.learner_id
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE les.instructor_id = ?
+        GROUP BY l.id, u.name, c.name
+        ORDER BY u.name
+        """,
+        (instructor_id,),
+    ).fetchall()
+    summary = []
+    for row in rows:
+        item = dict(row)
+        last_note_row = conn.execute(
+            """
+            SELECT skill_notes, lesson_date FROM lessons
+            WHERE instructor_id = ? AND learner_id = ? AND skill_notes IS NOT NULL AND skill_notes != ''
+            ORDER BY lesson_date DESC, start_time DESC, id DESC
+            LIMIT 1
+            """,
+            (instructor_id, row["learner_id"]),
+        ).fetchone()
+        item["last_note"] = last_note_row["skill_notes"] if last_note_row else None
+        item["last_note_date"] = last_note_row["lesson_date"] if last_note_row else None
+        summary.append(item)
+    return summary
+
+
+def get_learner_progress(conn, learner_id):
+    """Return learner info and lesson history with instructor skill notes."""
+    learner = conn.execute(
+        """
+        SELECT l.*, u.name, u.phone, c.name AS course_name
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.id = ?
+        """,
+        (learner_id,),
+    ).fetchone()
+    if learner is None:
+        return None
+    lessons = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT les.*, iu.name AS instructor_name, v.label AS vehicle_label
+            FROM lessons les
+            JOIN users iu ON iu.id = les.instructor_id
+            JOIN vehicles v ON v.id = les.vehicle_id
+            WHERE les.learner_id = ?
+            ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+            """,
+            (learner_id,),
+        ).fetchall()
+    ]
+    return {"learner": dict(learner), "lessons": lessons}

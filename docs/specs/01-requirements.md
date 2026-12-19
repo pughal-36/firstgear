@@ -51,8 +51,8 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-PROG-01 | Instructor adds skill notes after a lesson (status completed). Learner and linked parent see notes for their own learner only. | Notes saved only on completed lessons (409 otherwise). Learner/parent see own notes only (403 for others). | Draft |
-| REQ-PROG-02 | Instructor progress view: each learner the instructor taught, with lessons completed and last note. | Instructor gets 200 showing taught learners, completed count, and latest note. | Draft |
+| REQ-PROG-01 | Instructor adds skill notes after a lesson (status completed). Learner and linked parent see notes for their own learner only. | Notes saved only on completed lessons (409 otherwise). Learner/parent see own notes only (403 for others). | Done |
+| REQ-PROG-02 | Instructor progress view: each learner the instructor taught, with lessons completed and last note. | Instructor gets 200 showing taught learners, completed count, and latest note. | Done |
 
 ## Fleet, breakdown recovery, and reminders
 
