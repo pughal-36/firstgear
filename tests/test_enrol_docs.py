@@ -8,7 +8,7 @@ from pathlib import Path
 import config
 import db
 import rules
-import seed
+import seed_demo
 from app import create_app
 
 # Minimal valid 1x1 PNG bytes
@@ -22,7 +22,7 @@ class TestEnrolmentDocumentsAndGuardians(unittest.TestCase):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_enrol.db"
         self.uploads_dir = Path(self.tmpdir.name) / "uploads"
-        seed.seed_db(self.db_path)
+        seed_demo.seed_multi_actor_db(self.db_path)
         conn = db.get_db(self.db_path)
         try:
             self.staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]

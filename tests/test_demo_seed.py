@@ -5,7 +5,7 @@ from pathlib import Path
 import config
 import db
 import rules
-import seed
+import seed_demo
 from app import create_app
 
 
@@ -18,7 +18,7 @@ class TestDemoSeed(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_req_seed_03_demo_rush_lunch_block_parent_link_and_car7_breakdown(self):
-        seed.seed_db(self.db_path, include_demo=True)
+        seed_demo.seed_demo_db(self.db_path)
         conn = db.get_db(self.db_path)
         try:
             demo_date = config.DEMO_DATE
@@ -69,13 +69,13 @@ class TestDemoSeed(unittest.TestCase):
             conn.close()
 
     def test_req_seed_03_rebuilding_demo_seed_is_idempotent(self):
-        seed.seed_db(self.db_path, include_demo=True)
+        seed_demo.seed_demo_db(self.db_path)
         conn = db.get_db(self.db_path)
         try:
             c1 = conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
         finally:
             conn.close()
-        seed.seed_db(self.db_path, include_demo=True)
+        seed_demo.seed_demo_db(self.db_path)
         conn = db.get_db(self.db_path)
         try:
             c2 = conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
@@ -84,7 +84,7 @@ class TestDemoSeed(unittest.TestCase):
         self.assertEqual(c1, c2)
 
     def test_demo_app_parent_and_owner_screens_load_with_seeded_data(self):
-        seed.seed_db(self.db_path, include_demo=True)
+        seed_demo.seed_demo_db(self.db_path)
         app = create_app(db_path=self.db_path, testing=True)
         client = app.test_client()
 

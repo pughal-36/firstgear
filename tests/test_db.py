@@ -53,13 +53,16 @@ class TestSetupAndSeed(unittest.TestCase):
         seed.seed_db(self.db_path)
         first_counts = self._read_counts()
 
+        # D-30 / REQ-SEED-04: base seed has 4 courses, 5 demo logins, 18 vehicles, 1 learner, 0 lessons/payments
         self.assertEqual(first_counts["courses"], 4)
         self.assertEqual(first_counts["cars"], 12)
         self.assertEqual(first_counts["scooters"], 6)
-        self.assertEqual(first_counts["instructors"], 10)
+        self.assertEqual(first_counts["instructors"], 1)
         self.assertEqual(first_counts["roles"], 5)
-        self.assertGreaterEqual(first_counts["learners"], 3)
-        self.assertGreaterEqual(first_counts["shifts"], 10)
+        self.assertEqual(first_counts["learners"], 1)
+        self.assertEqual(first_counts["lessons"], 0)
+        self.assertEqual(first_counts["payments"], 0)
+        self.assertEqual(first_counts["shifts"], 1)
 
         # Re-running seed must rebuild cleanly without duplicating rows
         seed.seed_db(self.db_path)
@@ -109,6 +112,8 @@ class TestSetupAndSeed(unittest.TestCase):
                     "SELECT COUNT(DISTINCT role) FROM users"
                 ).fetchone()[0],
                 "learners": conn.execute("SELECT COUNT(*) FROM learners").fetchone()[0],
+                "lessons": conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0],
+                "payments": conn.execute("SELECT COUNT(*) FROM payments").fetchone()[0],
                 "shifts": conn.execute(
                     "SELECT COUNT(*) FROM instructor_shifts"
                 ).fetchone()[0],
