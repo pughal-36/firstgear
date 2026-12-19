@@ -114,8 +114,8 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-MON-01 | All money columns are integer paise. Test that 3500.00 rupees is stored as 350000 and that totals never show floating-point drift (e.g. 3499.9999). | `*_paise` INTEGER columns; GST `(fee * 18 + 50) // 100`; `rupees(paise)` helper. | Done |
 | REQ-SEED-04 | `seed.py` loads only the base data. `seed_demo.py` adds demo scenarios. Running `seed.py` twice produces identical counts and no duplicates. | Base seed has 4 courses, 4 demo logins, 18 vehicles, 0 learners, 0 lessons/payments; idempotent. | Done |
 | REQ-DEM-01 | Demo clock set and reset, owner and office only, 404 when demo off. | Sets/resets fixed IST datetime used by app "now"; 404 when flag off; 403 for non-owner/office. | Done |
-| REQ-REG-03 | Registration shows the plan table with fees from `courses`. | Renders all 4 courses with `fee_paise` formatted via `rupees()`. | Draft |
-| REQ-REG-04 | Registration requires documents and signature per D-38. Missing files block submission with a clear message. | Car Learner/Car+Licence require ID+address+photo+signature; Refresher needs ID; Two-Wheeler optional. | Draft |
+| REQ-REG-03 | Registration shows the plan table with fees from `courses`. | Renders all 4 courses with `fee_paise` formatted via `rupees()`. | Done |
+| REQ-REG-04 | Registration requires documents and signature per D-38. Missing files block submission with a clear message. | Car Learner/Car+Licence require ID+address+photo+signature; Refresher needs ID; Two-Wheeler optional. | Done |
 | REQ-LES-01 | Lesson timeline per course, with the learner's current lesson marked. | Learner and instructor see ordered `lesson_plans` rows with current lesson highlighted. | Draft |
 | REQ-LES-02 | Learner requests an assessment for a lesson. Office sees and closes requests. Each action writes `activity_logs`. | Create & close requests persist rows and write `activity_logs`; wrong role gets 403. | Draft |
 | REQ-PROG-03 | Instructor skill ratings (1 to 5) saved with free-text notes per lesson. | Saves ratings in `lesson_ratings` (CHECK 1–5) for the 5 skills alongside notes. | Draft |

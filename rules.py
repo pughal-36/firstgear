@@ -2128,6 +2128,16 @@ def register_pending_user(conn, name, phone, password, role):
     return {"ok": True, "status": 200, "user": user}
 
 
+def required_registration_items(course_name):
+    """Return required (docs, signature_required) per D-38 for a course name."""
+    if course_name in ("Car Learner", "Car + Licence"):
+        return ("id_proof", "address_proof", "photo"), True
+    if course_name == "Refresher":
+        return ("id_proof",), False
+    # Scooter Learner (Two-Wheeler): documents optional
+    return (), False
+
+
 def review_registration(conn, actor_id, user_id, decision):
     """Approve or reject a pending user registration (D-32, REQ-REG-02)."""
     if decision not in ("approved", "rejected"):
