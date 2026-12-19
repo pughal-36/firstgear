@@ -3,3 +3,4 @@ instance/
 uploads/
 __pycache__/
 *.pyc
+*.db
