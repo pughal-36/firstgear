@@ -84,6 +84,35 @@ class TestGroup3RefresherAndNotes(unittest.TestCase):
         staff_car_html = c_staff.get(f"/bookings?course_id={car_course_id}").get_data(as_text=True)
         self.assertFalse('name="vehicle_type"' in staff_car_html, "Car Learner /bookings unexpectedly showed vehicle_type selector")
 
+    def test_req_doc_03(self):
+        """lessons.skill_notes is canonical: no SQL or template uses 'notes' for the lesson field."""
+        for fname in ("rules.py", "app.py"):
+            src = (ROOT / fname).read_text(encoding="utf-8")
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    sql = node.value
+                    if re.search(r"\b(SELECT|INSERT|UPDATE)\b", sql, re.I) and re.search(r"\blessons\b", sql, re.I):
+                        self.assertIsNone(
+                            re.search(r"\bnotes\b", sql, re.I),
+                            f"{fname}:{node.lineno} uses 'notes' instead of 'skill_notes' in SQL: {sql}",
+                        )
+
+        schema_src = (ROOT / "schema.sql").read_text(encoding="utf-8")
+        lessons_block = schema_src.split("CREATE TABLE IF NOT EXISTS lessons", 1)[1].split(");", 1)[0]
+        self.assertIn("skill_notes", lessons_block)
+        self.assertIsNone(re.search(r"^\s*notes\b", lessons_block, re.MULTILINE))
+
+        for tmpl in sorted((ROOT / "templates").glob("*.html")):
+            html = tmpl.read_text(encoding="utf-8")
+            self.assertNotIn("les.notes", html, f"{tmpl.name} uses les.notes instead of les.skill_notes")
+            self.assertNotIn("lesson.notes", html, f"{tmpl.name} uses lesson.notes instead of skill_notes")
+            if tmpl.name != "vehicles.html":
+                self.assertIsNone(
+                    re.search(r'name=["\']notes["\']', html),
+                    f"{tmpl.name} has form input named notes instead of skill_notes",
+                )
+
     def test_gap_15_find_free_slots_vehicle_type(self):
         """find_free_slots() accepts optional vehicle_type and existing callers without it still work."""
         sig = inspect.signature(rules.find_free_slots)

@@ -46,7 +46,7 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-ENR-01 | Enrolment: convert an enquiry or trial into a learner with a course. | Creates user + learner with course lesson count and female-instructor flag; marks enquiry `enrolled`. | Done |
 | REQ-DOC-01 | Documents: upload ID and address proof and photos to `uploads/<learner_id>/`. Stored with the file path in `learner_documents`. Served only to office, owner and the learner. | Allows pdf, jpg, png up to 5 MB; rejects others; unauthorized download returns 403. | Done |
 | REQ-DOC-02 | Signature: drawn on a canvas in the browser and saved as PNG in `uploads/<learner_id>/` with the path stored on the learner. | Plain JS `static/js/signature.js` posts PNG data; file saved and `learners.signature_path` updated. | Done |
-| REQ-DOC-03 | `lessons.skill_notes` is the single free-text notes field. | No template or route uses a lesson notes field/SQL column name other than `skill_notes`. | Draft |
+| REQ-DOC-03 | `lessons.skill_notes` is the single free-text notes field. | No template or route uses a lesson notes field/SQL column name other than `skill_notes`. | Done |
 | REQ-GUA-01 | Guardian link (D-23): parent sees only the linked learner's progress, lessons and payments. Other learners return 403. | Parent gets 200 for linked learner and 403 for unlinked learner across progress, lessons, payments, and RTO. | Done |
 
 ## Progress
