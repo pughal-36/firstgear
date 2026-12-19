@@ -91,8 +91,10 @@ class TestDemoSeed(unittest.TestCase):
         client.post("/demo-login/parent")
         self.assertEqual(client.get("/my/lessons").status_code, 200)
         self.assertEqual(client.get("/progress").status_code, 200)
-        # Unlinked parent sees 404 on /my/payments until staff link a learner (REQ-SEED-05)
-        self.assertEqual(client.get("/my/payments").status_code, 404)
+        # Unlinked parent sees 200 empty state on /my/payments until staff link a learner (D-56)
+        pay_resp = client.get("/my/payments")
+        self.assertEqual(pay_resp.status_code, 200)
+        self.assertIn("No learner linked yet.", pay_resp.get_data(as_text=True))
         self.assertEqual(client.get("/my/rto").status_code, 200)
         client.post("/logout")
 

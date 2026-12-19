@@ -8,6 +8,7 @@ from pathlib import Path
 import config
 import db
 import rules
+import seed
 import seed_demo
 from app import create_app
 
@@ -177,6 +178,20 @@ class TestGroup2ClockAndCleanups(unittest.TestCase):
                             sql_pattern.search(node.func.value.value),
                             f"{fname}:{node.lineno} builds SQL with .format(): {node.func.value.value}",
                         )
+
+    def test_gap_05_unlinked_parent_payments_200(self):
+        """An unlinked parent gets HTTP 200 on /my/payments with the empty-state text."""
+        base_db = Path(self.tmpdir.name) / "base_parent.db"
+        seed.seed_db(base_db)
+        app = create_app(db_path=base_db, testing=True)
+        client = app.test_client()
+        client.post("/login", data={"phone": "OPEN-PARENT-1", "password": config.DEMO_PASSWORD})
+
+        resp = client.get("/my/payments")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn("No learner linked yet.", html)
+        self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
 
 
 if __name__ == "__main__":

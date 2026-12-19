@@ -829,7 +829,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         finally:
             conn.close()
         if lid is None:
-            return render_template("error.html", code=404, message="No linked learner found."), 404
+            return render_template("payments.html", history=None, user=g.current_user), 200
         return redirect(url_for("learner_payments_route", learner_id=lid))
 
     @app.route("/payments/<int:payment_id>/bill")

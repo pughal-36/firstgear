@@ -2,6 +2,9 @@
 {% block title %}Payment History — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Payment History</h1>
+{% if history is none %}
+<div class="alert alert-info">No learner linked yet.</div>
+{% else %}
 <div class="row g-3 mb-4">
   <div class="col-md-4">
     <div class="card shadow-sm"><div class="card-body">
@@ -57,4 +60,5 @@
     </table>
   </div>
 </div>
+{% endif %}
 {% endblock %}
