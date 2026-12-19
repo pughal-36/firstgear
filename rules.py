@@ -2876,21 +2876,27 @@ def close_assessment_request(conn, actor_id, request_id, office_note="", clock=N
 def search_learners(conn, query=""):
     """Search learners by name, phone, 4-digit learner_code, or application_no using parameterized LIKE."""
     clean = (query or "").strip()
-    base_sql = """
+    if not clean:
+        rows = conn.execute(
+            """
+            SELECT l.*, u.name, u.phone, u.approval_status,
+                   c.name AS course_name, c.lesson_minutes, c.vehicle_type
+            FROM learners l
+            JOIN users u ON u.id = l.user_id
+            JOIN courses c ON c.id = l.course_id
+            ORDER BY l.id
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    like = f"%{clean}%"
+    rows = conn.execute(
+        """
         SELECT l.*, u.name, u.phone, u.approval_status,
                c.name AS course_name, c.lesson_minutes, c.vehicle_type
         FROM learners l
         JOIN users u ON u.id = l.user_id
         JOIN courses c ON c.id = l.course_id
-    """
-    if not clean:
-        rows = conn.execute(f"{base_sql} ORDER BY l.id").fetchall()
-        return [dict(r) for r in rows]
-
-    like = f"%{clean}%"
-    rows = conn.execute(
-        f"""
-        {base_sql}
         WHERE u.name LIKE ?
            OR u.phone LIKE ?
            OR l.learner_code LIKE ?
