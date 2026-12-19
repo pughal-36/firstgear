@@ -2,28 +2,22 @@
 
 Work top to bottom in turbo mode. Each task: failing tests first, code, all tests pass, commit, push, then next task.
 
-## Completed
-- **T10** (Done) Core invariants backend, login UI with demo access, offline check, and Round 2 walkthrough (prior T0–T9).
-
-## Full Application Scope
-- **T11** Foundation: `REQ-NAV-01`, `REQ-SET-03`, `REQ-BKP-01`, `REQ-STAFF-01`, `REQ-UI-02`
-  Role menus for `owner`, `office_staff`, `instructor`, `learner`, `parent`. Time zone helper (`Asia/Kolkata`, fixed `+05:30`) in `rules.py`. Schema additions (`instructor_blocks`, `enquiries`, `guardians`, `learner_documents`, `learners.signature_path`). One-click backup route (`backups/`, git-ignored). Staff creation page for owner.
-- **T12** Instructor calendar: `REQ-CAL-01`, `REQ-CAL-02`
-  Day and week views, 15-minute grid, colour-coded blocks (Bootstrap utility classes only). Lunch block add and remove (60 min inside shift). Lunch blocks reject bookings.
-- **T13** Booking screens: `REQ-BOOK-05`, `REQ-BOOK-06` (and screens for `REQ-BOOK-01..04`, `REQ-CNT-01..05`)
-  Office booking page with free-slot finder (date, course, female-instructor filter). Learner booking, move, and cancel page (D-26).
-- **T14** Enquiries and trials: `REQ-ENQ-01`, `REQ-ENQ-02`
-  Enquiry list, add, status change (`new`, `trial booked`, `enrolled`, `lost`). Trial booking from an enquiry using `lesson_type='trial'` and the same overlap rules.
-- **T15** Enrolment and documents: `REQ-ENR-01`, `REQ-DOC-01`, `REQ-DOC-02`, `REQ-GUA-01`
-  Enrolment form creates a learner (course, female-instructor flag; converts enquiry/trial). Document uploads (`pdf`, `jpg`, `png` only, max 5 MB) to `uploads/<learner_id>/`. Plain JS signature canvas (`static/js/signature.js`) saved as PNG. Guardian link screen and server enforcement.
-- **T16** Progress: `REQ-PROG-01`, `REQ-PROG-02`
-  Instructor skill notes after each completed lesson. Learner, parent, and instructor progress views.
-- **T17** Owner and money: `REQ-ROL-01`, `REQ-OWN-02`, `REQ-PAY-UI-01`, `REQ-BILL-01` (and screens for `REQ-PAY-02`, `REQ-PAY-06`, `REQ-PAY-07`)
-  Owner dashboard with income per course, cost per car, first-attempt pass rate, and enquiry conversion (filterable by today, this week, this month). Printable reports. Cash receipt entry screen, instructor payout view, learner/parent payment history, and printable bill page.
-- **T18** Reminders and fleet: `REQ-REM-01`, `REQ-VEH-01` (and screens for `REQ-FLT-01..03`, `REQ-RTO-01..04`)
-  Reminders page and vehicle papers page using D-18 and the 14-day window. Fleet breakdown recovery, RTO stage management, and challan matching screens.
-- **T19** Demo: `REQ-SEED-03`
-  Rebuild seed with 7 AM rush on `DEMO_DATE` (at least 15 learners booked across instructors and cars), one instructor with a lunch block, linked parent, and Car 7 with lessons on `DEMO_DATE` ready for breakdown demo. Update `docs/demo-walkthrough.md` with exact click path per role. Tag `round2-demo`.
+## Full Application (D-30 to D-34 applied)
+- **T11** Foundation: `REQ-NAV-01`, `REQ-SET-03`, `REQ-BKP-01`, `REQ-STAFF-01`, `REQ-UI-02` (existing, verified with new schema/money).
+- **T12** Registration: `REQ-REG-01`, `REQ-REG-02`
+  Registration form on the login page (`pending` learner or parent, duplicate phone -> 409, pending login -> 403). Office approval/rejection queue writes `activity_logs` (non-office -> 403).
+- **T13** Instructor session card: `REQ-SESS-01`
+  Current lesson and next lesson (or "No lesson now.") on instructor dashboard (D-33), tested with fixed IST clock.
+- **T14** Owner panel cleanup: `REQ-OWN-03`
+  Remove calendar links and routes from owner role. `/owner-calendar` returns 404.
+- **T15** Instructor calendar (instructor role only): `REQ-CAL-01`, `REQ-CAL-02`
+  Day and week views, 15-min grid, lunch block add and remove. Lunch blocks reject bookings.
+- **T16** Booking screens: `REQ-BOOK-05`, `REQ-BOOK-06`
+  Office booking with free-slot finder. Learner book, move, and cancel page.
+- **T17** Enquiries, trials, enrolment, documents, signature: `REQ-ENQ-01`, `REQ-ENQ-02`, `REQ-ENR-01`, `REQ-DOC-01`, `REQ-DOC-02`, `REQ-GUA-01`
+  Upload types pdf, jpg, png, max 5 MB. Signature in `static/js/signature.js`.
+- **T18** Progress, money views, reminders, fleet: `REQ-PROG-01`, `REQ-PROG-02`, `REQ-ROL-01`, `REQ-OWN-02`, `REQ-PAY-UI-01`, `REQ-BILL-01`, `REQ-REM-01`, `REQ-VEH-01`
+- **T19** Demo: `REQ-SEED-04` (base `seed.py`), `REQ-SEED-03` (`seed_demo.py` with 7 AM rush on `DEMO_DATE`, lunch block, linked parent, Car 7 breakdown). Update `docs/demo-walkthrough.md`.
 
 ## Deferred
 `REQ-PAY-ONLINE` (Razorpay behind `ONLINE_PAYMENTS_ENABLED = False`).
