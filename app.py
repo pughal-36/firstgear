@@ -1518,22 +1518,23 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             role = g.current_user["role"]
             if role == "instructor":
                 summary = rules.get_instructor_progress_summary(conn, g.current_user["id"])
-                lessons = [
-                    dict(r)
-                    for r in conn.execute(
-                        """
-                        SELECT les.*, lu.name AS learner_name, v.label AS vehicle_label
-                        FROM lessons les
-                        JOIN learners l ON l.id = les.learner_id
-                        JOIN users lu ON lu.id = l.user_id
-                        JOIN vehicles v ON v.id = les.vehicle_id
-                        WHERE les.instructor_id = ?
-                        ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
-                        LIMIT 100
-                        """,
-                        (g.current_user["id"],),
-                    ).fetchall()
-                ]
+                lessons = []
+                for r in conn.execute(
+                    """
+                    SELECT les.*, lu.name AS learner_name, v.label AS vehicle_label
+                    FROM lessons les
+                    JOIN learners l ON l.id = les.learner_id
+                    JOIN users lu ON lu.id = l.user_id
+                    JOIN vehicles v ON v.id = les.vehicle_id
+                    WHERE les.instructor_id = ?
+                    ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+                    LIMIT 100
+                    """,
+                    (g.current_user["id"],),
+                ).fetchall():
+                    item = dict(r)
+                    item["ratings"] = rules.get_lesson_ratings(conn, item["id"])
+                    lessons.append(item)
                 return (
                     render_template(
                         "progress.html",
@@ -1543,6 +1544,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                         lessons=lessons,
                         learner=None,
                         all_learners=[],
+                        skill_list=rules.SKILL_LIST,
                     ),
                     200,
                 )
@@ -1647,6 +1649,14 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @require_role("owner", "office_staff", "instructor")
     def save_skill_notes_route(lesson_id):
         data = request.get_json(silent=True) if request.is_json else request.form
+        ratings = data.get("ratings") if isinstance(data, dict) and "ratings" in data else None
+        if ratings is None:
+            ratings = {}
+            for skill in rules.SKILL_LIST:
+                key = f"rating_{skill.replace(' ', '_')}"
+                val = data.get(key)
+                if val not in (None, ""):
+                    ratings[skill] = val
         limit = g.current_user["id"] if g.current_user["role"] == "instructor" else None
         conn = _get_conn(app)
         try:
@@ -1656,12 +1666,13 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 lesson_id,
                 data.get("skill_notes", ""),
                 instructor_id_limit=limit,
+                ratings=ratings,
             )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Skill notes saved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Skill notes and ratings saved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
         return redirect(url_for("progress_page"))
 
     @app.route("/vehicles")

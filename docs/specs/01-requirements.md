@@ -118,5 +118,5 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-REG-04 | Registration requires documents and signature per D-38. Missing files block submission with a clear message. | Car Learner/Car+Licence require ID+address+photo+signature; Refresher needs ID; Two-Wheeler optional. | Done |
 | REQ-LES-01 | Lesson timeline per course, with the learner's current lesson marked. | Learner and instructor see ordered `lesson_plans` rows with current lesson highlighted. | Draft |
 | REQ-LES-02 | Learner requests an assessment for a lesson. Office sees and closes requests. Each action writes `activity_logs`. | Create & close requests persist rows and write `activity_logs`; wrong role gets 403. | Draft |
-| REQ-PROG-03 | Instructor skill ratings (1 to 5) saved with free-text notes per lesson. | Saves ratings in `lesson_ratings` (CHECK 1–5) for the 5 skills alongside notes. | Draft |
+| REQ-PROG-03 | Instructor skill ratings (1 to 5) saved with free-text notes per lesson. | Saves ratings in `lesson_ratings` (CHECK 1–5) for the 5 skills alongside notes. | Done |
 | REQ-SEED-05 | Demo seed contains no learner logins. Parent demo login has no linked learner until staff link one. | `learner` absent from `DEMO_ACCOUNTS`, `/demo-login/learner` returns 404, base parent has 0 links. | Done |

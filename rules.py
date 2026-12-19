@@ -1699,8 +1699,20 @@ def complete_lesson(conn, actor_id, lesson_id, instructor_id_limit=None):
     return {"ok": True, "status": 200, "lesson": updated}
 
 
-def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit=None):
-    """Save instructor skill notes on a completed lesson (REQ-PROG-01)."""
+SKILL_LIST = ("steering", "reverse parking", "hill start", "clutch", "brake")
+
+
+def get_lesson_ratings(conn, lesson_id):
+    """Return {skill: rating} dict for a lesson (D-41)."""
+    rows = conn.execute(
+        "SELECT skill, rating FROM lesson_ratings WHERE lesson_id = ?",
+        (lesson_id,),
+    ).fetchall()
+    return {row["skill"]: row["rating"] for row in rows}
+
+
+def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit=None, ratings=None):
+    """Save instructor skill notes and optional 1-5 skill ratings on a completed lesson (REQ-PROG-01, REQ-PROG-03)."""
     lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
     if lesson is None:
         return {"ok": False, "status": 404, "error": "Lesson not found"}
@@ -1709,15 +1721,46 @@ def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit
     if lesson["status"] != "completed":
         return {"ok": False, "status": 409, "error": "Skill notes can be added only after a lesson is completed"}
 
+    validated_ratings = {}
+    if ratings:
+        for skill, val in ratings.items():
+            if val in (None, ""):
+                continue
+            skill_norm = str(skill).strip().lower()
+            if skill_norm not in SKILL_LIST:
+                return {"ok": False, "status": 409, "error": f"Unknown skill: {skill}"}
+            try:
+                r_int = int(val)
+            except (TypeError, ValueError):
+                return {"ok": False, "status": 409, "error": f"Invalid rating for {skill_norm}"}
+            if r_int < 1 or r_int > 5:
+                return {"ok": False, "status": 409, "error": "Ratings must be between 1 and 5"}
+            validated_ratings[skill_norm] = r_int
+
     notes_text = (skill_notes or "").strip()
     try:
         conn.execute("UPDATE lessons SET skill_notes = ? WHERE id = ?", (notes_text, lesson_id))
-        log_activity(conn, actor_id, "save_skill_notes", f"lesson_id={lesson_id}")
+        for skill_norm, r_int in validated_ratings.items():
+            conn.execute(
+                """
+                INSERT INTO lesson_ratings (lesson_id, skill, rating)
+                VALUES (?, ?, ?)
+                ON CONFLICT(lesson_id, skill) DO UPDATE SET rating = excluded.rating
+                """,
+                (lesson_id, skill_norm, r_int),
+            )
+        log_activity(
+            conn,
+            actor_id,
+            "save_skill_notes",
+            f"lesson_id={lesson_id} ratings={len(validated_ratings)}",
+        )
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
+    updated["ratings"] = get_lesson_ratings(conn, lesson_id)
     return {"ok": True, "status": 200, "lesson": updated}
 
 
@@ -1769,20 +1812,21 @@ def get_learner_progress(conn, learner_id):
     ).fetchone()
     if learner is None:
         return None
-    lessons = [
-        dict(r)
-        for r in conn.execute(
-            """
-            SELECT les.*, iu.name AS instructor_name, v.label AS vehicle_label
-            FROM lessons les
-            JOIN users iu ON iu.id = les.instructor_id
-            JOIN vehicles v ON v.id = les.vehicle_id
-            WHERE les.learner_id = ?
-            ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
-            """,
-            (learner_id,),
-        ).fetchall()
-    ]
+    lessons = []
+    for r in conn.execute(
+        """
+        SELECT les.*, iu.name AS instructor_name, v.label AS vehicle_label
+        FROM lessons les
+        JOIN users iu ON iu.id = les.instructor_id
+        JOIN vehicles v ON v.id = les.vehicle_id
+        WHERE les.learner_id = ?
+        ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+        """,
+        (learner_id,),
+    ).fetchall():
+        item = dict(r)
+        item["ratings"] = get_lesson_ratings(conn, item["id"])
+        lessons.append(item)
     return {"learner": dict(learner), "lessons": lessons}
 
 

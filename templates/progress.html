@@ -55,9 +55,22 @@
               <button type="submit" class="btn btn-outline-success btn-sm">Mark Completed</button>
             </form>
             {% elif les.status == 'completed' %}
-            <form method="post" action="{{ url_for('save_skill_notes_route', lesson_id=les.id) }}" class="d-flex gap-1 m-0">
-              <input type="text" name="skill_notes" class="form-control form-control-sm" value="{{ les.skill_notes or '' }}" placeholder="Add skill notes...">
-              <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            <form method="post" action="{{ url_for('save_skill_notes_route', lesson_id=les.id) }}" class="m-0">
+              <div class="d-flex gap-1 mb-1">
+                <input type="text" name="skill_notes" class="form-control form-control-sm" value="{{ les.skill_notes or '' }}" placeholder="Add skill notes...">
+                <button type="submit" class="btn btn-primary btn-sm">Save</button>
+              </div>
+              <div class="d-flex flex-wrap gap-1">
+                {% for skill in skill_list %}
+                {% set cur_val = les.ratings.get(skill) if les.ratings else None %}
+                <select name="rating_{{ skill|replace(' ', '_') }}" class="form-select form-select-sm" style="width: auto;" title="{{ skill }}">
+                  <option value="">{{ skill }} (-)</option>
+                  {% for n in range(1, 6) %}
+                  <option value="{{ n }}"{% if cur_val == n %} selected{% endif %}>{{ skill }}: {{ n }}</option>
+                  {% endfor %}
+                </select>
+                {% endfor %}
+              </div>
             </form>
             {% else %}
             <span class="small text-muted">—</span>
@@ -113,7 +126,16 @@
             <td class="small">{{ les.instructor_name }}</td>
             <td class="small">{{ les.vehicle_label }}</td>
             <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
-            <td class="small">{{ les.skill_notes or '—' }}</td>
+            <td class="small">
+              <div>{{ les.skill_notes or '—' }}</div>
+              {% if les.ratings %}
+              <div class="d-flex flex-wrap gap-1 mt-1">
+                {% for skill, score in les.ratings.items() %}
+                <span class="badge text-bg-light border">{{ skill }}: {{ score }}/5</span>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </td>
           </tr>
           {% else %}
           <tr><td colspan="6" class="text-muted text-center small">No lessons yet.</td></tr>
