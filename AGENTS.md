@@ -24,11 +24,19 @@ FirstGear Driving School Management System. Offline-first, solo build, 24-hour h
 - Features outside `docs/specs/` (for example, live Razorpay, SMS, WhatsApp, e-signature capture)
 - Inventing fees, GST rates, names, phone numbers, registration numbers, or dates
 
-## Process rules
-1. Implement one REQ at a time. Each REQ needs a passing `unittest`.
-2. Mark a REQ `Done` in `01-requirements.md` only when every acceptance criterion passes.
-3. Log every decision you make in `06-decision-log.md`, with the date and reason.
-4. After each task, stop and report: files changed, tests run, and results. Wait for approval before the next task.
+## Process rules (turbo mode)
+1. Run tasks from docs/specs/05-tasks.md in order, T0 to T9, without waiting for approval between tasks.
+2. For each task: write the unittest tests first, write the code, run all tests, commit on main, push to origin main, then go to the next task.
+3. Mark a REQ `Done` in 01-requirements.md only when its acceptance criteria pass.
+4. Log every decision in 06-decision-log.md with the date and reason.
+5. STOP and report only when one of these happens:
+   a. A test still fails after 2 fix attempts.
+   b. A value marked OPEN or "To confirm" is needed to finish the task. Do not guess. Use a placeholder only where the spec allows it.
+   c. A requirement conflicts with another spec, or needs a new dependency.
+   d. git push fails.
+   e. An action would delete data, force-push, or rewrite history.
+6. When you stop, report: task ID, failing test names and output, the question, and what you have already completed.
+7. After T9, report the final `git log --oneline` and tag `round2-demo` only after I approve.
 
 ## Code rules
 - Every state change (booking, cancel, reassign, payment) runs in one transaction and writes a row to `activity_logs`.

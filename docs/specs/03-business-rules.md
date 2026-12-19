@@ -2,6 +2,10 @@
 
 Each rule is one plain function in `rules.py` with unit tests. Rules are written in plain English here.
 
+- GST = ROUND(school_fee × GST_RATE, 2), where GST_RATE = 0.18 (from config.py).
+- GST base is `school_fee` only. `govt_rto_fee` is never taxed.
+- Total due = school_fee + gst_amount + govt_rto_fee. Each stays in its own column.
+
 ## Booking
 - A slot is `[start_time, end_time)` on one date.
 - Two slots overlap when `new_start < existing_end` AND `new_end > existing_start`.

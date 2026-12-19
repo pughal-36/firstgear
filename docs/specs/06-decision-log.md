@@ -16,6 +16,7 @@
 | D-12 | Step 1 | Car + Licence = 20 lessons, same as Car Learner | Assumed from "everything in Car Learner" | To confirm |
 | D-13 | T0 | Bootstrap SHA256 values: `bootstrap.min.css` = `3C8F27E6009CCFD710A905E6DCF12D0EE3C6F2AC7DA05B0572D3E0D12E736FC8`, `bootstrap.bundle.min.js` = `0833B2E9C3A26C258476C46266E6877FC75218625162E0460BE9A3A098A61C6C` (Bootstrap v5.3.3) | Verified locally for offline setup | Done |
 | D-14 | T0 | Stage 'failed' → 'ready_for_test' allowed for retest | From PDF retest rule | Locked |
+| D-15 | Step 2 | GST 18% on school fee only | Owner's rate. Owner to confirm with an accountant whether course fees are GST-inclusive or exclusive. | To confirm |
 
 ## Open items (do not build until answered)
 1. GST rate per course.
