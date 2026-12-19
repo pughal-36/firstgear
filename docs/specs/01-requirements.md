@@ -120,3 +120,5 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | REQ-LES-02 | Learner requests an assessment for a lesson. Office sees and closes requests. Each action writes `activity_logs`. | Create & close requests persist rows and write `activity_logs`; wrong role gets 403. | Done |
 | REQ-PROG-03 | Instructor skill ratings (1 to 5) saved with free-text notes per lesson. | Saves ratings in `lesson_ratings` (CHECK 1–5) for the 5 skills alongside notes. | Done |
 | REQ-SEED-05 | Demo seed contains no learner logins. Parent demo login has no linked learner until staff link one. | `learner` absent from `DEMO_ACCOUNTS`, `/demo-login/learner` returns 404, base parent has 0 links. | Done |
+| REQ-CLK-01 | Every mutating `rules.py` function accepts `clock=None` and uses it for all timestamps. | With a demo clock set to `2026-12-21 06:00`, a cancellation and a payment record show that date in `activity_logs`. | Draft |
+| REQ-CLK-02 | `app.py` passes the demo clock to every mutating call. | Calling `/book` with the demo clock active writes `activity_logs.created_at` using the demo date. | Draft |

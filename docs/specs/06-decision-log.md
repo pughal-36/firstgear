@@ -47,6 +47,10 @@
 | D-50 | Group 1 | Approval requires `docs_verified`. `assigned_instructor_id` is required for ALL learners before the learner's first booking, not before approval. | Enforces document check at approval without blocking unassigned learners (`GAP-03`) | Locked |
 | D-51 | Group 1 | Demo clock passed as `clock=` through every mutating function in `rules.py` to `log_activity()` and `paid_at`. Clock stays in memory. | Ensures consistent IST demo timestamps across logs and payments (`GAP-06`, scheduled next group) | Locked |
 | D-52 | Group 1 | Course `"Scooter Learner"` renamed to `"Two-Wheeler"` in `seed.py`, schema, and templates. | Matches brief terminology cleanly (`GAP-02`) | Locked |
+| D-53 | Group 2 | Demo clock is passed as `clock=` from `app.py` into every mutating function in `rules.py`, which passes it to `log_activity()` and to the `paid_at` / `created_at` timestamps. Without a `clock` argument, functions use `today_ist()` (`Asia/Kolkata`). | Keeps all timestamps consistent under fixed IST demo clock (`REQ-CLK-01`, `REQ-CLK-02`, `GAP-06`) | Locked |
+| D-54 | Group 2 | Seeds use `rules.today_ist()`, never `date.today()` (`GAP-07`). | Ensures deterministic IST seed dates regardless of host timezone | Locked |
+| D-55 | Group 2 | All SQL uses static strings or `?` placeholders. Column names are never built with f-strings. Use two static SQL statements instead (`GAP-09`). | Eliminates dynamic SQL construction (`_has_overlap`) | Locked |
+| D-56 | Group 2 | An unlinked parent gets HTTP 200 with an empty-state message on `/my/payments`, matching `/my/lessons` and `/progress` (`GAP-05`). | Consistent empty-state UX for parents without linked learners | Locked |
 
 ## Open items (do not build until answered)
 1. GST rate per course.
