@@ -35,6 +35,7 @@ def _get_nav_links(role):
     if role == "owner":
         links.extend(
             [
+                {"label": "Bookings", "url": "/bookings"},
                 {"label": "Calendar", "url": "/calendar"},
                 {"label": "Owner", "url": "/owner"},
                 {"label": "Staff", "url": "/staff"},
@@ -42,9 +43,18 @@ def _get_nav_links(role):
             ]
         )
     elif role == "office_staff":
-        links.append({"label": "Calendar", "url": "/calendar"})
+        links.extend(
+            [
+                {"label": "Bookings", "url": "/bookings"},
+                {"label": "Calendar", "url": "/calendar"},
+            ]
+        )
     elif role == "instructor":
         links.append({"label": "Calendar", "url": "/calendar"})
+    elif role == "learner":
+        links.append({"label": "My Lessons", "url": "/my/lessons"})
+    elif role == "parent":
+        links.append({"label": "Lessons", "url": "/my/lessons"})
     return links
 
 
@@ -240,12 +250,17 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @require_role("owner", "office_staff", "learner")
     def create_lesson():
         data = request.get_json(silent=True) if request.is_json else request.form
+        learner_id = int(data["learner_id"])
         conn = _get_conn(app)
         try:
+            if g.current_user["role"] == "learner":
+                own_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
+                if learner_id != own_id:
+                    return jsonify({"ok": False, "error": "Forbidden"}), 403
             res = rules.book_lesson(
                 conn,
                 actor_id=g.current_user["id"],
-                learner_id=int(data["learner_id"]),
+                learner_id=learner_id,
                 instructor_id=int(data["instructor_id"]),
                 vehicle_id=int(data["vehicle_id"]),
                 lesson_date=data["lesson_date"],
@@ -255,17 +270,34 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             )
         finally:
             conn.close()
-        return jsonify(res), res["status"]
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Lesson booked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
 
     @app.route("/lessons/<int:lesson_id>/cancel", methods=["POST"])
     @require_role("owner", "office_staff", "learner")
     def cancel_lesson_route(lesson_id):
         conn = _get_conn(app)
         try:
-            res = rules.cancel_lesson(conn, actor_id=g.current_user["id"], lesson_id=lesson_id)
+            if g.current_user["role"] == "learner":
+                lesson = conn.execute("SELECT learner_id FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+                own_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
+                if lesson is None:
+                    return jsonify({"ok": False, "error": "Lesson not found"}), 404
+                if lesson["learner_id"] != own_id:
+                    return jsonify({"ok": False, "error": "Forbidden"}), 403
+            res = rules.cancel_lesson(conn, actor_id=g.current_user["id"], lesson_id=lesson_id, clock=app.config["CLOCK"])
         finally:
             conn.close()
-        return jsonify(res), res["status"]
+        if _wants_json():
+            return jsonify(res), res["status"]
+        if res["ok"]:
+            label = "cancelled (slot freed & lesson restored)" if res["restored"] else "cancelled late (slot kept)"
+            flash(f"Lesson {label}.", "info")
+        else:
+            flash(res["error"], "danger")
+        return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
 
     @app.route("/vehicles/<int:vehicle_id>/breakdown", methods=["POST"])
     @require_role("owner", "office_staff")
@@ -553,7 +585,222 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             )
         return redirect(url_for("calendar_page"))
 
+    @app.route("/bookings", methods=["GET", "POST"])
+    @require_role("owner", "office_staff")
+    def bookings_page():
+        conn = _get_conn(app)
+        try:
+            if request.method == "POST":
+                data = request.get_json(silent=True) if request.is_json else request.form
+                res = rules.book_lesson(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    learner_id=int(data["learner_id"]),
+                    instructor_id=int(data["instructor_id"]),
+                    vehicle_id=int(data["vehicle_id"]),
+                    lesson_date=data["lesson_date"],
+                    start_time=data["start_time"],
+                    lesson_type=data.get("lesson_type", "driving"),
+                    prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+                )
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if res["ok"]:
+                    extra = f" (Extra lesson fee ₹{int(res['extra_fee'])})" if res.get("extra_fee") else ""
+                    flash(
+                        f"Booked {res['lesson']['lesson_date']} {res['lesson']['start_time']}-{res['lesson']['end_time']}{extra}.",
+                        "success",
+                    )
+                else:
+                    flash(res["error"], "danger")
+                return redirect(url_for("bookings_page", date=data.get("lesson_date")))
+
+            selected_date = request.args.get("date") or rules.today_ist(app.config["CLOCK"])
+            courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+            learners = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT l.*, u.name, u.phone, c.name AS course_name, c.lesson_minutes, c.vehicle_type
+                    FROM learners l
+                    JOIN users u ON u.id = l.user_id
+                    JOIN courses c ON c.id = l.course_id
+                    ORDER BY l.id
+                    """
+                ).fetchall()
+            ]
+            req_course = request.args.get("course_id")
+            course_id = int(req_course) if req_course and req_course.isdigit() else (courses[0]["id"] if courses else None)
+            female_only = request.args.get("female_only") in ("1", "true", "yes", "on")
+            free_slots = (
+                rules.find_free_slots(conn, selected_date, course_id, female_only=female_only)
+                if course_id
+                else []
+            )
+            instructors = rules.list_available_instructors(conn, female_only=female_only)
+            vehicles = [dict(r) for r in conn.execute("SELECT * FROM vehicles ORDER BY id").fetchall()]
+            lessons = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT les.*, lu.name AS learner_name, iu.name AS instructor_name, v.label AS vehicle_label
+                    FROM lessons les
+                    JOIN learners l ON l.id = les.learner_id
+                    JOIN users lu ON lu.id = l.user_id
+                    JOIN users iu ON iu.id = les.instructor_id
+                    JOIN vehicles v ON v.id = les.vehicle_id
+                    WHERE les.lesson_date >= ?
+                    ORDER BY les.lesson_date, les.start_time, les.id
+                    LIMIT 100
+                    """,
+                    (selected_date,),
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+
+        return (
+            render_template(
+                "bookings.html",
+                user=g.current_user,
+                selected_date=selected_date,
+                selected_course_id=course_id,
+                female_only=female_only,
+                courses=courses,
+                learners=learners,
+                instructors=instructors,
+                vehicles=vehicles,
+                free_slots=free_slots,
+                lessons=lessons,
+            ),
+            200,
+        )
+
+    @app.route("/my/lessons")
+    @require_role("learner", "parent")
+    def my_lessons_page():
+        conn = _get_conn(app)
+        try:
+            learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
+            if learner_id is None:
+                return render_template("my_lessons.html", user=g.current_user, learner=None, lessons=[], free_slots=[], selected_date=rules.today_ist(app.config["CLOCK"]), read_only=True), 200
+            return _render_learner_lessons(conn, app, learner_id, read_only=(g.current_user["role"] == "parent"))
+        finally:
+            conn.close()
+
+    @app.route("/learners/<int:learner_id>/lessons")
+    @require_role("owner", "office_staff", "learner", "parent")
+    def learner_lessons_page(learner_id):
+        conn = _get_conn(app)
+        try:
+            if not rules.can_access_learner(conn, g.current_user, learner_id):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+            learner_exists = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+            if learner_exists is None:
+                return render_template("error.html", code=404, message="Learner not found."), 404
+            return _render_learner_lessons(conn, app, learner_id, read_only=(g.current_user["role"] == "parent"))
+        finally:
+            conn.close()
+
+    @app.route("/my/lessons/book", methods=["POST"])
+    @require_role("learner")
+    def learner_book_own_lesson():
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
+            if learner_id is None:
+                return jsonify({"ok": False, "error": "Learner profile not found"}), 404
+            res = rules.book_lesson(
+                conn,
+                actor_id=g.current_user["id"],
+                learner_id=learner_id,
+                instructor_id=int(data["instructor_id"]),
+                vehicle_id=int(data["vehicle_id"]),
+                lesson_date=data["lesson_date"],
+                start_time=data["start_time"],
+                lesson_type=data.get("lesson_type", "driving"),
+                prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Lesson booked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("my_lessons_page", date=data.get("lesson_date")))
+
+    @app.route("/lessons/<int:lesson_id>/move", methods=["POST"])
+    @require_role("owner", "office_staff", "learner")
+    def move_lesson_route(lesson_id):
+        data = request.get_json(silent=True) if request.is_json else request.form
+        conn = _get_conn(app)
+        try:
+            learner_limit = (
+                rules.get_primary_learner_id_for_user(conn, g.current_user)
+                if g.current_user["role"] == "learner"
+                else None
+            )
+            res = rules.move_lesson(
+                conn,
+                actor_id=g.current_user["id"],
+                lesson_id=lesson_id,
+                new_date=data["new_date"],
+                new_start_time=data["new_start_time"],
+                new_instructor_id=data.get("new_instructor_id") or None,
+                new_vehicle_id=data.get("new_vehicle_id") or None,
+                learner_id_limit=learner_limit,
+            )
+        finally:
+            conn.close()
+        if _wants_json():
+            return jsonify(res), res["status"]
+        flash("Lesson moved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
+
     return app
+
+
+def _render_learner_lessons(conn, app, learner_id, read_only=False):
+    learner = conn.execute(
+        """
+        SELECT l.*, u.name, c.name AS course_name, c.lesson_minutes, c.vehicle_type
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.id = ?
+        """,
+        (learner_id,),
+    ).fetchone()
+    selected_date = request.args.get("date") or rules.today_ist(app.config["CLOCK"])
+    female_only = bool(learner["prefer_female_instructor"]) or request.args.get("female_only") in ("1", "true", "yes", "on")
+    free_slots = rules.find_free_slots(conn, selected_date, learner["course_id"], female_only=female_only) if not read_only else []
+    lessons = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT les.*, iu.name AS instructor_name, v.label AS vehicle_label
+            FROM lessons les
+            JOIN users iu ON iu.id = les.instructor_id
+            JOIN vehicles v ON v.id = les.vehicle_id
+            WHERE les.learner_id = ?
+            ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+            """,
+            (learner_id,),
+        ).fetchall()
+    ]
+    return (
+        render_template(
+            "my_lessons.html",
+            user=g.current_user,
+            learner=dict(learner),
+            lessons=lessons,
+            free_slots=free_slots,
+            selected_date=selected_date,
+            female_only=female_only,
+            read_only=read_only,
+        ),
+        200,
+    )
 
 
 app = create_app()

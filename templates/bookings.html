@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Bookings &amp; Free-Slot Finder — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Bookings &amp; Free-Slot Finder</h1>
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Find Free Slots</div>
+  <div class="card-body">
+    <form method="get" action="{{ url_for('bookings_page') }}" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <label for="date" class="form-label small mb-1">Date</label>
+        <input type="date" id="date" name="date" class="form-control form-control-sm" value="{{ selected_date }}">
+      </div>
+      <div class="col-auto">
+        <label for="course_id" class="form-label small mb-1">Course</label>
+        <select id="course_id" name="course_id" class="form-select form-select-sm">
+          {% for c in courses %}
+          <option value="{{ c.id }}"{% if selected_course_id == c.id %} selected{% endif %}>{{ c.name }} ({{ c.lesson_minutes }} min)</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <div class="form-check mb-1">
+          <input class="form-check-input" type="checkbox" id="female_only" name="female_only" value="1"{% if female_only %} checked{% endif %}>
+          <label class="form-check-label small" for="female_only">Female instructor only</label>
+        </div>
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-primary btn-sm">Find Slots</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-5">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Manual Booking</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('bookings_page') }}">
+          <div class="mb-2">
+            <label for="learner_id" class="form-label small mb-1">Learner</label>
+            <select id="learner_id" name="learner_id" class="form-select form-select-sm" required>
+              {% for l in learners %}
+              <option value="{{ l.id }}">{{ l.name }} — {{ l.course_name }} (rem: {{ l.remaining_lessons if l.remaining_lessons is not none else 'N/A' }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label for="instructor_id" class="form-label small mb-1">Instructor</label>
+            <select id="instructor_id" name="instructor_id" class="form-select form-select-sm" required>
+              {% for inst in instructors %}
+              <option value="{{ inst.id }}">{{ inst.name }} ({{ inst.gender or '-' }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label for="vehicle_id" class="form-label small mb-1">Vehicle</label>
+            <select id="vehicle_id" name="vehicle_id" class="form-select form-select-sm" required>
+              {% for v in vehicles %}
+              <option value="{{ v.id }}"{% if v.status != 'active' %} disabled{% endif %}>{{ v.label }} ({{ v.vehicle_type }}, {{ v.status }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="lesson_date" class="form-label small mb-1">Date</label>
+              <input type="date" id="lesson_date" name="lesson_date" class="form-control form-control-sm" value="{{ selected_date }}" required>
+            </div>
+            <div class="col-6">
+              <label for="start_time" class="form-label small mb-1">Start time</label>
+              <input type="time" id="start_time" name="start_time" class="form-control form-control-sm" value="07:00" step="900" required>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label for="lesson_type" class="form-label small mb-1">Lesson type</label>
+            <select id="lesson_type" name="lesson_type" class="form-select form-select-sm">
+              <option value="driving">Driving</option>
+              <option value="simulator">Simulator</option>
+              <option value="refresher">Refresher</option>
+              <option value="trial">Trial</option>
+              <option value="extra">Extra</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-success btn-sm w-100">Book Lesson</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Free Slots on {{ selected_date }} ({{ free_slots|length }})</div>
+      <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+        <table class="table table-sm table-striped mb-0 align-middle">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Instructor</th>
+              <th>Vehicle</th>
+              <th>Quick Book</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in free_slots %}
+            <tr>
+              <td class="small fw-semibold">{{ s.start_time }}–{{ s.end_time }}</td>
+              <td class="small">{{ s.instructor_name }} ({{ s.instructor_gender or '-' }})</td>
+              <td class="small">{{ s.vehicle_label }}</td>
+              <td>
+                <form method="post" action="{{ url_for('bookings_page') }}" class="d-flex gap-1 m-0">
+                  <input type="hidden" name="instructor_id" value="{{ s.instructor_id }}">
+                  <input type="hidden" name="vehicle_id" value="{{ s.vehicle_id }}">
+                  <input type="hidden" name="lesson_date" value="{{ s.lesson_date }}">
+                  <input type="hidden" name="start_time" value="{{ s.start_time }}">
+                  <select name="learner_id" class="form-select form-select-sm" style="width: 130px;">
+                    {% for l in learners %}
+                    <option value="{{ l.id }}">{{ l.name }}</option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit" class="btn btn-outline-success btn-sm">Book</button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-muted text-center small">No free slots match these filters.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Lessons from {{ selected_date }}</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Time</th>
+          <th>Learner</th>
+          <th>Instructor</th>
+          <th>Vehicle</th>
+          <th>Type</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for les in lessons %}
+        <tr>
+          <td class="small">{{ les.lesson_date }}</td>
+          <td class="small">{{ les.start_time }}–{{ les.end_time }}</td>
+          <td class="small">{{ les.learner_name }}</td>
+          <td class="small">{{ les.instructor_name }}</td>
+          <td class="small">{{ les.vehicle_label }}</td>
+          <td class="small">{{ les.lesson_type }}{% if les.is_extra %} <span class="badge text-bg-warning">extra</span>{% endif %}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
+          <td>
+            {% if les.status == 'booked' %}
+            <form method="post" action="{{ url_for('cancel_lesson_route', lesson_id=les.id) }}" class="m-0 d-inline">
+              <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-muted text-center small">No lessons booked.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

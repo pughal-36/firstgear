@@ -17,12 +17,12 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-BOOK-01 | Reject overlapping lessons for the same instructor or vehicle. | Overlap returns 409 and writes no row. A free slot creates one lesson row. | Partial (missing booking screen; API only) |
-| REQ-BOOK-02 | Lessons only between 06:00 and 20:00, and within instructor shift. | Outside those hours returns 409. | Partial (missing booking screen; API only) |
-| REQ-BOOK-03 | Optional female-instructor filter on booking. | With the flag set, only instructors with gender `female` are offered. | Partial (missing booking screen; API only) |
-| REQ-BOOK-04 | Lesson length follows the course. | Car = 45 min, scooter = 30 min, Refresher = 60 min. | Partial (missing booking screen; API only) |
-| REQ-BOOK-05 | Learner screen: learner books, moves and cancels own lessons with the same rules as office booking (D-26). | Learner gets 200 on own screen, cannot edit other learners (403), rules match office booking. | Draft |
-| REQ-BOOK-06 | Free-slot finder: pick date, course and optional female-instructor filter; the page lists free slots that pass every booking rule. | Lists only slots within shift, free of lesson overlap and lunch blocks, matching gender filter. | Draft |
+| REQ-BOOK-01 | Reject overlapping lessons for the same instructor or vehicle. | Overlap returns 409 and writes no row. A free slot creates one lesson row. | Done |
+| REQ-BOOK-02 | Lessons only between 06:00 and 20:00, and within instructor shift. | Outside those hours returns 409. | Done |
+| REQ-BOOK-03 | Optional female-instructor filter on booking. | With the flag set, only instructors with gender `female` are offered. | Done |
+| REQ-BOOK-04 | Lesson length follows the course. | Car = 45 min, scooter = 30 min, Refresher = 60 min. | Done |
+| REQ-BOOK-05 | Learner screen: learner books, moves and cancels own lessons with the same rules as office booking (D-26). | Learner gets 200 on own screen, cannot edit other learners (403), rules match office booking. | Done |
+| REQ-BOOK-06 | Free-slot finder: pick date, course and optional female-instructor filter; the page lists free slots that pass every booking rule. | Lists only slots within shift, free of lesson overlap and lunch blocks, matching gender filter. | Done |
 | REQ-CAL-01 | Instructor calendar: day and week views showing shift, booked lessons, lunch blocks and free 15-minute slots. | Day and week views render 15-min grid with Bootstrap utility classes; wrong role gets 403. | Done |
 | REQ-CAL-02 | Lunch block: instructor or office staff marks and removes a 60-minute lunch block inside the instructor's shift. Lunch blocks stop bookings. | Block outside shift returns 409. Booking overlapping lunch block returns 409. Remove frees slots. | Done |
 
@@ -30,11 +30,11 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| REQ-CNT-01 | A booked driving or simulator lesson uses one remaining lesson. | `remaining_lessons` drops by 1 on booking. | Partial (missing booking screen; API only) |
-| REQ-CNT-02 | Cancel 3 or more hours before start. | Status `cancelled`, slot free, `remaining_lessons` restored. | Partial (missing lesson cancel screen; API only) |
-| REQ-CNT-03 | Cancel under 3 hours before start. | Status `cancelled_late`, slot kept, `remaining_lessons` stays decremented. | Partial (missing lesson cancel screen; API only) |
-| REQ-CNT-04 | Booking with `remaining_lessons = 0` creates an extra lesson. | `is_extra = 1`, `lesson_type = 'extra'`, fee ₹450 recorded. | Partial (missing booking screen; API only) |
-| REQ-CNT-05 | Simulator sessions are counted within the 20 lessons. | Simulator booking decrements the count like a driving lesson. | Partial (missing booking screen; API only) |
+| REQ-CNT-01 | A booked driving or simulator lesson uses one remaining lesson. | `remaining_lessons` drops by 1 on booking. | Done |
+| REQ-CNT-02 | Cancel 3 or more hours before start. | Status `cancelled`, slot free, `remaining_lessons` restored. | Done |
+| REQ-CNT-03 | Cancel under 3 hours before start. | Status `cancelled_late`, slot kept, `remaining_lessons` stays decremented. | Done |
+| REQ-CNT-04 | Booking with `remaining_lessons = 0` creates an extra lesson. | `is_extra = 1`, `lesson_type = 'extra'`, fee ₹450 recorded. | Done |
+| REQ-CNT-05 | Simulator sessions are counted within the 20 lessons. | Simulator booking decrements the count like a driving lesson. | Done |
 
 ## Enquiries, trials, enrolment, documents, and guardians
 

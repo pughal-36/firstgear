@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}{% if read_only %}Learner Lessons{% else %}My Lessons{% endif %} — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">{% if read_only %}Linked Learner Lessons{% else %}My Lessons{% endif %}</h1>
+
+{% if not learner %}
+<div class="alert alert-info">No learner profile is linked to this account yet.</div>
+{% else %}
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="card shadow-sm"><div class="card-body py-2">
+      <div class="text-muted small">Learner</div>
+      <div class="fw-semibold">{{ learner.name }}</div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="card shadow-sm"><div class="card-body py-2">
+      <div class="text-muted small">Course</div>
+      <div class="fw-semibold">{{ learner.course_name }} ({{ learner.lesson_minutes }} min)</div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="card shadow-sm"><div class="card-body py-2">
+      <div class="text-muted small">Remaining Lessons</div>
+      <div class="fw-semibold">{% if learner.remaining_lessons is not none %}{{ learner.remaining_lessons }} / {{ learner.total_lessons }}{% else %}Pay per lesson{% endif %}</div>
+    </div></div>
+  </div>
+</div>
+
+{% if not read_only %}
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Book a Free Slot</div>
+  <div class="card-body">
+    <form method="get" action="{{ url_for('my_lessons_page') }}" class="row g-2 align-items-end mb-3">
+      <div class="col-auto">
+        <label for="date" class="form-label small mb-1">Date</label>
+        <input type="date" id="date" name="date" class="form-control form-control-sm" value="{{ selected_date }}">
+      </div>
+      <div class="col-auto">
+        <div class="form-check mb-1">
+          <input class="form-check-input" type="checkbox" id="female_only" name="female_only" value="1"{% if female_only %} checked{% endif %}>
+          <label class="form-check-label small" for="female_only">Female instructor only</label>
+        </div>
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-primary btn-sm">Find Slots</button>
+      </div>
+    </form>
+
+    <div class="table-responsive" style="max-height: 260px; overflow-y: auto;">
+      <table class="table table-sm table-striped mb-0 align-middle">
+        <thead><tr><th>Time</th><th>Instructor</th><th>Vehicle</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for s in free_slots %}
+          <tr>
+            <td class="small fw-semibold">{{ s.start_time }}–{{ s.end_time }}</td>
+            <td class="small">{{ s.instructor_name }} ({{ s.instructor_gender or '-' }})</td>
+            <td class="small">{{ s.vehicle_label }}</td>
+            <td>
+              <form method="post" action="{{ url_for('learner_book_own_lesson') }}" class="m-0">
+                <input type="hidden" name="instructor_id" value="{{ s.instructor_id }}">
+                <input type="hidden" name="vehicle_id" value="{{ s.vehicle_id }}">
+                <input type="hidden" name="lesson_date" value="{{ s.lesson_date }}">
+                <input type="hidden" name="start_time" value="{{ s.start_time }}">
+                <input type="hidden" name="lesson_type" value="driving">
+                <button type="submit" class="btn btn-outline-success btn-sm">Book</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="text-muted text-center small">No free slots found on {{ selected_date }}.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Scheduled Lessons</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Time</th>
+          <th>Instructor</th>
+          <th>Vehicle</th>
+          <th>Type</th>
+          <th>Status</th>
+          {% if not read_only %}<th>Manage</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for les in lessons %}
+        <tr>
+          <td class="small">{{ les.lesson_date }}</td>
+          <td class="small">{{ les.start_time }}–{{ les.end_time }}</td>
+          <td class="small">{{ les.instructor_name }}</td>
+          <td class="small">{{ les.vehicle_label }}</td>
+          <td class="small">{{ les.lesson_type }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
+          {% if not read_only %}
+          <td>
+            {% if les.status == 'booked' %}
+            <div class="d-flex flex-wrap gap-1 align-items-center">
+              <form method="post" action="{{ url_for('move_lesson_route', lesson_id=les.id) }}" class="d-flex gap-1 m-0">
+                <input type="date" name="new_date" class="form-control form-control-sm" value="{{ les.lesson_date }}" style="width: 135px;" required>
+                <input type="time" name="new_start_time" class="form-control form-control-sm" value="{{ les.start_time }}" step="900" style="width: 100px;" required>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Move</button>
+              </form>
+              <form method="post" action="{{ url_for('cancel_lesson_route', lesson_id=les.id) }}" class="m-0">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+              </form>
+            </div>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{% if read_only %}6{% else %}7{% endif %}" class="text-muted text-center small">No lessons yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

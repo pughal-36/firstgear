@@ -1082,3 +1082,191 @@ def build_instructor_week_grid(conn, instructor_id, start_date_str):
         day_data["weekday"] = (start + timedelta(days=offset)).strftime("%a")
         days.append(day_data)
     return days
+
+
+def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60):
+    """List free start slots matching operating hours, shifts, blocks, vehicle type, and gender."""
+    course = conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone()
+    if course is None:
+        return []
+
+    duration = course["lesson_minutes"]
+    v_type = course["vehicle_type"]
+
+    if female_only:
+        instructors = conn.execute(
+            "SELECT id, name, gender FROM users WHERE role = 'instructor' AND gender = 'female' ORDER BY id"
+        ).fetchall()
+    else:
+        instructors = conn.execute(
+            "SELECT id, name, gender FROM users WHERE role = 'instructor' ORDER BY id"
+        ).fetchall()
+
+    if v_type is not None:
+        vehicles = conn.execute(
+            "SELECT id, label, vehicle_type FROM vehicles WHERE status = 'active' AND vehicle_type = ? ORDER BY id",
+            (v_type,),
+        ).fetchall()
+    else:
+        vehicles = conn.execute(
+            "SELECT id, label, vehicle_type FROM vehicles WHERE status = 'active' ORDER BY id"
+        ).fetchall()
+
+    if not instructors or not vehicles:
+        return []
+
+    shifts_by_inst = {}
+    for row in conn.execute(
+        "SELECT instructor_id, shift FROM instructor_shifts WHERE shift_date = ?", (lesson_date,)
+    ).fetchall():
+        shifts_by_inst.setdefault(row["instructor_id"], []).append(row["shift"])
+
+    blocks_by_inst = {}
+    for row in conn.execute(
+        "SELECT instructor_id, start_time, end_time FROM instructor_blocks WHERE block_date = ?",
+        (lesson_date,),
+    ).fetchall():
+        blocks_by_inst.setdefault(row["instructor_id"], []).append((row["start_time"], row["end_time"]))
+
+    inst_busy = {}
+    veh_busy = {}
+    for row in conn.execute(
+        "SELECT instructor_id, vehicle_id, start_time, end_time FROM lessons WHERE lesson_date = ? AND status != 'cancelled'",
+        (lesson_date,),
+    ).fetchall():
+        inst_busy.setdefault(row["instructor_id"], []).append((row["start_time"], row["end_time"]))
+        veh_busy.setdefault(row["vehicle_id"], []).append((row["start_time"], row["end_time"]))
+
+    op_start = _to_minutes(config.OPERATING_START)
+    op_end = _to_minutes(config.OPERATING_END)
+    step = config.SLOT_STEP_MINUTES
+
+    free = []
+    cur = op_start
+    while cur + duration <= op_end:
+        s_str = f"{cur // 60:02d}:{cur % 60:02d}"
+        e_min = cur + duration
+        e_str = f"{e_min // 60:02d}:{e_min % 60:02d}"
+
+        for inst in instructors:
+            i_id = inst["id"]
+            i_shifts = shifts_by_inst.get(i_id, [])
+            if not any(
+                cur >= _to_minutes(config.SHIFT_WINDOWS[sh][0]) and e_min <= _to_minutes(config.SHIFT_WINDOWS[sh][1])
+                for sh in i_shifts
+            ):
+                continue
+            if any(slots_overlap(s_str, e_str, bs, be) for bs, be in blocks_by_inst.get(i_id, [])):
+                continue
+            if any(slots_overlap(s_str, e_str, ls, le) for ls, le in inst_busy.get(i_id, [])):
+                continue
+
+            chosen_vehicle = next(
+                (
+                    v
+                    for v in vehicles
+                    if not any(slots_overlap(s_str, e_str, ls, le) for ls, le in veh_busy.get(v["id"], []))
+                ),
+                None,
+            )
+            if chosen_vehicle is None:
+                continue
+
+            free.append(
+                {
+                    "lesson_date": lesson_date,
+                    "start_time": s_str,
+                    "end_time": e_str,
+                    "instructor_id": i_id,
+                    "instructor_name": inst["name"],
+                    "instructor_gender": inst["gender"],
+                    "vehicle_id": chosen_vehicle["id"],
+                    "vehicle_label": chosen_vehicle["label"],
+                }
+            )
+            if len(free) >= limit:
+                return free
+        cur += step
+    return free
+
+
+def move_lesson(
+    conn,
+    actor_id,
+    lesson_id,
+    new_date,
+    new_start_time,
+    new_instructor_id=None,
+    new_vehicle_id=None,
+    learner_id_limit=None,
+):
+    """Move an existing booked lesson to a new date/time/instructor/vehicle with all booking checks."""
+    lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+    if lesson is None:
+        return {"ok": False, "status": 404, "error": "Lesson not found"}
+    if learner_id_limit is not None and lesson["learner_id"] != learner_id_limit:
+        return {"ok": False, "status": 403, "error": "You can move only your own lessons"}
+    if lesson["status"] != "booked":
+        return {"ok": False, "status": 409, "error": "Only booked lessons can be moved"}
+
+    learner = conn.execute(
+        """
+        SELECT l.*, c.lesson_minutes, c.vehicle_type AS course_vehicle_type
+        FROM learners l
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.id = ?
+        """,
+        (lesson["learner_id"],),
+    ).fetchone()
+    target_inst_id = int(new_instructor_id) if new_instructor_id else lesson["instructor_id"]
+    target_veh_id = int(new_vehicle_id) if new_vehicle_id else lesson["vehicle_id"]
+
+    instructor = conn.execute(
+        "SELECT id, gender FROM users WHERE id = ? AND role = 'instructor'",
+        (target_inst_id,),
+    ).fetchone()
+    if instructor is None:
+        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    if learner["prefer_female_instructor"] and instructor["gender"] != "female":
+        return {"ok": False, "status": 409, "error": "Female instructor required for this learner"}
+
+    vehicle = conn.execute("SELECT id, vehicle_type, status FROM vehicles WHERE id = ?", (target_veh_id,)).fetchone()
+    if vehicle is None or vehicle["status"] != "active":
+        return {"ok": False, "status": 409, "error": "Vehicle is not available"}
+    if learner["course_vehicle_type"] is not None and vehicle["vehicle_type"] != learner["course_vehicle_type"]:
+        return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
+
+    new_end_time = compute_end_time(new_start_time, learner["lesson_minutes"])
+    if not _check_operating_hours(new_start_time, new_end_time):
+        return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
+    if not _check_instructor_shift(conn, target_inst_id, new_date, new_start_time, new_end_time):
+        return {"ok": False, "status": 409, "error": "Lesson is outside instructor shift"}
+    if _has_block_overlap(conn, target_inst_id, new_date, new_start_time, new_end_time):
+        return {"ok": False, "status": 409, "error": "Instructor is blocked in this slot"}
+    if _has_overlap(conn, "instructor_id", target_inst_id, new_date, new_start_time, new_end_time, exclude_lesson_id=lesson_id):
+        return {"ok": False, "status": 409, "error": "Instructor already booked in this slot"}
+    if _has_overlap(conn, "vehicle_id", target_veh_id, new_date, new_start_time, new_end_time, exclude_lesson_id=lesson_id):
+        return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
+
+    try:
+        conn.execute(
+            """
+            UPDATE lessons
+            SET lesson_date = ?, start_time = ?, end_time = ?, instructor_id = ?, vehicle_id = ?
+            WHERE id = ?
+            """,
+            (new_date, new_start_time, new_end_time, target_inst_id, target_veh_id, lesson_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "move_lesson",
+            f"lesson_id={lesson_id} {lesson['lesson_date']} {lesson['start_time']}->{new_date} {new_start_time}",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
+    return {"ok": True, "status": 200, "lesson": updated}
