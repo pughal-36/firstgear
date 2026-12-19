@@ -346,7 +346,16 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/dashboard")
     @require_role()
     def dashboard():
-        return render_template("dashboard.html", user=g.current_user), 200
+        session_card = None
+        if g.current_user["role"] == "instructor":
+            conn = _get_conn(app)
+            try:
+                session_card = rules.get_instructor_session_card(
+                    conn, g.current_user["id"], clock=app.config["CLOCK"]
+                )
+            finally:
+                conn.close()
+        return render_template("dashboard.html", user=g.current_user, session_card=session_card), 200
 
     @app.route("/owner")
     @require_role("owner")

@@ -14,4 +14,35 @@
     </div>
   </div>
 </div>
+
+{% if user.role == 'instructor' and session_card %}
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+    <span>Current Session</span>
+    <span class="small text-muted">{{ session_card.today }} {{ session_card.now_time }} IST</span>
+  </div>
+  <div class="card-body">
+    <div class="row g-3">
+      <div class="col-md-6">
+        <div class="text-muted small mb-1">Now</div>
+        {% if session_card.current_lesson %}
+        <div class="fw-semibold">{{ session_card.current_lesson.start_time }}–{{ session_card.current_lesson.end_time }}</div>
+        <div class="small">{{ session_card.current_lesson.learner_name }} · {{ session_card.current_lesson.vehicle_label }} ({{ session_card.current_lesson.lesson_type }})</div>
+        {% else %}
+        <div class="text-muted fw-semibold">No lesson now.</div>
+        {% endif %}
+      </div>
+      <div class="col-md-6">
+        <div class="text-muted small mb-1">Next Lesson</div>
+        {% if session_card.next_lesson %}
+        <div class="fw-semibold">{{ session_card.next_lesson.lesson_date }} {{ session_card.next_lesson.start_time }}–{{ session_card.next_lesson.end_time }}</div>
+        <div class="small">{{ session_card.next_lesson.learner_name }} · {{ session_card.next_lesson.vehicle_label }} ({{ session_card.next_lesson.lesson_type }})</div>
+        {% else %}
+        <div class="text-muted small">No upcoming lessons booked.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% endblock %}

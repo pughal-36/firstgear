@@ -2154,3 +2154,51 @@ def review_registration(conn, actor_id, user_id, decision):
         ).fetchone()
     )
     return {"ok": True, "status": 200, "user": updated}
+
+
+def get_instructor_session_card(conn, instructor_id, clock=None):
+    """Return current active lesson and next upcoming lesson for an instructor (D-33, REQ-SESS-01)."""
+    cur = now_ist(clock)
+    today_str = cur.date().isoformat()
+    now_hhmm = cur.strftime("%H:%M")
+
+    current_row = conn.execute(
+        """
+        SELECT les.*, lu.name AS learner_name, v.label AS vehicle_label
+        FROM lessons les
+        JOIN learners l ON l.id = les.learner_id
+        JOIN users lu ON lu.id = l.user_id
+        JOIN vehicles v ON v.id = les.vehicle_id
+        WHERE les.instructor_id = ? AND les.lesson_date = ?
+          AND les.status = 'booked'
+          AND les.start_time <= ? AND ? < les.end_time
+        ORDER BY les.start_time, les.id
+        LIMIT 1
+        """,
+        (instructor_id, today_str, now_hhmm, now_hhmm),
+    ).fetchone()
+
+    next_row = conn.execute(
+        """
+        SELECT les.*, lu.name AS learner_name, v.label AS vehicle_label
+        FROM lessons les
+        JOIN learners l ON l.id = les.learner_id
+        JOIN users lu ON lu.id = l.user_id
+        JOIN vehicles v ON v.id = les.vehicle_id
+        WHERE les.instructor_id = ? AND les.status = 'booked'
+          AND (
+            (les.lesson_date = ? AND les.start_time > ?)
+            OR les.lesson_date > ?
+          )
+        ORDER BY les.lesson_date, les.start_time, les.id
+        LIMIT 1
+        """,
+        (instructor_id, today_str, now_hhmm, today_str),
+    ).fetchone()
+
+    return {
+        "today": today_str,
+        "now_time": now_hhmm,
+        "current_lesson": dict(current_row) if current_row else None,
+        "next_lesson": dict(next_row) if next_row else None,
+    }
