@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Payments &amp; Cash Receipts — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Payments &amp; Cash Receipts</h1>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Record Receipt</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('record_payment_route') }}">
+          <div class="mb-2">
+            <label for="learner_id" class="form-label small mb-1">Learner</label>
+            <select id="learner_id" name="learner_id" class="form-select form-select-sm" required>
+              {% for l in learners %}
+              <option value="{{ l.id }}">{{ l.name }} — {{ l.course_name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label for="school_fee" class="form-label small mb-1">School Fee (GST 18% applies)</label>
+            <input type="number" step="0.01" min="0" id="school_fee" name="school_fee" class="form-control form-control-sm" value="0" required>
+          </div>
+          <div class="mb-2">
+            <label for="govt_rto_fee" class="form-label small mb-1">Govt RTO Fee (no GST)</label>
+            <input type="number" step="0.01" min="0" id="govt_rto_fee" name="govt_rto_fee" class="form-control form-control-sm" value="0" required>
+          </div>
+          <div class="mb-2">
+            <label for="amount_paid" class="form-label small mb-1">Amount Paid Now</label>
+            <input type="number" step="0.01" min="0.01" id="amount_paid" name="amount_paid" class="form-control form-control-sm" required>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="method" class="form-label small mb-1">Method</label>
+              <select id="method" name="method" class="form-select form-select-sm">
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+                {% if online_enabled %}<option value="razorpay">Razorpay</option>{% endif %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="paid_date" class="form-label small mb-1">Date</label>
+              <input type="date" id="paid_date" name="paid_date" class="form-control form-control-sm" value="{{ today }}" required>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-success btn-sm w-100">Record Payment</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Recent Receipts ({{ payments|length }})</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0 align-middle">
+          <thead>
+            <tr>
+              <th>Receipt</th>
+              <th>Date</th>
+              <th>Learner</th>
+              <th>Method</th>
+              <th class="text-end">School</th>
+              <th class="text-end">GST</th>
+              <th class="text-end">RTO</th>
+              <th class="text-end">Paid</th>
+              <th>Bill</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in payments %}
+            <tr>
+              <td class="small"><code>{{ p.receipt_no }}</code></td>
+              <td class="small">{{ p.paid_at }}</td>
+              <td class="small">{{ p.learner_name }}</td>
+              <td class="small">{{ p.method_label }}</td>
+              <td class="small text-end">{{ "%.2f"|format(p.school_fee) }}</td>
+              <td class="small text-end">{{ "%.2f"|format(p.gst_amount) }}</td>
+              <td class="small text-end">{{ "%.2f"|format(p.govt_rto_fee) }}</td>
+              <td class="small text-end fw-semibold">{{ "%.2f"|format(p.amount_paid) }}</td>
+              <td><a href="{{ url_for('payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Bill</a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="9" class="text-muted text-center small">No payments recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

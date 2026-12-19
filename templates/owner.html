@@ -1,20 +1,67 @@
 {% extends "base.html" %}
-{% block title %}Owner Summary — FirstGear{% endblock %}
+{% block title %}Owner Dashboard — FirstGear{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Owner Summary</h1>
-{% if summary %}
-<div class="row g-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0">Owner Dashboard</h1>
+  <div class="d-flex flex-wrap gap-2">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Period filter">
+      <a class="btn btn-outline-primary{% if summary.period == 'today' %} active{% endif %}" href="{{ url_for('owner_home', period='today') }}">Today</a>
+      <a class="btn btn-outline-primary{% if summary.period == 'week' %} active{% endif %}" href="{{ url_for('owner_home', period='week') }}">This Week</a>
+      <a class="btn btn-outline-primary{% if summary.period == 'month' %} active{% endif %}" href="{{ url_for('owner_home', period='month', month=summary.month) }}">This Month</a>
+    </div>
+    <a href="{{ url_for('owner_reports_page', period=summary.period, month=summary.month) }}" class="btn btn-outline-dark btn-sm">Printable Report</a>
+  </div>
+</div>
+
+<p class="text-muted small mb-3">Showing: <strong>{{ summary.label }}</strong> ({{ summary.date_from }} to {{ summary.date_to }})</p>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">Total Income</div>
+      <div class="fs-5 fw-semibold">{{ "%.2f"|format(summary.total_income) }}</div>
+    </div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">Est. Car Lesson Cost</div>
+      <div class="fs-5 fw-semibold">{{ "%.2f"|format(summary.total_cost) }}</div>
+    </div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">First-Attempt Pass Rate</div>
+      <div class="fs-5 fw-semibold">{{ "%.1f"|format(summary.first_attempt_pass.rate_pct) }}%</div>
+      <div class="small text-muted">{{ summary.first_attempt_pass.passed }} / {{ summary.first_attempt_pass.total }} tested</div>
+    </div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">Enquiry Conversion</div>
+      <div class="fs-5 fw-semibold">{{ "%.1f"|format(summary.enquiry_conversion.rate_pct) }}%</div>
+      <div class="small text-muted">{{ summary.enquiry_conversion.enrolled }} / {{ summary.enquiry_conversion.total }} enrolled</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
   <div class="col-md-6">
     <div class="card shadow-sm">
-      <div class="card-header">Income per Course ({{ summary.month }})</div>
+      <div class="card-header fw-semibold">Income per Course ({{ summary.month }})</div>
       <div class="card-body p-0">
         <table class="table table-sm mb-0">
-          <thead><tr><th>Course</th><th class="text-end">Total Paid</th></tr></thead>
+          <thead><tr><th>Course</th><th class="text-end">School</th><th class="text-end">GST</th><th class="text-end">RTO</th><th class="text-end">Paid</th></tr></thead>
           <tbody>
             {% for row in summary.income_per_course %}
-            <tr><td>{{ row.course_name }}</td><td class="text-end">{{ "%.2f"|format(row.total_paid) }}</td></tr>
+            <tr>
+              <td class="small">{{ row.course_name }}</td>
+              <td class="small text-end">{{ "%.2f"|format(row.school_fee or 0) }}</td>
+              <td class="small text-end">{{ "%.2f"|format(row.gst_amount or 0) }}</td>
+              <td class="small text-end">{{ "%.2f"|format(row.govt_rto_fee or 0) }}</td>
+              <td class="small text-end fw-semibold">{{ "%.2f"|format(row.total_paid or 0) }}</td>
+            </tr>
             {% else %}
-            <tr><td colspan="2" class="text-muted text-center">No payments for this month.</td></tr>
+            <tr><td colspan="5" class="text-muted text-center small">No payments for this period.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -23,19 +70,20 @@
   </div>
   <div class="col-md-6">
     <div class="card shadow-sm">
-      <div class="card-header">Lessons / Cost per Car ({{ summary.month }})</div>
+      <div class="card-header fw-semibold">Lessons / Cost per Car ({{ summary.month }})</div>
       <div class="card-body p-0">
         <table class="table table-sm mb-0">
-          <thead><tr><th>Vehicle</th><th class="text-end">Hours</th><th class="text-end">Est. Cost</th></tr></thead>
+          <thead><tr><th>Vehicle</th><th class="text-end">Hours</th><th class="text-end">Est. Cost</th><th class="text-end">Missing Rate</th></tr></thead>
           <tbody>
             {% for row in summary.cost_per_car %}
             <tr>
-              <td>{{ row.label }}</td>
-              <td class="text-end">{{ "%.2f"|format(row.hours) }}</td>
-              <td class="text-end">{{ "%.2f"|format(row.cost) }}</td>
+              <td class="small">{{ row.label }}</td>
+              <td class="small text-end">{{ "%.2f"|format(row.hours) }}</td>
+              <td class="small text-end">{{ "%.2f"|format(row.cost) }}</td>
+              <td class="small text-end">{{ row.missing_rate_lessons }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="3" class="text-muted text-center">No car lessons for this month.</td></tr>
+            <tr><td colspan="4" class="text-muted text-center small">No completed car lessons for this period.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -43,7 +91,25 @@
     </div>
   </div>
 </div>
-{% else %}
-<div class="alert alert-secondary">Summary will load here once monthly data is available.</div>
-{% endif %}
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Instructor Payouts ({{ summary.month }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0">
+      <thead><tr><th>Instructor</th><th class="text-end">Rate (₹/hr)</th><th class="text-end">Completed Hours</th><th class="text-end">Payout (₹)</th></tr></thead>
+      <tbody>
+        {% for p in payouts %}
+        <tr>
+          <td class="small">{{ p.name }}</td>
+          <td class="small text-end">{% if not p.missing_rate %}{{ "%.2f"|format(p.hourly_rate) }}{% else %}<span class="badge text-bg-warning">OPEN</span>{% endif %}</td>
+          <td class="small text-end">{{ "%.2f"|format(p.hours) }}</td>
+          <td class="small text-end fw-semibold">{% if not p.missing_rate %}{{ "%.2f"|format(p.payout) }}{% else %}—{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-muted text-center small">No instructors found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 {% endblock %}

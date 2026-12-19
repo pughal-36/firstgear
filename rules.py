@@ -1761,3 +1761,190 @@ def get_learner_progress(conn, learner_id):
         ).fetchall()
     ]
     return {"learner": dict(learner), "lessons": lessons}
+
+
+def _period_bounds(period, ref_date_str=None, year_month=None):
+    ref = date.fromisoformat(ref_date_str) if ref_date_str else date.fromisoformat(today_ist())
+    if period == "today":
+        return ref.isoformat(), ref.isoformat(), ref.isoformat()
+    if period == "week":
+        start = ref - timedelta(days=ref.weekday())
+        end = start + timedelta(days=6)
+        return start.isoformat(), end.isoformat(), f"{start.isoformat()} to {end.isoformat()}"
+    if year_month:
+        y, m = (int(x) for x in year_month.split("-"))
+    else:
+        y, m = ref.year, ref.month
+    start = date(y, m, 1)
+    if m == 12:
+        end = date(y + 1, 1, 1) - timedelta(days=1)
+    else:
+        end = date(y, m + 1, 1) - timedelta(days=1)
+    return start.isoformat(), end.isoformat(), f"{y:04d}-{m:02d}"
+
+
+def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=None):
+    """Owner dashboard metrics for today, this week, or this month (REQ-ROL-01, REQ-OWN-02)."""
+    if period not in ("today", "week", "month"):
+        period = "month"
+    d_from, d_to, label = _period_bounds(period, ref_date_str=ref_date, year_month=year_month)
+
+    income_rows = conn.execute(
+        """
+        SELECT c.name AS course_name,
+               ROUND(SUM(p.school_fee), 2) AS school_fee,
+               ROUND(SUM(p.gst_amount), 2) AS gst_amount,
+               ROUND(SUM(p.govt_rto_fee), 2) AS govt_rto_fee,
+               ROUND(SUM(p.amount_paid), 2) AS total_paid
+        FROM payments p
+        JOIN learners l ON l.id = p.learner_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE p.paid_at >= ? AND p.paid_at <= ?
+        GROUP BY c.id, c.name
+        ORDER BY c.name
+        """,
+        (d_from, d_to),
+    ).fetchall()
+
+    lesson_rows = conn.execute(
+        """
+        SELECT v.id AS vehicle_id, v.label, les.start_time, les.end_time, u.hourly_rate
+        FROM lessons les
+        JOIN vehicles v ON v.id = les.vehicle_id
+        JOIN users u ON u.id = les.instructor_id
+        WHERE v.vehicle_type = 'car' AND les.status = 'completed'
+          AND les.lesson_date >= ? AND les.lesson_date <= ?
+        ORDER BY v.id, les.id
+        """,
+        (d_from, d_to),
+    ).fetchall()
+
+    by_car = {}
+    for row in lesson_rows:
+        vid = row["vehicle_id"]
+        if vid not in by_car:
+            by_car[vid] = {"vehicle_id": vid, "label": row["label"], "hours": 0.0, "cost": 0.0, "missing_rate_lessons": 0}
+        hours = (_to_minutes(row["end_time"]) - _to_minutes(row["start_time"])) / 60.0
+        by_car[vid]["hours"] += hours
+        if row["hourly_rate"] is None:
+            by_car[vid]["missing_rate_lessons"] += 1
+        else:
+            by_car[vid]["cost"] += hours * float(row["hourly_rate"])
+
+    cost_per_car = []
+    for entry in by_car.values():
+        entry["hours"] = round(entry["hours"], 2)
+        entry["cost"] = round(entry["cost"], 2)
+        cost_per_car.append(entry)
+
+    # First-attempt pass rate: learners currently passed/failed; first-attempt if never logged ->failed
+    tested_rows = conn.execute(
+        "SELECT id, stage FROM learners WHERE stage IN ('passed', 'failed')"
+    ).fetchall()
+    first_attempt_passed = 0
+    for l_row in tested_rows:
+        if l_row["stage"] == "passed":
+            failed_before = conn.execute(
+                """
+                SELECT COUNT(*) FROM activity_logs
+                WHERE action = 'rto_stage_change'
+                  AND details LIKE ? AND details LIKE '%->failed%'
+                """,
+                (f"learner_id={l_row['id']} %",),
+            ).fetchone()[0]
+            if failed_before == 0:
+                first_attempt_passed += 1
+    tested_total = len(tested_rows)
+    pass_rate = round((first_attempt_passed / tested_total) * 100.0, 1) if tested_total else 0.0
+
+    # Enquiry conversion for the period (created_at stores ISO timestamp starting with YYYY-MM-DD)
+    enq_rows = conn.execute(
+        "SELECT status FROM enquiries WHERE substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?",
+        (d_from, d_to),
+    ).fetchall()
+    enq_total = len(enq_rows)
+    enq_enrolled = sum(1 for r in enq_rows if r["status"] == "enrolled")
+    conv_rate = round((enq_enrolled / enq_total) * 100.0, 1) if enq_total else 0.0
+
+    income_list = [dict(r) for r in income_rows]
+    total_income = round(sum(float(r["total_paid"] or 0) for r in income_list), 2)
+    total_cost = round(sum(float(r["cost"] or 0) for r in cost_per_car), 2)
+
+    return {
+        "period": period,
+        "month": year_month or d_from[:7],
+        "label": label,
+        "date_from": d_from,
+        "date_to": d_to,
+        "income_per_course": income_list,
+        "cost_per_car": cost_per_car,
+        "total_income": total_income,
+        "total_cost": total_cost,
+        "first_attempt_pass": {
+            "passed": first_attempt_passed,
+            "total": tested_total,
+            "rate_pct": pass_rate,
+        },
+        "enquiry_conversion": {
+            "enrolled": enq_enrolled,
+            "total": enq_total,
+            "rate_pct": conv_rate,
+        },
+    }
+
+
+def get_payment_bill(conn, payment_id):
+    """Return full payment details needed for printable GST bill (REQ-BILL-01, REQ-PAY-07)."""
+    row = conn.execute(
+        """
+        SELECT p.*, l.user_id AS learner_user_id, lu.name AS learner_name, lu.phone AS learner_phone,
+               c.name AS course_name, ru.name AS recorded_by_name
+        FROM payments p
+        JOIN learners l ON l.id = p.learner_id
+        JOIN users lu ON lu.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        JOIN users ru ON ru.id = p.recorded_by
+        WHERE p.id = ?
+        """,
+        (payment_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    bill = dict(row)
+    bill["method_label"] = METHOD_LABELS.get(bill["method"], bill["method"])
+    bill["total_due"] = round(float(bill["school_fee"]) + float(bill["gst_amount"]) + float(bill["govt_rto_fee"]), 2)
+    bill["gst_rate_pct"] = int(round(config.GST_RATE * 100))
+    return bill
+
+
+def get_all_instructor_payouts(conn, year_month):
+    """Return payout table for every instructor for YYYY-MM (REQ-PAY-06)."""
+    instructors = conn.execute("SELECT id, name, hourly_rate FROM users WHERE role = 'instructor' ORDER BY id").fetchall()
+    rows = []
+    for inst in instructors:
+        res = calculate_instructor_payout(conn, inst["id"], year_month)
+        if res["ok"]:
+            rows.append(
+                {
+                    "instructor_id": inst["id"],
+                    "name": inst["name"],
+                    "hourly_rate": res["hourly_rate"],
+                    "hours": res["hours"],
+                    "completed_lessons": res["completed_lessons"],
+                    "payout": res["payout"],
+                    "missing_rate": False,
+                }
+            )
+        else:
+            rows.append(
+                {
+                    "instructor_id": inst["id"],
+                    "name": inst["name"],
+                    "hourly_rate": None,
+                    "hours": 0.0,
+                    "completed_lessons": 0,
+                    "payout": None,
+                    "missing_rate": True,
+                }
+            )
+    return rows

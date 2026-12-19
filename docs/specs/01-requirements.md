@@ -78,14 +78,14 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
 | REQ-PAY-01 | School fee, GST, and government RTO fee stored in separate columns. | Three columns, never merged. | Done |
-| REQ-PAY-02 | Office staff record a cash receipt against a learner. | `method = 'cash'`, `recorded_by` set, `receipt_no` created, `activity_logs` row written. | Partial (missing cash receipt entry screen; API only) |
+| REQ-PAY-02 | Office staff record a cash receipt against a learner. | `method = 'cash'`, `recorded_by` set, `receipt_no` created, `activity_logs` row written. | Done |
 | REQ-PAY-03 | Receipt number format `FG-YYYYMMDD-NNNN`, unique, sequence per day. | Two entries on the same day get `0001` and `0002`. | Done |
 | REQ-PAY-04 | Learner sees own payment history; method shown as "Cash" for cash entries. | Learner sees own rows only. Another learner's ID returns 403. | Done |
 | REQ-PAY-05 | Balance due = total due minus total paid. | Partial payments show the correct balance. | Done |
-| REQ-PAY-06 | Instructor payout = completed lesson hours × `hourly_rate`. | Only `completed` lessons counted. | Partial (missing payout screen; API only) |
-| REQ-PAY-07 | Bill shows GST at 18% on the school fee, with government fees listed separately. | GST equals 18% of school fee to 2 decimals. `govt_rto_fee` has no GST. | Partial (missing printable bill screen; API/compute only) |
-| REQ-PAY-UI-01 | Learner and parent payment history, with method "Cash" for cash rows, and balance due. | Learner and linked parent get 200; other learner gets 403. | Draft |
-| REQ-BILL-01 | Printable bill per payment: school fee, GST at 18% on school fee, government fee on separate lines, receipt number. | Authorized roles get 200; unauthorized role/learner gets 403. | Draft |
+| REQ-PAY-06 | Instructor payout = completed lesson hours × `hourly_rate`. | Only `completed` lessons counted. | Done |
+| REQ-PAY-07 | Bill shows GST at 18% on the school fee, with government fees listed separately. | GST equals 18% of school fee to 2 decimals. `govt_rto_fee` has no GST. | Done |
+| REQ-PAY-UI-01 | Learner and parent payment history, with method "Cash" for cash rows, and balance due. | Learner and linked parent get 200; other learner gets 403. | Done |
+| REQ-BILL-01 | Printable bill per payment: school fee, GST at 18% on school fee, government fee on separate lines, receipt number. | Authorized roles get 200; unauthorized role/learner gets 403. | Done |
 | REQ-PAY-ONLINE | Razorpay online payment. | Deferred. `ONLINE_PAYMENTS_ENABLED = False`. No Razorpay code runs. | Deferred |
 
 ## Owner view and reports
@@ -93,8 +93,8 @@ Each REQ maps to one or more `unittest` tests named after the REQ ID.
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
 | REQ-OWN-01 | Owner sees income per course and cost per car for the month. | Totals match the `payments` and `lessons` rows. Owner role only. | Done |
-| REQ-ROL-01 | Owner dashboard with income per course, cost per car, first-attempt pass rate and enquiry-to-learner conversion for the month, filterable by today, this week and this month. | Owner gets 200 with period filter; non-owner gets 403. | Draft |
-| REQ-OWN-02 | Owner reports page: printable table of the same figures. | Printable HTML report loads 200 for owner and 403 for non-owner. | Draft |
+| REQ-ROL-01 | Owner dashboard with income per course, cost per car, first-attempt pass rate and enquiry-to-learner conversion for the month, filterable by today, this week and this month. | Owner gets 200 with period filter; non-owner gets 403. | Done |
+| REQ-OWN-02 | Owner reports page: printable table of the same figures. | Printable HTML report loads 200 for owner and 403 for non-owner. | Done |
 
 ## Setup, backup, clock, and UI
 

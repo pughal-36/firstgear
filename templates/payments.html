@@ -25,7 +25,7 @@
 
 <div class="card shadow-sm">
   <div class="table-responsive">
-    <table class="table table-sm table-striped mb-0">
+    <table class="table table-sm table-striped mb-0 align-middle">
       <thead>
         <tr>
           <th>Receipt No</th>
@@ -35,6 +35,7 @@
           <th class="text-end">GST (18%)</th>
           <th class="text-end">Govt RTO Fee</th>
           <th class="text-end">Paid</th>
+          <th>Bill</th>
         </tr>
       </thead>
       <tbody>
@@ -47,9 +48,10 @@
           <td class="text-end">{{ "%.2f"|format(p.gst_amount) }}</td>
           <td class="text-end">{{ "%.2f"|format(p.govt_rto_fee) }}</td>
           <td class="text-end">{{ "%.2f"|format(p.amount_paid) }}</td>
+          <td><a href="{{ url_for('payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Print Bill</a></td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="text-muted text-center">No payments recorded.</td></tr>
+        <tr><td colspan="8" class="text-muted text-center">No payments recorded.</td></tr>
         {% endfor %}
       </tbody>
     </table>

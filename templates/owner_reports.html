@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Printable Report — FirstGear{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 d-print-none">
+  <h1 class="h4 mb-0">Printable Report</h1>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('owner_reports_page', period='today') }}" class="btn btn-outline-primary btn-sm">Today</a>
+    <a href="{{ url_for('owner_reports_page', period='week') }}" class="btn btn-outline-primary btn-sm">This Week</a>
+    <a href="{{ url_for('owner_reports_page', period='month', month=summary.month) }}" class="btn btn-outline-primary btn-sm">This Month</a>
+    <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">Print</button>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-body">
+    <h2 class="h5 mb-1">FirstGear Driving School — Management Report</h2>
+    <p class="small text-muted mb-4">Period: {{ summary.period|title }} ({{ summary.date_from }} to {{ summary.date_to }})</p>
+
+    <table class="table table-sm table-bordered mb-4">
+      <thead class="table-light">
+        <tr><th>Metric</th><th class="text-end">Value</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Total Income (₹)</td><td class="text-end">{{ "%.2f"|format(summary.total_income) }}</td></tr>
+        <tr><td>Estimated Car Lesson Cost (₹)</td><td class="text-end">{{ "%.2f"|format(summary.total_cost) }}</td></tr>
+        <tr><td>First-Attempt Pass Rate</td><td class="text-end">{{ "%.1f"|format(summary.first_attempt_pass.rate_pct) }}% ({{ summary.first_attempt_pass.passed }}/{{ summary.first_attempt_pass.total }})</td></tr>
+        <tr><td>Enquiry-to-Learner Conversion</td><td class="text-end">{{ "%.1f"|format(summary.enquiry_conversion.rate_pct) }}% ({{ summary.enquiry_conversion.enrolled }}/{{ summary.enquiry_conversion.total }})</td></tr>
+      </tbody>
+    </table>
+
+    <h3 class="h6">Income per Course</h3>
+    <table class="table table-sm table-bordered mb-4">
+      <thead class="table-light"><tr><th>Course</th><th class="text-end">School Fee</th><th class="text-end">GST</th><th class="text-end">Govt RTO Fee</th><th class="text-end">Total Paid</th></tr></thead>
+      <tbody>
+        {% for r in summary.income_per_course %}
+        <tr>
+          <td>{{ r.course_name }}</td>
+          <td class="text-end">{{ "%.2f"|format(r.school_fee or 0) }}</td>
+          <td class="text-end">{{ "%.2f"|format(r.gst_amount or 0) }}</td>
+          <td class="text-end">{{ "%.2f"|format(r.govt_rto_fee or 0) }}</td>
+          <td class="text-end fw-semibold">{{ "%.2f"|format(r.total_paid or 0) }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center">No payments in period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 class="h6">Cost per Car</h3>
+    <table class="table table-sm table-bordered mb-4">
+      <thead class="table-light"><tr><th>Vehicle</th><th class="text-end">Hours</th><th class="text-end">Est. Cost</th><th class="text-end">Missing Rate Lessons</th></tr></thead>
+      <tbody>
+        {% for r in summary.cost_per_car %}
+        <tr>
+          <td>{{ r.label }}</td>
+          <td class="text-end">{{ "%.2f"|format(r.hours) }}</td>
+          <td class="text-end">{{ "%.2f"|format(r.cost) }}</td>
+          <td class="text-end">{{ r.missing_rate_lessons }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-muted text-center">No completed car lessons in period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 class="h6">Instructor Payouts ({{ summary.month }})</h3>
+    <table class="table table-sm table-bordered mb-0">
+      <thead class="table-light"><tr><th>Instructor</th><th class="text-end">Rate (₹/hr)</th><th class="text-end">Hours</th><th class="text-end">Payout (₹)</th></tr></thead>
+      <tbody>
+        {% for p in payouts %}
+        <tr>
+          <td>{{ p.name }}</td>
+          <td class="text-end">{% if not p.missing_rate %}{{ "%.2f"|format(p.hourly_rate) }}{% else %}OPEN{% endif %}</td>
+          <td class="text-end">{{ "%.2f"|format(p.hours) }}</td>
+          <td class="text-end">{% if not p.missing_rate %}{{ "%.2f"|format(p.payout) }}{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

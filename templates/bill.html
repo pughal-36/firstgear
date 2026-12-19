@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Bill {{ bill.receipt_no }} — FirstGear{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 d-print-none">
+  <h1 class="h4 mb-0">Printable Bill</h1>
+  <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">Print Bill</button>
+</div>
+
+<div class="card shadow-sm mx-auto" style="max-width: 680px;">
+  <div class="card-body p-4">
+    <div class="d-flex justify-content-between border-bottom pb-3 mb-3">
+      <div>
+        <h2 class="h5 fw-bold mb-0">FirstGear Driving School</h2>
+        <div class="small text-muted">Offline Receipt &amp; Tax Breakdown</div>
+      </div>
+      <div class="text-end small">
+        <div><strong>Receipt No:</strong> {{ bill.receipt_no }}</div>
+        <div><strong>Date:</strong> {{ bill.paid_at }}</div>
+        <div><strong>Method:</strong> {{ bill.method_label }}</div>
+      </div>
+    </div>
+
+    <div class="row mb-3 small">
+      <div class="col-6">
+        <div class="text-muted">Billed To</div>
+        <div class="fw-semibold">{{ bill.learner_name }}</div>
+        <div>{{ bill.learner_phone }}</div>
+      </div>
+      <div class="col-6 text-end">
+        <div class="text-muted">Course</div>
+        <div class="fw-semibold">{{ bill.course_name }}</div>
+        <div>Recorded by: {{ bill.recorded_by_name }}</div>
+      </div>
+    </div>
+
+    <table class="table table-bordered table-sm mb-3">
+      <thead class="table-light">
+        <tr><th>Line Item</th><th class="text-end">Amount (₹)</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>School Fee (taxable)</td>
+          <td class="text-end">{{ "%.2f"|format(bill.school_fee) }}</td>
+        </tr>
+        <tr>
+          <td>GST @ {{ bill.gst_rate_pct }}% (on School Fee only)</td>
+          <td class="text-end">{{ "%.2f"|format(bill.gst_amount) }}</td>
+        </tr>
+        <tr>
+          <td>Government RTO Fee (no GST)</td>
+          <td class="text-end">{{ "%.2f"|format(bill.govt_rto_fee) }}</td>
+        </tr>
+        <tr class="table-light fw-semibold">
+          <td>Total Due on Receipt</td>
+          <td class="text-end">{{ "%.2f"|format(bill.total_due) }}</td>
+        </tr>
+        <tr>
+          <td>Amount Paid</td>
+          <td class="text-end fw-semibold">{{ "%.2f"|format(bill.amount_paid) }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p class="small text-muted mb-0">
+      Government RTO fees are passed through without GST per FirstGear billing rules (D-15).
+    </p>
+  </div>
+</div>
+{% endblock %}

@@ -42,7 +42,9 @@ def _get_nav_links(role):
                 {"label": "Enquiries", "url": "/enquiries"},
                 {"label": "Enrolment", "url": "/enrol"},
                 {"label": "Progress", "url": "/progress"},
+                {"label": "Payments", "url": "/payments"},
                 {"label": "Owner", "url": "/owner"},
+                {"label": "Reports", "url": "/owner/reports"},
                 {"label": "Staff", "url": "/staff"},
                 {"label": "Backups", "url": "/backups"},
             ]
@@ -55,6 +57,7 @@ def _get_nav_links(role):
                 {"label": "Enquiries", "url": "/enquiries"},
                 {"label": "Enrolment", "url": "/enrol"},
                 {"label": "Progress", "url": "/progress"},
+                {"label": "Payments", "url": "/payments"},
             ]
         )
     elif role == "instructor":
@@ -69,6 +72,7 @@ def _get_nav_links(role):
             [
                 {"label": "My Lessons", "url": "/my/lessons"},
                 {"label": "Progress", "url": "/progress"},
+                {"label": "My Payments", "url": "/my/payments"},
                 {"label": "Documents", "url": "/my/documents"},
             ]
         )
@@ -77,6 +81,7 @@ def _get_nav_links(role):
             [
                 {"label": "Lessons", "url": "/my/lessons"},
                 {"label": "Progress", "url": "/progress"},
+                {"label": "Payments", "url": "/my/payments"},
             ]
         )
     return links
@@ -247,17 +252,32 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     @app.route("/owner")
     @require_role("owner")
     def owner_home():
-        from datetime import date
-
-        month = request.args.get("month") or date.today().isoformat()[:7]
+        period = request.args.get("period", "month")
+        month = request.args.get("month") or rules.today_ist(app.config["CLOCK"])[:7]
+        ref_date = rules.today_ist(app.config["CLOCK"])
         conn = _get_conn(app)
         try:
-            summary = rules.get_owner_monthly_summary(conn, month)
+            summary = rules.get_owner_dashboard_metrics(conn, period=period, ref_date=ref_date, year_month=month if period == "month" else None)
+            payouts = rules.get_all_instructor_payouts(conn, month)
         finally:
             conn.close()
         if request.args.get("format") == "json":
             return jsonify(summary), 200
-        return render_template("owner.html", user=g.current_user, summary=summary), 200
+        return render_template("owner.html", user=g.current_user, summary=summary, payouts=payouts), 200
+
+    @app.route("/owner/reports")
+    @require_role("owner")
+    def owner_reports_page():
+        period = request.args.get("period", "month")
+        month = request.args.get("month") or rules.today_ist(app.config["CLOCK"])[:7]
+        ref_date = rules.today_ist(app.config["CLOCK"])
+        conn = _get_conn(app)
+        try:
+            summary = rules.get_owner_dashboard_metrics(conn, period=period, ref_date=ref_date, year_month=month if period == "month" else None)
+            payouts = rules.get_all_instructor_payouts(conn, month)
+        finally:
+            conn.close()
+        return render_template("owner_reports.html", user=g.current_user, summary=summary, payouts=payouts), 200
 
     @app.route("/instructors")
     @require_role("owner", "office_staff", "learner")
@@ -395,25 +415,98 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             conn.close()
         return jsonify(res), res["status"]
 
-    @app.route("/payments", methods=["POST"])
+    @app.route("/payments", methods=["GET", "POST"])
     @require_role("owner", "office_staff")
     def record_payment_route():
-        data = request.get_json(silent=True) if request.is_json else request.form
         conn = _get_conn(app)
         try:
-            res = rules.record_payment(
-                conn,
-                actor_id=g.current_user["id"],
-                learner_id=int(data["learner_id"]),
-                school_fee=float(data.get("school_fee", 0)),
-                govt_rto_fee=float(data.get("govt_rto_fee", 0)),
-                amount_paid=float(data["amount_paid"]),
-                method=data.get("method", "cash"),
-                paid_date=data.get("paid_date"),
-            )
+            if request.method == "POST":
+                data = request.get_json(silent=True) if request.is_json else request.form
+                res = rules.record_payment(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    learner_id=int(data["learner_id"]),
+                    school_fee=float(data.get("school_fee", 0) or 0),
+                    govt_rto_fee=float(data.get("govt_rto_fee", 0) or 0),
+                    amount_paid=float(data["amount_paid"]),
+                    method=data.get("method", "cash"),
+                    paid_date=data.get("paid_date") or None,
+                )
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if res["ok"]:
+                    flash(f"Recorded receipt {res['payment']['receipt_no']}.", "success")
+                else:
+                    flash(res["error"], "danger")
+                return redirect(url_for("record_payment_route"))
+
+            learners = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT l.id, u.name, u.phone, c.name AS course_name
+                    FROM learners l
+                    JOIN users u ON u.id = l.user_id
+                    JOIN courses c ON c.id = l.course_id
+                    ORDER BY l.id
+                    """
+                ).fetchall()
+            ]
+            payments = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT p.*, lu.name AS learner_name, c.name AS course_name
+                    FROM payments p
+                    JOIN learners l ON l.id = p.learner_id
+                    JOIN users lu ON lu.id = l.user_id
+                    JOIN courses c ON c.id = l.course_id
+                    ORDER BY p.id DESC
+                    LIMIT 100
+                    """
+                ).fetchall()
+            ]
+            for p in payments:
+                p["method_label"] = rules.METHOD_LABELS.get(p["method"], p["method"])
         finally:
             conn.close()
-        return jsonify(res), res["status"]
+        return (
+            render_template(
+                "payments_manage.html",
+                user=g.current_user,
+                learners=learners,
+                payments=payments,
+                today=rules.today_ist(app.config["CLOCK"]),
+                online_enabled=app.config["ONLINE_PAYMENTS_ENABLED"],
+            ),
+            200,
+        )
+
+    @app.route("/my/payments")
+    @require_role("learner", "parent")
+    def my_payments_page():
+        conn = _get_conn(app)
+        try:
+            lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
+        finally:
+            conn.close()
+        if lid is None:
+            return render_template("error.html", code=404, message="No linked learner found."), 404
+        return redirect(url_for("learner_payments_route", learner_id=lid))
+
+    @app.route("/payments/<int:payment_id>/bill")
+    @require_role("owner", "office_staff", "learner", "parent")
+    def payment_bill_page(payment_id):
+        conn = _get_conn(app)
+        try:
+            bill = rules.get_payment_bill(conn, payment_id)
+            if bill is None:
+                return render_template("error.html", code=404, message="Payment not found."), 404
+            if not rules.can_access_learner(conn, g.current_user, bill["learner_id"], allow_staff=True, allow_instructor=False):
+                return render_template("error.html", code=403, message="Forbidden."), 403
+        finally:
+            conn.close()
+        return render_template("bill.html", user=g.current_user, bill=bill), 200
 
     @app.route("/learners/<int:learner_id>/payments")
     @require_role("owner", "office_staff", "learner", "parent")
