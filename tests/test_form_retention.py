@@ -1,3 +1,4 @@
+import io
 import re
 import tempfile
 import unittest
@@ -64,6 +65,24 @@ class TestFormRetention(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_module._safe_int({"course_id": "abc"}, "course_id")
 
+    def _login(self, phone, password=None):
+        return self.client.post(
+            "/login",
+            data={"phone": phone, "password": password or config.DEMO_PASSWORD},
+        )
+
+    def _assert_offline_html(self, resp):
+        html = resp.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
+        return html
+
+    def test_login_keeps_phone_on_auth_error(self):
+        resp = self.client.post("/login", data={"phone": "OPEN-OWNER-1", "password": "wrong"})
+        self.assertEqual(resp.status_code, 401)
+        html = self._assert_offline_html(resp)
+        self.assertIn('value="OPEN-OWNER-1"', html)
+        self.assertIn("Invalid phone or password", html)
+
     def test_register_retention_and_signature_ll_error(self):
         conn = db.get_db(self.db_path)
         try:
@@ -107,6 +126,133 @@ class TestFormRetention(unittest.TestCase):
         js_src = (Path(config.BASE_DIR) / "static" / "js" / "signature.js").read_text(encoding="utf-8")
         self.assertIn("data:image/", js_src)
         self.assertIn("savedImg", js_src)
+
+    def test_staff_retention_on_error(self):
+        self._login("OPEN-OWNER-1")
+        resp = self.client.post(
+            "/staff",
+            data={
+                "name": "Sticky Staff (OPEN)",
+                "phone": "OPEN-INST-01",
+                "password": "pw123",
+                "role": "instructor",
+                "gender": "female",
+                "hourly_rate": "450",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn("Sticky Staff (OPEN)", html)
+        self.assertIn("OPEN-INST-01", html)
+        self.assertIn('value="450"', html)
+        self.assertIn("already registered", html)
+
+    def test_enquiries_retention_on_error(self):
+        self._login("OPEN-STAFF-1")
+        resp = self.client.post(
+            "/enquiries",
+            data={
+                "name": "Sticky Enquiry (OPEN)",
+                "phone": "OPEN-ENQ-ST1",
+                "source": "bad-source",
+                "interest": "Car + Licence",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn("Sticky Enquiry (OPEN)", html)
+        self.assertIn("OPEN-ENQ-ST1", html)
+        self.assertIn("Car + Licence", html)
+        self.assertIn("Invalid enquiry source", html)
+
+    def test_enrol_and_guardian_retention_on_error(self):
+        self._login("OPEN-STAFF-1")
+        resp = self.client.post(
+            "/enrol",
+            data={
+                "name": "Sticky Enrol (OPEN)",
+                "phone": "OPEN-STAFF-1",
+                "course_id": "invalid-course",
+                "prefer_female_instructor": "1",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = self._assert_offline_html(resp)
+        self.assertIn("Sticky Enrol (OPEN)", html)
+        self.assertIn("OPEN-STAFF-1", html)
+        self.assertIn("Invalid", html)
+
+    def test_documents_and_signature_retention_on_error(self):
+        self._login("OPEN-STAFF-1")
+        conn = db.get_db(self.db_path)
+        try:
+            lid = conn.execute("SELECT id FROM learners ORDER BY id LIMIT 1").fetchone()["id"]
+        finally:
+            conn.close()
+
+        doc_resp = self.client.post(
+            f"/learners/{lid}/documents",
+            data={
+                "doc_type": "Address Proof",
+                "file": (io.BytesIO(b"bad"), "notes.txt"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(doc_resp.status_code, 400)
+        doc_html = self._assert_offline_html(doc_resp)
+        self.assertIn("Please reattach your files", doc_html)
+        self.assertIn("Address Proof", doc_html)
+        self.assertIn("PDF, JPG, and PNG", doc_html)
+
+        sig_resp = self.client.post(
+            f"/learners/{lid}/signature",
+            data={"signature_data": "not-a-png-data-url"},
+        )
+        self.assertEqual(sig_resp.status_code, 400)
+        sig_html = self._assert_offline_html(sig_resp)
+        self.assertIn("not-a-png-data-url", sig_html)
+        self.assertIn("Invalid PNG signature data", sig_html)
+
+    def test_registrations_review_and_assign_retention_on_error(self):
+        self._login("OPEN-STAFF-1")
+        conn = db.get_db(self.db_path)
+        try:
+            pend_uid = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-PENDING-01'").fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            fem_learner = conn.execute(
+                "SELECT id FROM learners WHERE prefer_female_instructor = 1 LIMIT 1"
+            ).fetchone()["id"]
+            male_inst = conn.execute(
+                "SELECT id FROM users WHERE role = 'instructor' AND gender = 'male' LIMIT 1"
+            ).fetchone()["id"]
+            cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+            conn.execute(
+                "INSERT INTO learners (user_id, course_id, total_lessons, remaining_lessons) VALUES (?, ?, 20, 20)",
+                (pend_uid, cid),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        rev_resp = self.client.post(
+            f"/registrations/{pend_uid}/review",
+            data={
+                "decision": "approved",
+                "ll_verified": "1",
+                "assigned_instructor_id": str(inst_id),
+            },
+        )
+        self.assertEqual(rev_resp.status_code, 400)
+        rev_html = self._assert_offline_html(rev_resp)
+        self.assertIn("Documents must be verified", rev_html)
+
+        assign_resp = self.client.post(
+            f"/learners/{fem_learner}/assign-instructor",
+            data={"instructor_id": str(male_inst)},
+        )
+        self.assertEqual(assign_resp.status_code, 400)
+        assign_html = self._assert_offline_html(assign_resp)
+        self.assertIn("Female instructor required", assign_html)
 
 
 if __name__ == "__main__":

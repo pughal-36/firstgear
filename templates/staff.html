@@ -1,9 +1,12 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Staff Accounts — FirstGear{% endblock %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h1 class="h4 mb-0">Staff &amp; Instructor Accounts</h1>
 </div>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 <div class="row g-4">
   <div class="col-lg-4">
@@ -13,35 +16,43 @@
         <form method="post" action="{{ url_for('staff_page') }}">
           <div class="mb-2">
             <label for="name" class="form-label small mb-1">Full Name</label>
-            <input type="text" class="form-control form-control-sm" id="name" name="name" required>
+            <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'name') }}" id="name" name="name" value="{{ fh.val(form_data, 'name') }}" required>
+            {{ fh.field_error(field_errors, 'name') }}
           </div>
           <div class="mb-2">
             <label for="phone" class="form-label small mb-1">Phone (unique)</label>
-            <input type="text" class="form-control form-control-sm" id="phone" name="phone" required>
+            <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'phone') }}" id="phone" name="phone" value="{{ fh.val(form_data, 'phone') }}" required>
+            {{ fh.field_error(field_errors, 'phone') }}
           </div>
           <div class="mb-2">
             <label for="password" class="form-label small mb-1">Temporary Password</label>
-            <input type="password" class="form-control form-control-sm" id="password" name="password" required>
+            <input type="password" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'password') }}" id="password" name="password" required>
+            {{ fh.field_error(field_errors, 'password') }}
           </div>
           <div class="mb-2">
             <label for="role" class="form-label small mb-1">Role</label>
-            <select class="form-select form-select-sm" id="role" name="role" required>
-              <option value="office_staff">Office Staff</option>
-              <option value="instructor">Instructor</option>
+            {% set sel_role = fh.val(form_data, 'role', 'office_staff') %}
+            <select class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'role') }}" id="role" name="role" required>
+              <option value="office_staff"{% if sel_role == 'office_staff' %} selected{% endif %}>Office Staff</option>
+              <option value="instructor"{% if sel_role == 'instructor' %} selected{% endif %}>Instructor</option>
             </select>
+            {{ fh.field_error(field_errors, 'role') }}
           </div>
           <div class="mb-2">
             <label for="gender" class="form-label small mb-1">Gender (optional)</label>
-            <select class="form-select form-select-sm" id="gender" name="gender">
-              <option value="">Not specified</option>
-              <option value="female">Female</option>
-              <option value="male">Male</option>
-              <option value="other">Other</option>
+            {% set sel_gender = fh.val(form_data, 'gender') %}
+            <select class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'gender') }}" id="gender" name="gender">
+              <option value=""{% if sel_gender == '' %} selected{% endif %}>Not specified</option>
+              <option value="female"{% if sel_gender == 'female' %} selected{% endif %}>Female</option>
+              <option value="male"{% if sel_gender == 'male' %} selected{% endif %}>Male</option>
+              <option value="other"{% if sel_gender == 'other' %} selected{% endif %}>Other</option>
             </select>
+            {{ fh.field_error(field_errors, 'gender') }}
           </div>
           <div class="mb-3">
             <label for="hourly_rate" class="form-label small mb-1">Hourly Rate (optional, ₹)</label>
-            <input type="number" step="0.01" min="0" class="form-control form-control-sm" id="hourly_rate" name="hourly_rate">
+            <input type="number" step="0.01" min="0" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'hourly_rate') }}" id="hourly_rate" name="hourly_rate" value="{{ fh.val(form_data, 'hourly_rate') }}">
+            {{ fh.field_error(field_errors, 'hourly_rate') }}
           </div>
           <button type="submit" class="btn btn-primary btn-sm w-100">Create Account</button>
         </form>

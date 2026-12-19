@@ -1,45 +1,57 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Enrolment &amp; Guardians — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Enrolment &amp; Guardian Links</h1>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 <div class="row g-4 mb-4">
   <div class="col-lg-6">
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Enrol Learner / Convert Enquiry</div>
       <div class="card-body">
+        {% set enr_fd = form_data if active_form in (None, 'enrol') else {} %}
+        {% set enr_err = field_errors if active_form in (None, 'enrol') else {} %}
         <form method="post" action="{{ url_for('enrol_page') }}">
           <div class="mb-2">
             <label for="enquiry_id" class="form-label small mb-1">Convert from Enquiry (optional)</label>
-            <select id="enquiry_id" name="enquiry_id" class="form-select form-select-sm">
+            {% set sel_enq = fh.val(enr_fd, 'enquiry_id') %}
+            <select id="enquiry_id" name="enquiry_id" class="form-select form-select-sm{{ fh.invalid_cls(enr_err, 'enquiry_id') }}">
               <option value="">New walk-in enrolment</option>
               {% for e in open_enquiries %}
-              <option value="{{ e.id }}">#{{ e.id }} — {{ e.name }} ({{ e.phone }}, {{ e.status }})</option>
+              <option value="{{ e.id }}"{% if sel_enq == (e.id|string) %} selected{% endif %}>#{{ e.id }} — {{ e.name }} ({{ e.phone }}, {{ e.status }})</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(enr_err, 'enquiry_id') }}
           </div>
           <div class="mb-2">
             <label for="name" class="form-label small mb-1">Learner Name</label>
-            <input type="text" id="name" name="name" class="form-control form-control-sm" required>
+            <input type="text" id="name" name="name" class="form-control form-control-sm{{ fh.invalid_cls(enr_err, 'name') }}" value="{{ fh.val(enr_fd, 'name') }}" required>
+            {{ fh.field_error(enr_err, 'name') }}
           </div>
           <div class="mb-2">
             <label for="phone" class="form-label small mb-1">Phone (unique)</label>
-            <input type="text" id="phone" name="phone" class="form-control form-control-sm" required>
+            <input type="text" id="phone" name="phone" class="form-control form-control-sm{{ fh.invalid_cls(enr_err, 'phone') }}" value="{{ fh.val(enr_fd, 'phone') }}" required>
+            {{ fh.field_error(enr_err, 'phone') }}
           </div>
           <div class="mb-2">
             <label for="course_id" class="form-label small mb-1">Course</label>
-            <select id="course_id" name="course_id" class="form-select form-select-sm" required>
+            {% set sel_c = fh.val(enr_fd, 'course_id') %}
+            <select id="course_id" name="course_id" class="form-select form-select-sm{{ fh.invalid_cls(enr_err, 'course_id') }}" required>
               {% for c in courses %}
-              <option value="{{ c.id }}">{{ c.name }} ({{ c.lesson_minutes }} min)</option>
+              <option value="{{ c.id }}"{% if sel_c == (c.id|string) %} selected{% endif %}>{{ c.name }} ({{ c.lesson_minutes }} min)</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(enr_err, 'course_id') }}
           </div>
           <div class="mb-2">
             <label for="password" class="form-label small mb-1">Initial Password (optional)</label>
-            <input type="password" id="password" name="password" class="form-control form-control-sm">
+            <input type="password" id="password" name="password" class="form-control form-control-sm{{ fh.invalid_cls(enr_err, 'password') }}">
+            {{ fh.field_error(enr_err, 'password') }}
           </div>
           <div class="form-check mb-3">
-            <input class="form-check-input" type="checkbox" id="prefer_female_instructor" name="prefer_female_instructor" value="1">
+            <input class="form-check-input" type="checkbox" id="prefer_female_instructor" name="prefer_female_instructor" value="1"{{ fh.checked(enr_fd, 'prefer_female_instructor') }}>
             <label class="form-check-label small" for="prefer_female_instructor">Prefer female instructor</label>
           </div>
           <button type="submit" class="btn btn-primary btn-sm w-100">Enrol Learner</button>
@@ -52,22 +64,28 @@
     <div class="card shadow-sm mb-3">
       <div class="card-header fw-semibold">Link Parent / Guardian to Learner</div>
       <div class="card-body">
+        {% set g_fd = form_data if active_form == 'guardian' else {} %}
+        {% set g_err = field_errors if active_form == 'guardian' else {} %}
         <form method="post" action="{{ url_for('link_guardian_route') }}" class="row g-2 align-items-end">
           <div class="col-5">
             <label for="parent_user_id" class="form-label small mb-1">Parent Account</label>
-            <select id="parent_user_id" name="parent_user_id" class="form-select form-select-sm" required>
+            {% set sel_p = fh.val(g_fd, 'parent_user_id') %}
+            <select id="parent_user_id" name="parent_user_id" class="form-select form-select-sm{{ fh.invalid_cls(g_err, 'parent_user_id') }}" required>
               {% for p in parents %}
-              <option value="{{ p.id }}">{{ p.name }} ({{ p.phone }})</option>
+              <option value="{{ p.id }}"{% if sel_p == (p.id|string) %} selected{% endif %}>{{ p.name }} ({{ p.phone }})</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(g_err, 'parent_user_id') }}
           </div>
           <div class="col-5">
             <label for="learner_id" class="form-label small mb-1">Learner</label>
-            <select id="learner_id" name="learner_id" class="form-select form-select-sm" required>
+            {% set sel_l = fh.val(g_fd, 'learner_id') %}
+            <select id="learner_id" name="learner_id" class="form-select form-select-sm{{ fh.invalid_cls(g_err, 'learner_id') }}" required>
               {% for l in learners %}
-              <option value="{{ l.id }}">{{ l.name }} ({{ l.phone }})</option>
+              <option value="{{ l.id }}"{% if sel_l == (l.id|string) %} selected{% endif %}>{{ l.name }} ({{ l.phone }})</option>
               {% endfor %}
             </select>
+            {{ fh.field_error(g_err, 'learner_id') }}
           </div>
           <div class="col-2">
             <button type="submit" class="btn btn-outline-primary btn-sm w-100">Link</button>

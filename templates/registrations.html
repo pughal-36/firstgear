@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Pending Registrations — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Pending Registrations</h1>
+{{ fh.form_alerts(error, file_notice) }}
 <p class="text-muted small mb-4">Verify documents and LL details before approving. Approval requires <code>docs_verified</code>; instructor assignment is required before first booking (D-32, D-50).</p>
 
 <div class="card shadow-sm mb-4">
@@ -41,27 +43,33 @@
         </div>
       </div>
 
+      {% set rev_active = (active_form == ('review_' ~ u.id)) %}
+      {% set rev_fd = form_data if rev_active else {} %}
+      {% set rev_err = field_errors if rev_active else {} %}
       <form method="post" action="{{ url_for('review_registration_route', user_id=u.id) }}" class="row g-2 align-items-center mt-2">
         {% if u.learner_id %}
         <div class="col-auto">
           <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="docs_ver_{{ u.id }}" name="docs_verified" value="1">
+            <input class="form-check-input{{ fh.invalid_cls(rev_err, 'docs_verified') }}" type="checkbox" id="docs_ver_{{ u.id }}" name="docs_verified" value="1"{{ fh.checked(rev_fd, 'docs_verified') }}>
             <label class="form-check-label small" for="docs_ver_{{ u.id }}">Docs verified</label>
+            {{ fh.field_error(rev_err, 'docs_verified') }}
           </div>
         </div>
         <div class="col-auto">
           <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="ll_ver_{{ u.id }}" name="ll_verified" value="1">
+            <input class="form-check-input" type="checkbox" id="ll_ver_{{ u.id }}" name="ll_verified" value="1"{{ fh.checked(rev_fd, 'll_verified') }}>
             <label class="form-check-label small" for="ll_ver_{{ u.id }}">LL verified</label>
           </div>
         </div>
         <div class="col-auto">
-          <select name="assigned_instructor_id" class="form-select form-select-sm" style="width: 210px;">
+          {% set sel_rev_inst = fh.val(rev_fd, 'assigned_instructor_id') %}
+          <select name="assigned_instructor_id" class="form-select form-select-sm{{ fh.invalid_cls(rev_err, 'assigned_instructor_id') }}" style="width: 210px;">
             <option value="">— Assign instructor (optional now) —</option>
             {% for inst in instructors %}
-            <option value="{{ inst.id }}">{{ inst.name }} ({{ inst.gender or '-' }})</option>
+            <option value="{{ inst.id }}"{% if sel_rev_inst == (inst.id|string) %} selected{% endif %}>{{ inst.name }} ({{ inst.gender or '-' }})</option>
             {% endfor %}
           </select>
+          {{ fh.field_error(rev_err, 'assigned_instructor_id') }}
         </div>
         {% endif %}
         <div class="col-auto">
@@ -97,13 +105,20 @@
           </td>
           <td class="small">
             {% if u.learner_id and u.approval_status == 'approved' %}
-            <form method="post" action="{{ url_for('assign_instructor_route', learner_id=u.learner_id) }}" class="d-flex gap-1 m-0">
-              <select name="instructor_id" class="form-select form-select-sm" style="width: 170px;" required>
-                <option value="">Select instructor</option>
-                {% for inst in instructors %}
-                <option value="{{ inst.id }}"{% if u.assigned_instructor_id == inst.id %} selected{% endif %}>{{ inst.name }}</option>
-                {% endfor %}
-              </select>
+            {% set asg_active = (active_form == ('assign_' ~ u.learner_id)) %}
+            {% set asg_fd = form_data if asg_active else {} %}
+            {% set asg_err = field_errors if asg_active else {} %}
+            {% set sel_asg_inst = fh.val(asg_fd, 'instructor_id', (u.assigned_instructor_id|string if u.assigned_instructor_id else '')) %}
+            <form method="post" action="{{ url_for('assign_instructor_route', learner_id=u.learner_id) }}" class="d-flex flex-wrap gap-1 m-0 align-items-start">
+              <div>
+                <select name="instructor_id" class="form-select form-select-sm{{ fh.invalid_cls(asg_err, 'instructor_id') }}" style="width: 170px;" required>
+                  <option value="">Select instructor</option>
+                  {% for inst in instructors %}
+                  <option value="{{ inst.id }}"{% if sel_asg_inst == (inst.id|string) %} selected{% endif %}>{{ inst.name }}</option>
+                  {% endfor %}
+                </select>
+                {{ fh.field_error(asg_err, 'instructor_id') }}
+              </div>
               <button type="submit" class="btn btn-outline-primary btn-sm">Assign</button>
             </form>
             {% else %}

@@ -1,27 +1,33 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Documents &amp; Signature — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Documents &amp; Signature: {{ learner.name }}</h1>
 <p class="text-muted small mb-4">Course: {{ learner.course_name }} · Allowed uploads: PDF, JPG, PNG (max 5 MB).</p>
+
+{{ fh.form_alerts(error, file_notice) }}
 
 <div class="row g-4">
   <div class="col-lg-6">
     <div class="card shadow-sm mb-3">
       <div class="card-header fw-semibold">Upload Document</div>
       <div class="card-body">
+        {% set doc_fd = form_data if active_form in (None, 'upload_doc') else {} %}
+        {% set doc_err = field_errors if active_form in (None, 'upload_doc') else {} %}
         <form method="post" action="{{ url_for('learner_documents_page', learner_id=learner.id) }}" enctype="multipart/form-data">
           <div class="mb-2">
             <label for="doc_type" class="form-label small mb-1">Document Type</label>
+            {% set sel_dt = fh.val(doc_fd, 'doc_type', 'ID Proof') %}
             <select id="doc_type" name="doc_type" class="form-select form-select-sm">
-              <option value="ID Proof">ID Proof</option>
-              <option value="Address Proof">Address Proof</option>
-              <option value="Photo">Photo</option>
-              <option value="Learner Licence">Learner Licence</option>
+              {% for dt in ['ID Proof', 'Address Proof', 'Photo', 'Learner Licence'] %}
+              <option value="{{ dt }}"{% if sel_dt == dt %} selected{% endif %}>{{ dt }}</option>
+              {% endfor %}
             </select>
           </div>
           <div class="mb-3">
             <label for="file" class="form-label small mb-1">File</label>
-            <input type="file" id="file" name="file" class="form-control form-control-sm" accept=".pdf,.jpg,.jpeg,.png" required>
+            <input type="file" id="file" name="file" class="form-control form-control-sm{{ fh.invalid_cls(doc_err, 'file') }}" accept=".pdf,.jpg,.jpeg,.png" required>
+            {{ fh.field_error(doc_err, 'file') }}
           </div>
           <button type="submit" class="btn btn-primary btn-sm">Upload Document</button>
         </form>
@@ -47,12 +53,15 @@
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Learner Signature</div>
       <div class="card-body">
+        {% set sig_fd = form_data if active_form == 'signature' else {} %}
+        {% set sig_err = field_errors if active_form == 'signature' else {} %}
         <form id="signature-form" method="post" action="{{ url_for('save_signature_route', learner_id=learner.id) }}">
-          <input type="hidden" id="signature_data" name="signature_data" value="">
+          <input type="hidden" id="signature_data" name="signature_data" value="{{ fh.val(sig_fd, 'signature_data') }}">
           <div class="border rounded bg-white mb-2 p-1">
             <canvas id="signature-canvas" width="460" height="160" class="w-100" style="touch-action: none; cursor: crosshair;"></canvas>
           </div>
-          <div class="d-flex gap-2">
+          {{ fh.field_error(sig_err, 'signature_data') }}
+          <div class="d-flex gap-2 mt-2">
             <button type="submit" class="btn btn-success btn-sm">Save Signature</button>
             <button type="button" id="signature-clear" class="btn btn-outline-secondary btn-sm">Clear</button>
           </div>

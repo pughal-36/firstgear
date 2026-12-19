@@ -1,34 +1,44 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Enquiries &amp; Trials — FirstGear{% endblock %}
 {% block content %}
 <h1 class="h4 mb-3">Enquiries &amp; Trial Lessons</h1>
 
+{{ fh.form_alerts(error, file_notice) }}
+
 <div class="card shadow-sm mb-4">
   <div class="card-header fw-semibold">Log New Enquiry</div>
   <div class="card-body">
-    <form method="post" action="{{ url_for('enquiries_page') }}" class="row g-2 align-items-end">
+    {% set add_fd = form_data if active_form == 'enquiry_add' else {} %}
+    {% set add_err = field_errors if active_form == 'enquiry_add' else {} %}
+    <form method="post" action="{{ url_for('enquiries_page') }}" class="row g-2 align-items-start">
       <div class="col-md-3">
         <label for="name" class="form-label small mb-1">Name</label>
-        <input type="text" id="name" name="name" class="form-control form-control-sm" required>
+        <input type="text" id="name" name="name" class="form-control form-control-sm{{ fh.invalid_cls(add_err, 'name') }}" value="{{ fh.val(add_fd, 'name') }}" required>
+        {{ fh.field_error(add_err, 'name') }}
       </div>
       <div class="col-md-2">
         <label for="phone" class="form-label small mb-1">Phone</label>
-        <input type="text" id="phone" name="phone" class="form-control form-control-sm" required>
+        <input type="text" id="phone" name="phone" class="form-control form-control-sm{{ fh.invalid_cls(add_err, 'phone') }}" value="{{ fh.val(add_fd, 'phone') }}" required>
+        {{ fh.field_error(add_err, 'phone') }}
       </div>
       <div class="col-md-2">
         <label for="source" class="form-label small mb-1">Source</label>
-        <select id="source" name="source" class="form-select form-select-sm" required>
+        {% set sel_source = fh.val(add_fd, 'source') %}
+        <select id="source" name="source" class="form-select form-select-sm{{ fh.invalid_cls(add_err, 'source') }}" required>
           {% for s in sources %}
-          <option value="{{ s }}">{{ s }}</option>
+          <option value="{{ s }}"{% if sel_source == s %} selected{% endif %}>{{ s }}</option>
           {% endfor %}
         </select>
+        {{ fh.field_error(add_err, 'source') }}
       </div>
       <div class="col-md-3">
         <label for="interest" class="form-label small mb-1">Interest</label>
-        <input type="text" id="interest" name="interest" class="form-control form-control-sm" placeholder="e.g. Car Learner" required>
+        <input type="text" id="interest" name="interest" class="form-control form-control-sm{{ fh.invalid_cls(add_err, 'interest') }}" value="{{ fh.val(add_fd, 'interest') }}" placeholder="e.g. Car Learner" required>
+        {{ fh.field_error(add_err, 'interest') }}
       </div>
-      <div class="col-md-2">
-        <button type="submit" class="btn btn-primary btn-sm w-100">Add Enquiry</button>
+      <div class="col-md-2 d-flex align-items-end">
+        <button type="submit" class="btn btn-primary btn-sm w-100 mt-4">Add Enquiry</button>
       </div>
     </form>
   </div>
@@ -71,35 +81,46 @@
             <span class="badge {{ st_cls }}">{{ e.status }}</span>
           </td>
           <td>
+            {% set st_active = (active_form == ('enquiry_status_' ~ e.id)) %}
+            {% set st_fd = form_data if st_active else {} %}
+            {% set st_err = field_errors if st_active else {} %}
+            {% set cur_st = fh.val(st_fd, 'status', e.status) %}
             <form method="post" action="{{ url_for('update_enquiry_status_route', enquiry_id=e.id) }}" class="d-flex gap-1 m-0">
-              <select name="status" class="form-select form-select-sm" style="width: 120px;">
+              <select name="status" class="form-select form-select-sm{{ fh.invalid_cls(st_err, 'status') }}" style="width: 120px;">
                 {% for st in statuses %}
-                <option value="{{ st }}"{% if st == e.status %} selected{% endif %}>{{ st }}</option>
+                <option value="{{ st }}"{% if st == cur_st %} selected{% endif %}>{{ st }}</option>
                 {% endfor %}
               </select>
               <button type="submit" class="btn btn-outline-secondary btn-sm">Save</button>
             </form>
+            {{ fh.field_error(st_err, 'status') }}
           </td>
           <td>
             {% if e.status != 'enrolled' %}
+            {% set tr_active = (active_form == ('enquiry_trial_' ~ e.id)) %}
+            {% set tr_fd = form_data if tr_active else {} %}
+            {% set tr_err = field_errors if tr_active else {} %}
             <form method="post" action="{{ url_for('book_enquiry_trial_route', enquiry_id=e.id) }}" class="d-flex flex-wrap gap-1 m-0">
-              <select name="course_id" class="form-select form-select-sm" style="width: 115px;">
+              <select name="course_id" class="form-select form-select-sm{{ fh.invalid_cls(tr_err, 'course_id') }}" style="width: 115px;">
+                {% set tr_c = fh.val(tr_fd, 'course_id') %}
                 {% for c in courses %}
-                <option value="{{ c.id }}">{{ c.name }}</option>
+                <option value="{{ c.id }}"{% if tr_c == (c.id|string) %} selected{% endif %}>{{ c.name }}</option>
                 {% endfor %}
               </select>
-              <select name="instructor_id" class="form-select form-select-sm" style="width: 115px;">
+              <select name="instructor_id" class="form-select form-select-sm{{ fh.invalid_cls(tr_err, 'instructor_id') }}" style="width: 115px;">
+                {% set tr_i = fh.val(tr_fd, 'instructor_id') %}
                 {% for i in instructors %}
-                <option value="{{ i.id }}">{{ i.name }}</option>
+                <option value="{{ i.id }}"{% if tr_i == (i.id|string) %} selected{% endif %}>{{ i.name }}</option>
                 {% endfor %}
               </select>
-              <select name="vehicle_id" class="form-select form-select-sm" style="width: 95px;">
+              <select name="vehicle_id" class="form-select form-select-sm{{ fh.invalid_cls(tr_err, 'vehicle_id') }}" style="width: 95px;">
+                {% set tr_v = fh.val(tr_fd, 'vehicle_id') %}
                 {% for v in vehicles %}
-                <option value="{{ v.id }}">{{ v.label }}</option>
+                <option value="{{ v.id }}"{% if tr_v == (v.id|string) %} selected{% endif %}>{{ v.label }}</option>
                 {% endfor %}
               </select>
-              <input type="date" name="lesson_date" value="{{ today }}" class="form-control form-control-sm" style="width: 125px;" required>
-              <input type="time" name="start_time" value="08:00" step="900" class="form-control form-control-sm" style="width: 90px;" required>
+              <input type="date" name="lesson_date" value="{{ fh.val(tr_fd, 'lesson_date', today) }}" class="form-control form-control-sm{{ fh.invalid_cls(tr_err, 'date') }}" style="width: 125px;" required>
+              <input type="time" name="start_time" value="{{ fh.val(tr_fd, 'start_time', '08:00') }}" step="900" class="form-control form-control-sm{{ fh.invalid_cls(tr_err, 'start_time') }}" style="width: 90px;" required>
               <button type="submit" class="btn btn-outline-primary btn-sm">Trial</button>
             </form>
             {% else %}

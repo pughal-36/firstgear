@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
 {% block title %}Login — FirstGear{% endblock %}
 {% block content %}
 <div class="row justify-content-center py-4">
@@ -10,14 +11,13 @@
           <p class="text-muted small mb-0">Offline driving school scheduling, fleet, RTO, and billing.</p>
         </div>
 
-        {% if error %}
-        <div class="alert alert-danger py-2 small" role="alert">{{ error }}</div>
-        {% endif %}
+        {{ fh.form_alerts(error, file_notice) }}
 
         <form method="post" action="{{ url_for('login') }}">
           <div class="mb-3">
             <label for="phone" class="form-label">Phone</label>
-            <input type="text" class="form-control" id="phone" name="phone" required autofocus>
+            <input type="text" class="form-control{{ fh.invalid_cls(field_errors, 'phone') }}" id="phone" name="phone" value="{{ fh.val(form_data, 'phone') }}" required autofocus>
+            {{ fh.field_error(field_errors, 'phone') }}
           </div>
           <div class="mb-3">
             <label for="password" class="form-label">Password</label>

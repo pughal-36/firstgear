@@ -338,14 +338,14 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         if user is None or not check_password_hash(user["password_hash"], password):
             if request.is_json:
                 return jsonify({"error": "Invalid phone or password"}), 401
-            return (
-                render_template(
-                    "login.html",
-                    error="Invalid phone or password.",
-                    demo_logins_enabled=app.config["DEMO_LOGINS_ENABLED"],
-                    demo_roles=list(app.config["DEMO_ACCOUNTS"].keys()),
-                ),
-                401,
+            return _render_form_error(
+                "login.html",
+                {"phone": phone},
+                "Invalid phone or password.",
+                error_field="phone",
+                status=401,
+                demo_logins_enabled=app.config["DEMO_LOGINS_ENABLED"],
+                demo_roles=list(app.config["DEMO_ACCOUNTS"].keys()),
             )
 
         if user["approval_status"] != "approved":
@@ -356,14 +356,14 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             )
             if request.is_json:
                 return jsonify({"error": msg}), 403
-            return (
-                render_template(
-                    "login.html",
-                    error=msg,
-                    demo_logins_enabled=app.config["DEMO_LOGINS_ENABLED"],
-                    demo_roles=list(app.config["DEMO_ACCOUNTS"].keys()),
-                ),
-                403,
+            return _render_form_error(
+                "login.html",
+                {"phone": phone},
+                msg,
+                error_field="phone",
+                status=403,
+                demo_logins_enabled=app.config["DEMO_LOGINS_ENABLED"],
+                demo_roles=list(app.config["DEMO_ACCOUNTS"].keys()),
             )
 
         session.clear()
@@ -441,71 +441,70 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         flash("Registration submitted. Please wait for office staff approval before logging in.", "info")
         return redirect(url_for("login"))
 
+    def _registrations_context(conn):
+        pending_rows = conn.execute(
+            """
+            SELECT u.id, u.name, u.phone, u.role, u.approval_status,
+                   l.id AS learner_id, c.name AS course_name,
+                   l.pickup_address, l.guardian_name, l.guardian_phone,
+                   l.preferred_vehicle_type, l.preferred_time_window,
+                   l.prefer_female_instructor, l.has_existing_ll,
+                   l.ll_number, l.ll_issue_date, l.signature_path,
+                   l.docs_verified, l.ll_verified, l.assigned_instructor_id
+            FROM users u
+            LEFT JOIN learners l ON l.user_id = u.id
+            LEFT JOIN courses c ON c.id = l.course_id
+            WHERE u.approval_status = 'pending'
+            ORDER BY u.id DESC
+            """
+        ).fetchall()
+        pending = []
+        for r in pending_rows:
+            item = dict(r)
+            if item["learner_id"]:
+                item["documents"] = [
+                    dict(d)
+                    for d in conn.execute(
+                        "SELECT id, doc_type, file_path FROM learner_documents WHERE learner_id = ? ORDER BY id",
+                        (item["learner_id"],),
+                    ).fetchall()
+                ]
+            else:
+                item["documents"] = []
+            pending.append(item)
+
+        reviewed = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT u.id, u.name, u.phone, u.role, u.approval_status,
+                       l.id AS learner_id, l.docs_verified, l.ll_verified,
+                       l.assigned_instructor_id, iu.name AS assigned_instructor_name
+                FROM users u
+                LEFT JOIN learners l ON l.user_id = u.id
+                LEFT JOIN users iu ON iu.id = l.assigned_instructor_id
+                WHERE u.role IN ('learner', 'parent') AND u.approval_status != 'pending'
+                ORDER BY u.id DESC
+                LIMIT 30
+                """
+            ).fetchall()
+        ]
+        return {
+            "user": g.current_user,
+            "pending": pending,
+            "reviewed": reviewed,
+            "instructors": rules.list_available_instructors(conn),
+        }
+
     @app.route("/registrations")
     @require_role("office_staff")
     def registrations_page():
         conn = _get_conn(app)
         try:
-            pending_rows = conn.execute(
-                """
-                SELECT u.id, u.name, u.phone, u.role, u.approval_status,
-                       l.id AS learner_id, c.name AS course_name,
-                       l.pickup_address, l.guardian_name, l.guardian_phone,
-                       l.preferred_vehicle_type, l.preferred_time_window,
-                       l.prefer_female_instructor, l.has_existing_ll,
-                       l.ll_number, l.ll_issue_date, l.signature_path,
-                       l.docs_verified, l.ll_verified, l.assigned_instructor_id
-                FROM users u
-                LEFT JOIN learners l ON l.user_id = u.id
-                LEFT JOIN courses c ON c.id = l.course_id
-                WHERE u.approval_status = 'pending'
-                ORDER BY u.id DESC
-                """
-            ).fetchall()
-            pending = []
-            for r in pending_rows:
-                item = dict(r)
-                if item["learner_id"]:
-                    item["documents"] = [
-                        dict(d)
-                        for d in conn.execute(
-                            "SELECT id, doc_type, file_path FROM learner_documents WHERE learner_id = ? ORDER BY id",
-                            (item["learner_id"],),
-                        ).fetchall()
-                    ]
-                else:
-                    item["documents"] = []
-                pending.append(item)
-
-            reviewed = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT u.id, u.name, u.phone, u.role, u.approval_status,
-                           l.id AS learner_id, l.docs_verified, l.ll_verified,
-                           l.assigned_instructor_id, iu.name AS assigned_instructor_name
-                    FROM users u
-                    LEFT JOIN learners l ON l.user_id = u.id
-                    LEFT JOIN users iu ON iu.id = l.assigned_instructor_id
-                    WHERE u.role IN ('learner', 'parent') AND u.approval_status != 'pending'
-                    ORDER BY u.id DESC
-                    LIMIT 30
-                    """
-                ).fetchall()
-            ]
-            instructors = rules.list_available_instructors(conn)
+            ctx = _registrations_context(conn)
         finally:
             conn.close()
-        return (
-            render_template(
-                "registrations.html",
-                user=g.current_user,
-                pending=pending,
-                reviewed=reviewed,
-                instructors=instructors,
-            ),
-            200,
-        )
+        return render_template("registrations.html", **ctx), 200
 
     @app.route("/registrations/<int:user_id>/review", methods=["POST"])
     @require_role("office_staff")
@@ -517,24 +516,40 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
 
         conn = _get_conn(app)
         try:
-            res = rules.review_registration(
-                conn,
-                g.current_user["id"],
-                user_id,
-                data.get("decision"),
-                docs_verified=_truthy(data.get("docs_verified")),
-                ll_verified=_truthy(data.get("ll_verified")),
-                assigned_instructor_id=data.get("assigned_instructor_id") or None,
-                clock=_get_clock(app),
-            )
+            try:
+                inst_raw = data.get("assigned_instructor_id")
+                assigned_instructor_id = _safe_int(data, "assigned_instructor_id", "instructor") if inst_raw else None
+            except ValueError as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+            else:
+                res = rules.review_registration(
+                    conn,
+                    g.current_user["id"],
+                    user_id,
+                    data.get("decision"),
+                    docs_verified=_truthy(data.get("docs_verified")),
+                    ll_verified=_truthy(data.get("ll_verified")),
+                    assigned_instructor_id=assigned_instructor_id,
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                err_field = "assigned_instructor_id" if "instructor" in res["error"].lower() else None
+                return _render_form_error(
+                    "registrations.html",
+                    data,
+                    res["error"],
+                    error_field=err_field,
+                    status=400,
+                    active_form=f"review_{user_id}",
+                    **_registrations_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash(
-            f"Registration {data.get('decision')}." if res["ok"] else res["error"],
-            "success" if res["ok"] else "danger",
-        )
+        flash(f"Registration {data.get('decision')}.", "success")
         return redirect(url_for("registrations_page"))
 
     @app.route("/learners/<int:learner_id>/assign-instructor", methods=["POST"])
@@ -543,18 +558,44 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         data = request.get_json(silent=True) if request.is_json else request.form
         conn = _get_conn(app)
         try:
-            res = rules.assign_learner_instructor(
-                conn,
-                actor_id=g.current_user["id"],
-                learner_id=learner_id,
-                instructor_id=data["instructor_id"],
-                clock=_get_clock(app),
-            )
+            try:
+                instructor_id = _safe_int(data, "instructor_id", "instructor")
+            except ValueError as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+            else:
+                res = rules.assign_learner_instructor(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    learner_id=learner_id,
+                    instructor_id=instructor_id,
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                if g.current_user["role"] == "office_staff":
+                    return _render_form_error(
+                        "registrations.html",
+                        data,
+                        res["error"],
+                        error_field="instructor_id",
+                        status=400,
+                        active_form=f"assign_{learner_id}",
+                        **_registrations_context(conn),
+                    )
+                return _render_form_error(
+                    "enrol.html",
+                    data,
+                    res["error"],
+                    error_field="instructor_id",
+                    status=400,
+                    **_enrol_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Instructor assigned." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Instructor assigned.", "success")
         return redirect(url_for("registrations_page" if g.current_user["role"] == "office_staff" else "enrol_page"))
 
     @app.route("/demo-login/<role>", methods=["POST"])
@@ -996,6 +1037,16 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             conn.close()
         return jsonify(res), res["status"]
 
+    def _staff_context(conn):
+        staff_rows = conn.execute(
+            """
+            SELECT id, name, phone, role, gender, hourly_rate
+            FROM users WHERE role IN ('owner', 'office_staff', 'instructor')
+            ORDER BY role, id
+            """
+        ).fetchall()
+        return {"user": g.current_user, "staff": [dict(r) for r in staff_rows]}
+
     @app.route("/staff", methods=["GET", "POST"])
     @require_role("owner")
     def staff_page():
@@ -1019,29 +1070,12 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 if res["ok"]:
                     flash(f"Created {res['user']['role']} account for {res['user']['name']}.", "success")
                     return redirect(url_for("staff_page"))
-                flash(res["error"], "danger")
-                staff_rows = conn.execute(
-                    """
-                    SELECT id, name, phone, role, gender, hourly_rate
-                    FROM users WHERE role IN ('owner', 'office_staff', 'instructor')
-                    ORDER BY role, id
-                    """
-                ).fetchall()
-                return (
-                    render_template("staff.html", user=g.current_user, staff=[dict(r) for r in staff_rows]),
-                    res["status"],
-                )
+                return _render_form_error("staff.html", data, res["error"], status=400, **_staff_context(conn))
 
-            staff_rows = conn.execute(
-                """
-                SELECT id, name, phone, role, gender, hourly_rate
-                FROM users WHERE role IN ('owner', 'office_staff', 'instructor')
-                ORDER BY role, id
-                """
-            ).fetchall()
+            ctx = _staff_context(conn)
         finally:
             conn.close()
-        return render_template("staff.html", user=g.current_user, staff=[dict(r) for r in staff_rows]), 200
+        return render_template("staff.html", **ctx), 200
 
     @app.route("/backups", methods=["GET", "POST"])
     @require_role("owner")
@@ -1358,6 +1392,33 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         flash("Lesson moved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
         return redirect(url_for("my_lessons_page" if g.current_user["role"] == "learner" else "bookings_page"))
 
+    def _enquiries_context(conn):
+        enquiries = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT e.*, u.name AS linked_learner_name
+                FROM enquiries e
+                LEFT JOIN learners l ON l.id = e.learner_id
+                LEFT JOIN users u ON u.id = l.user_id
+                ORDER BY e.id DESC
+                """
+            ).fetchall()
+        ]
+        courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+        instructors = rules.list_available_instructors(conn)
+        vehicles = [dict(r) for r in conn.execute("SELECT * FROM vehicles WHERE status = 'active' ORDER BY id").fetchall()]
+        return {
+            "user": g.current_user,
+            "enquiries": enquiries,
+            "courses": courses,
+            "instructors": instructors,
+            "vehicles": vehicles,
+            "sources": rules.ENQUIRY_SOURCES,
+            "statuses": rules.ENQUIRY_STATUSES,
+            "today": rules.today_ist(_get_clock(app)),
+        }
+
     @app.route("/enquiries", methods=["GET", "POST"])
     @require_role("owner", "office_staff")
     def enquiries_page():
@@ -1376,41 +1437,23 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 )
                 if _wants_json():
                     return jsonify(res), res["status"]
-                flash("Enquiry logged." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
-                return redirect(url_for("enquiries_page"))
+                if res["ok"]:
+                    flash("Enquiry logged.", "success")
+                    return redirect(url_for("enquiries_page"))
+                return _render_form_error(
+                    "enquiries.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    active_form="enquiry_add",
+                    **_enquiries_context(conn),
+                )
 
-            enquiries = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT e.*, u.name AS linked_learner_name
-                    FROM enquiries e
-                    LEFT JOIN learners l ON l.id = e.learner_id
-                    LEFT JOIN users u ON u.id = l.user_id
-                    ORDER BY e.id DESC
-                    """
-                ).fetchall()
-            ]
-            courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
-            instructors = rules.list_available_instructors(conn)
-            vehicles = [dict(r) for r in conn.execute("SELECT * FROM vehicles WHERE status = 'active' ORDER BY id").fetchall()]
+            ctx = _enquiries_context(conn)
         finally:
             conn.close()
 
-        return (
-            render_template(
-                "enquiries.html",
-                user=g.current_user,
-                enquiries=enquiries,
-                courses=courses,
-                instructors=instructors,
-                vehicles=vehicles,
-                sources=rules.ENQUIRY_SOURCES,
-                statuses=rules.ENQUIRY_STATUSES,
-                today=rules.today_ist(_get_clock(app)),
-            ),
-            200,
-        )
+        return render_template("enquiries.html", **ctx), 200
 
     @app.route("/enquiries/<int:enquiry_id>/status", methods=["POST"])
     @require_role("owner", "office_staff")
@@ -1425,11 +1468,23 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 data.get("status"),
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "enquiries.html",
+                    data,
+                    res["error"],
+                    error_field="status",
+                    status=400,
+                    active_form=f"enquiry_status_{enquiry_id}",
+                    **_enquiries_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Enquiry status updated." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Enquiry status updated.", "success")
         return redirect(url_for("enquiries_page"))
 
     @app.route("/enquiries/<int:enquiry_id>/trial", methods=["POST"])
@@ -1438,24 +1493,91 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         data = request.get_json(silent=True) if request.is_json else request.form
         conn = _get_conn(app)
         try:
-            res = rules.book_trial_from_enquiry(
-                conn,
-                actor_id=g.current_user["id"],
-                enquiry_id=enquiry_id,
-                course_id=int(data["course_id"]),
-                instructor_id=int(data["instructor_id"]),
-                vehicle_id=int(data["vehicle_id"]),
-                lesson_date=data["lesson_date"],
-                start_time=data["start_time"],
-                prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes", "on"),
-                clock=_get_clock(app),
-            )
+            try:
+                course_id = _safe_int(data, "course_id", "course")
+                instructor_id = _safe_int(data, "instructor_id", "instructor")
+                vehicle_id = _safe_int(data, "vehicle_id", "vehicle")
+            except ValueError as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+            else:
+                res = rules.book_trial_from_enquiry(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    enquiry_id=enquiry_id,
+                    course_id=course_id,
+                    instructor_id=instructor_id,
+                    vehicle_id=vehicle_id,
+                    lesson_date=data.get("lesson_date"),
+                    start_time=data.get("start_time"),
+                    prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes", "on"),
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "enquiries.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    active_form=f"enquiry_trial_{enquiry_id}",
+                    **_enquiries_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Trial lesson booked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Trial lesson booked.", "success")
         return redirect(url_for("enquiries_page"))
+
+    def _enrol_context(conn):
+        courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
+        open_enquiries = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM enquiries WHERE status IN ('new', 'trial booked') ORDER BY id DESC"
+            ).fetchall()
+        ]
+        learners = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT l.*, u.name, u.phone, c.name AS course_name
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                JOIN courses c ON c.id = l.course_id
+                ORDER BY l.id DESC
+                """
+            ).fetchall()
+        ]
+        parents = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, name, phone FROM users WHERE role = 'parent' ORDER BY id"
+            ).fetchall()
+        ]
+        guardians = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT g.id, pu.name AS parent_name, pu.phone AS parent_phone,
+                       lu.name AS learner_name, g.learner_id
+                FROM guardians g
+                JOIN users pu ON pu.id = g.parent_user_id
+                JOIN learners l ON l.id = g.learner_id
+                JOIN users lu ON lu.id = l.user_id
+                ORDER BY g.id DESC
+                """
+            ).fetchall()
+        ]
+        return {
+            "user": g.current_user,
+            "courses": courses,
+            "open_enquiries": open_enquiries,
+            "learners": learners,
+            "parents": parents,
+            "guardians": guardians,
+        }
 
     @app.route("/enrol", methods=["GET", "POST"])
     @require_role("owner", "office_staff")
@@ -1464,79 +1586,41 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         try:
             if request.method == "POST":
                 data = request.get_json(silent=True) if request.is_json else request.form
-                res = rules.enrol_learner(
-                    conn,
-                    actor_id=g.current_user["id"],
-                    name=data.get("name"),
-                    phone=data.get("phone"),
-                    course_id=int(data["course_id"]),
-                    prefer_female_instructor=str(data.get("prefer_female_instructor", "")).lower() in ("1", "true", "yes", "on"),
-                    password=data.get("password") or None,
-                    enquiry_id=data.get("enquiry_id") or None,
-                    clock=_get_clock(app),
-                )
+                try:
+                    course_id = _safe_int(data, "course_id", "course")
+                except ValueError as exc:
+                    res = {"ok": False, "status": 400, "error": str(exc)}
+                else:
+                    res = rules.enrol_learner(
+                        conn,
+                        actor_id=g.current_user["id"],
+                        name=data.get("name"),
+                        phone=data.get("phone"),
+                        course_id=course_id,
+                        prefer_female_instructor=str(data.get("prefer_female_instructor", "")).lower() in ("1", "true", "yes", "on"),
+                        password=data.get("password") or None,
+                        enquiry_id=data.get("enquiry_id") or None,
+                        clock=_get_clock(app),
+                    )
                 if _wants_json():
                     return jsonify(res), res["status"]
                 if res["ok"]:
                     flash("Learner enrolled successfully.", "success")
                     return redirect(url_for("learner_documents_page", learner_id=res["learner"]["id"]))
-                flash(res["error"], "danger")
-                return redirect(url_for("enrol_page"))
+                return _render_form_error(
+                    "enrol.html",
+                    data,
+                    res["error"],
+                    status=400,
+                    active_form="enrol",
+                    **_enrol_context(conn),
+                )
 
-            courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
-            open_enquiries = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM enquiries WHERE status IN ('new', 'trial booked') ORDER BY id DESC"
-                ).fetchall()
-            ]
-            learners = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT l.*, u.name, u.phone, c.name AS course_name
-                    FROM learners l
-                    JOIN users u ON u.id = l.user_id
-                    JOIN courses c ON c.id = l.course_id
-                    ORDER BY l.id DESC
-                    """
-                ).fetchall()
-            ]
-            parents = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT id, name, phone FROM users WHERE role = 'parent' ORDER BY id"
-                ).fetchall()
-            ]
-            guardians = [
-                dict(r)
-                for r in conn.execute(
-                    """
-                    SELECT g.id, pu.name AS parent_name, pu.phone AS parent_phone,
-                           lu.name AS learner_name, g.learner_id
-                    FROM guardians g
-                    JOIN users pu ON pu.id = g.parent_user_id
-                    JOIN learners l ON l.id = g.learner_id
-                    JOIN users lu ON lu.id = l.user_id
-                    ORDER BY g.id DESC
-                    """
-                ).fetchall()
-            ]
+            ctx = _enrol_context(conn)
         finally:
             conn.close()
 
-        return (
-            render_template(
-                "enrol.html",
-                user=g.current_user,
-                courses=courses,
-                open_enquiries=open_enquiries,
-                learners=learners,
-                parents=parents,
-                guardians=guardians,
-            ),
-            200,
-        )
+        return render_template("enrol.html", **ctx), 200
 
     @app.route("/guardians", methods=["POST"])
     @require_role("owner", "office_staff")
@@ -1544,18 +1628,36 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
         data = request.get_json(silent=True) if request.is_json else request.form
         conn = _get_conn(app)
         try:
-            res = rules.link_guardian(
-                conn,
-                actor_id=g.current_user["id"],
-                parent_user_id=int(data["parent_user_id"]),
-                learner_id=int(data["learner_id"]),
-                clock=_get_clock(app),
-            )
+            try:
+                parent_user_id = _safe_int(data, "parent_user_id", "parent")
+                learner_id = _safe_int(data, "learner_id", "learner")
+            except ValueError as exc:
+                res = {"ok": False, "status": 400, "error": str(exc)}
+            else:
+                res = rules.link_guardian(
+                    conn,
+                    actor_id=g.current_user["id"],
+                    parent_user_id=parent_user_id,
+                    learner_id=learner_id,
+                    clock=_get_clock(app),
+                )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                return _render_form_error(
+                    "enrol.html",
+                    data,
+                    res["error"],
+                    error_field="parent_user_id",
+                    status=400,
+                    active_form="guardian",
+                    **_enrol_context(conn),
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Guardian linked." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Guardian linked.", "success")
         return redirect(url_for("enrol_page"))
 
     @app.route("/my/documents")
@@ -1570,21 +1672,34 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             return render_template("error.html", code=404, message="Learner profile not found."), 404
         return redirect(url_for("learner_documents_page", learner_id=learner_id))
 
+    def _documents_context(conn, learner_id):
+        learner = conn.execute(
+            """
+            SELECT l.*, u.name, u.phone, c.name AS course_name
+            FROM learners l
+            JOIN users u ON u.id = l.user_id
+            JOIN courses c ON c.id = l.course_id
+            WHERE l.id = ?
+            """,
+            (learner_id,),
+        ).fetchone()
+        if learner is None:
+            return None, []
+        docs = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM learner_documents WHERE learner_id = ? ORDER BY id DESC",
+                (learner_id,),
+            ).fetchall()
+        ]
+        return dict(learner), docs
+
     @app.route("/learners/<int:learner_id>/documents", methods=["GET", "POST"])
     @require_role("owner", "office_staff", "learner")
     def learner_documents_page(learner_id):
         conn = _get_conn(app)
         try:
-            learner = conn.execute(
-                """
-                SELECT l.*, u.name, u.phone, c.name AS course_name
-                FROM learners l
-                JOIN users u ON u.id = l.user_id
-                JOIN courses c ON c.id = l.course_id
-                WHERE l.id = ?
-                """,
-                (learner_id,),
-            ).fetchone()
+            learner, docs = _documents_context(conn, learner_id)
             if learner is None:
                 return render_template("error.html", code=404, message="Learner not found."), 404
             if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=False):
@@ -1608,28 +1723,25 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                     )
                 if _wants_json():
                     return jsonify(res), res["status"]
-                flash("Document uploaded." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
-                return redirect(url_for("learner_documents_page", learner_id=learner_id))
-
-            docs = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM learner_documents WHERE learner_id = ? ORDER BY id DESC",
-                    (learner_id,),
-                ).fetchall()
-            ]
+                if res["ok"]:
+                    flash("Document uploaded.", "success")
+                    return redirect(url_for("learner_documents_page", learner_id=learner_id))
+                return _render_form_error(
+                    "documents.html",
+                    request.form,
+                    res["error"],
+                    error_field="file",
+                    status=400,
+                    has_files=True,
+                    active_form="upload_doc",
+                    user=g.current_user,
+                    learner=learner,
+                    documents=docs,
+                )
         finally:
             conn.close()
 
-        return (
-            render_template(
-                "documents.html",
-                user=g.current_user,
-                learner=dict(learner),
-                documents=docs,
-            ),
-            200,
-        )
+        return render_template("documents.html", user=g.current_user, learner=learner, documents=docs), 200
 
     @app.route("/documents/<int:doc_id>/file")
     @require_role("owner", "office_staff", "learner")
@@ -1665,11 +1777,28 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
                 uploads_dir=app.config["UPLOADS_DIR"],
                 clock=_get_clock(app),
             )
+            if not res["ok"]:
+                if _wants_json():
+                    return jsonify(res), res["status"]
+                learner, docs = _documents_context(conn, learner_id)
+                if learner is None:
+                    return render_template("error.html", code=404, message="Learner not found."), 404
+                return _render_form_error(
+                    "documents.html",
+                    data,
+                    res["error"],
+                    error_field="signature_data",
+                    status=400,
+                    active_form="signature",
+                    user=g.current_user,
+                    learner=learner,
+                    documents=docs,
+                )
         finally:
             conn.close()
         if _wants_json():
             return jsonify(res), res["status"]
-        flash("Signature saved." if res["ok"] else res["error"], "success" if res["ok"] else "danger")
+        flash("Signature saved.", "success")
         return redirect(url_for("learner_documents_page", learner_id=learner_id))
 
     @app.route("/learners/<int:learner_id>/signature/file")
