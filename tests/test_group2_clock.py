@@ -1,3 +1,5 @@
+import ast
+import re
 import tempfile
 import unittest
 from datetime import datetime
@@ -155,6 +157,26 @@ class TestGroup2ClockAndCleanups(unittest.TestCase):
             src = (ROOT / fname).read_text(encoding="utf-8")
             self.assertFalse("date.today()" in src, f"{fname} uses date.today()")
             self.assertFalse("datetime.now(" in src, f"{fname} uses datetime.now(")
+
+    def test_gap_09_no_fstring_sql(self):
+        """rules.py and app.py contain no SQL built with f-strings or .format()."""
+        sql_pattern = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE)\b.*\b(FROM|INTO|SET|WHERE)\b", re.IGNORECASE | re.DOTALL)
+        for fname in ("rules.py", "app.py"):
+            src = (ROOT / fname).read_text(encoding="utf-8")
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.JoinedStr):
+                    seg = ast.get_source_segment(src, node) or ""
+                    self.assertIsNone(
+                        sql_pattern.search(seg),
+                        f"{fname}:{node.lineno} builds SQL with f-string: {seg}",
+                    )
+                elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+                    if isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str):
+                        self.assertIsNone(
+                            sql_pattern.search(node.func.value.value),
+                            f"{fname}:{node.lineno} builds SQL with .format(): {node.func.value.value}",
+                        )
 
 
 if __name__ == "__main__":

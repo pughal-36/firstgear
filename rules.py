@@ -103,24 +103,27 @@ def _has_block_overlap(conn, instructor_id, block_date, start_time, end_time):
 
 def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exclude_lesson_id=None):
     # Only 'cancelled' frees the slot; 'cancelled_late', 'booked', 'completed', 'reassigned' block it.
-    if exclude_lesson_id is not None:
+    params = (entity_id, lesson_date, exclude_lesson_id, exclude_lesson_id, end_time, start_time)
+    if column == "instructor_id":
         rows = conn.execute(
-            f"""
+            """
             SELECT id FROM lessons
-            WHERE {column} = ? AND lesson_date = ? AND status != 'cancelled'
-              AND id != ? AND start_time < ? AND end_time > ?
+            WHERE instructor_id = ? AND lesson_date = ? AND status != 'cancelled'
+              AND (? IS NULL OR id != ?) AND start_time < ? AND end_time > ?
             """,
-            (entity_id, lesson_date, exclude_lesson_id, end_time, start_time),
+            params,
+        ).fetchall()
+    elif column == "vehicle_id":
+        rows = conn.execute(
+            """
+            SELECT id FROM lessons
+            WHERE vehicle_id = ? AND lesson_date = ? AND status != 'cancelled'
+              AND (? IS NULL OR id != ?) AND start_time < ? AND end_time > ?
+            """,
+            params,
         ).fetchall()
     else:
-        rows = conn.execute(
-            f"""
-            SELECT id FROM lessons
-            WHERE {column} = ? AND lesson_date = ? AND status != 'cancelled'
-              AND start_time < ? AND end_time > ?
-            """,
-            (entity_id, lesson_date, end_time, start_time),
-        ).fetchall()
+        raise ValueError(f"Unsupported overlap column: {column}")
     return len(rows) > 0
 
 
