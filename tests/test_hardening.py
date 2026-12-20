@@ -382,3 +382,47 @@ class TestStage3AHardening(unittest.TestCase):
         ):
             resp = self.client.get(url)
             self.assertIn(resp.status_code, (200, 400), f"{url} returned {resp.status_code}")
+
+    def test_item8_challan_route_uses_to_paise_no_float(self):
+        import ast
+
+        owner_src = (Path(__file__).resolve().parent.parent / "routes" / "owner.py").read_text(encoding="utf-8")
+        tree = ast.parse(owner_src)
+        float_calls = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "float"
+        ]
+        self.assertEqual(float_calls, [], f"routes/owner.py still calls float() at lines {float_calls}")
+
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        for bad_amt in ("", "NaN", "inf", "abc", "-50"):
+            resp = self.client.post(
+                "/challans",
+                data={
+                    "vehicle_id": str(self.car1_id),
+                    "amount": bad_amt,
+                    "challan_date": "2026-12-19",
+                    "challan_time": "10:00",
+                },
+            )
+            self.assertEqual(resp.status_code, 400, f"amount={bad_amt!r} returned {resp.status_code}")
+
+        ok_resp = self.client.post(
+            "/challans",
+            json={
+                "vehicle_id": self.car1_id,
+                "amount": "19.99",
+                "challan_date": "2026-12-19",
+                "challan_time": "10:00",
+            },
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        conn = db.get_db(self.db_path)
+        try:
+            amt = conn.execute("SELECT amount_paise FROM challans ORDER BY id DESC LIMIT 1").fetchone()["amount_paise"]
+            self.assertEqual(amt, 1999)
+        finally:
+            conn.close()

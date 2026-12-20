@@ -308,31 +308,30 @@ def record_challan_route():
         try:
             vehicle_id = utils.safe_int(data, "vehicle_id", "vehicle")
             raw_amt = (str(data.get("amount") or "")).strip()
-            amount = float(raw_amt)
-            if amount < 0:
+            if not raw_amt:
+                raise ValueError("Challan amount is required")
+            try:
+                amount_paise = rules.to_paise(raw_amt)
+            except Exception as exc:
+                raise ValueError("Invalid challan amount") from exc
+            if amount_paise < 0:
                 raise ValueError("Challan amount cannot be negative")
             c_date = (data.get("challan_date") or "").strip()
             c_time = (data.get("challan_time") or "").strip()
             if not c_date or not c_time:
                 raise ValueError("Challan date and time are required")
         except (TypeError, ValueError) as exc:
-            err_msg = "Invalid challan amount" if "float" in str(exc).lower() or "decimal" in str(exc).lower() else str(exc)
-            res = {"ok": False, "status": 400, "error": err_msg}
+            res = {"ok": False, "status": 400, "error": str(exc)}
         else:
-            try:
-                amount_paise = rules.to_paise(raw_amt)
-            except Exception:
-                res = {"ok": False, "status": 400, "error": "Invalid challan amount"}
-            else:
-                res = rules.match_and_record_challan(
-                    conn,
-                    actor_id=g.current_user["id"],
-                    vehicle_id=vehicle_id,
-                    challan_date=c_date,
-                    challan_time=c_time,
-                    amount_paise=amount_paise,
-                    clock=utils.get_clock(),
-                )
+            res = rules.match_and_record_challan(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=vehicle_id,
+                challan_date=c_date,
+                challan_time=c_time,
+                amount_paise=amount_paise,
+                clock=utils.get_clock(),
+            )
         if not res["ok"]:
             if utils.wants_json():
                 return jsonify(res), res["status"]
