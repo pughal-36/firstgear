@@ -11,6 +11,7 @@ import config
 import db
 import rules
 import seed_demo
+from tests import helpers
 
 
 SIG_DATA_URL = (
@@ -23,7 +24,7 @@ class TestFormRetention(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_forms.db"
-        seed_demo.seed_demo_db(self.db_path)
+        helpers.seed_legacy_demo_db(self.db_path)
         self.app = app_module.create_app(db_path=self.db_path, testing=True, demo_logins_enabled=True)
         self.client = self.app.test_client()
 

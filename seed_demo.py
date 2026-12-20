@@ -157,182 +157,249 @@ def seed_multi_actor_db(db_path=None):
         conn.close()
 
 
+JUDGE_LEARNER_PHONE = "9899000900"
+JUDGE_LEARNER_CODE = "7777"
+JUDGE_ACCESS_CODE = "246810"
+BREAKDOWN_VEHICLE_LABEL = "Hyundai Grand i10 Nios"
+
+
 def seed_demo_db(db_path=None):
-    """Rebuild base seed and populate DEMO_DATE rush, lunch block, parent link, and Car 07 setup."""
+    """Layer Round 2 demo scenario on top of seed.py + seed_bulk.py (D-29, D-59, D-75, REQ-SEED-03)."""
     target = Path(db_path) if db_path is not None else db.DATABASE
-    seed_multi_actor_db(target)
+    if not target.exists():
+        seed.seed_db(target)
+
     conn = db.get_db(target)
     try:
-        password_hash = generate_password_hash(config.DEMO_PASSWORD)
+        learner_cnt = conn.execute("SELECT COUNT(*) FROM learners").fetchone()[0]
+    finally:
+        conn.close()
+    if learner_cnt == 0:
+        import seed_bulk
+
+        seed_bulk.seed_bulk_db(target, count=200)
+
+    conn = db.get_db(target)
+    try:
+        # Idempotency check: skip if judges' demo learner already exists.
+        if conn.execute("SELECT 1 FROM users WHERE phone = ?", (JUDGE_LEARNER_PHONE,)).fetchone() is not None:
+            return {"skipped": True}
+
         demo_date = config.DEMO_DATE
         demo_dt = date.fromisoformat(demo_date)
         tomorrow = (demo_dt + timedelta(days=1)).isoformat()
-
-        course_ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM courses").fetchall()}
-
-        # Add demo rush learners 05..20
-        rush_users = [
-            (f"Demo Learner {i:02d} (OPEN)", f"OPEN-LEARNER-{i:02d}", password_hash, "learner", None, "approved")
-            for i in range(5, 21)
-        ]
-        conn.executemany(
+        staff_id = conn.execute("SELECT id FROM users WHERE role = 'office_staff' ORDER BY id LIMIT 1").fetchone()["id"]
+        parent_id = conn.execute("SELECT id FROM users WHERE role = 'parent' ORDER BY id LIMIT 1").fetchone()["id"]
+        inst_rows = conn.execute(
             """
-            INSERT OR IGNORE INTO users (name, phone, password_hash, role, gender, approval_status)
-            VALUES (?, ?, ?, ?, ?, ?)
+            SELECT u.id, u.name, u.phone
+            FROM instructors i
+            JOIN users u ON u.id = i.user_id
+            WHERE i.status = 'active'
+            ORDER BY u.id
+            """
+        ).fetchall()
+        inst_by_phone = {r["phone"]: r["id"] for r in inst_rows}
+        kavita_id = inst_by_phone.get(config.DEMO_ACCOUNTS["instructor"], inst_rows[0]["id"])
+        car_course_id = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+
+        # Create judges' demo learner (D-59) with predictable learner_code + access_code
+        pw_hash = generate_password_hash(config.DEMO_PASSWORD)
+        u_cur = conn.execute(
+            """
+            INSERT INTO users (name, phone, password_hash, role, gender, approval_status)
+            VALUES (?, ?, ?, 'learner', 'male', 'approved')
             """,
-            rush_users,
+            ("Rohan Kulkarni", JUDGE_LEARNER_PHONE, pw_hash),
         )
-        user_by_phone = {r["phone"]: r["id"] for r in conn.execute("SELECT id, phone FROM users").fetchall()}
+        judge_uid = u_cur.lastrowid
 
-        for i in range(5, 21):
-            c_name = "Car Learner" if i <= 16 else "Two-Wheeler"
-            count = 20 if i <= 16 else 10
-            pref_vtype = "car" if i <= 16 else ("scooter_gearless" if i <= 18 else "bike_geared")
-            uid = user_by_phone[f"OPEN-LEARNER-{i:02d}"]
-            inst_num = ((i - 5) % 10) + 1
-            assigned_inst = user_by_phone[f"OPEN-INST-{inst_num:02d}"]
-            if conn.execute("SELECT id FROM learners WHERE user_id = ?", (uid,)).fetchone() is None:
-                conn.execute(
-                    """
-                    INSERT INTO learners (
-                        user_id, learner_code, access_code, application_no, course_id, stage, prefer_female_instructor,
-                        total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id, preferred_vehicle_type
-                    )
-                    VALUES (?, ?, ?, ?, ?, 'enrolled', 0, ?, ?, 0, ?, ?)
-                    """,
-                    (
-                        uid,
-                        utils.generate_learner_code(conn),
-                        utils.generate_access_code(),
-                        utils.generate_application_no(conn),
-                        course_ids[c_name],
-                        count,
-                        count,
-                        assigned_inst,
-                        pref_vtype,
-                    ),
-                )
+        l_code = JUDGE_LEARNER_CODE
+        if conn.execute("SELECT 1 FROM learners WHERE learner_code = ?", (l_code,)).fetchone() is not None:
+            l_code = utils.generate_learner_code(conn)
+        a_code = JUDGE_ACCESS_CODE
+        if conn.execute("SELECT 1 FROM learners WHERE access_code = ?", (a_code,)).fetchone() is not None:
+            a_code = utils.generate_access_code()
 
-        learner_by_phone = {
-            r["phone"]: r["id"]
-            for r in conn.execute(
-                "SELECT l.id, u.phone FROM learners l JOIN users u ON u.id = l.user_id"
-            ).fetchall()
-        }
-        vehicle_by_label = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM vehicles").fetchall()}
-        staff_id = user_by_phone["OPEN-STAFF-1"]
-
-        # D-35 / REQ-SEED-05: OPEN-PARENT-1 has NO linked learner until staff link one.
-
-        # Vehicle papers alerts within 14-day window (D-18)
-        due_soon = (demo_dt + timedelta(days=7)).isoformat()
-        later = (demo_dt + timedelta(days=45)).isoformat()
-        conn.execute(
-            "UPDATE vehicles SET insurance_expiry = ?, next_service_date = ? WHERE id = ?",
-            (due_soon, later, vehicle_by_label["Car 03"]),
+        ll_issue = (demo_dt - timedelta(days=45)).isoformat()
+        l_cur = conn.execute(
+            """
+            INSERT INTO learners (
+                user_id, learner_code, access_code, application_no, course_id, stage,
+                prefer_female_instructor, total_lessons, remaining_lessons,
+                has_existing_ll, ll_number, ll_issue_date, pickup_address,
+                guardian_name, guardian_phone, docs_verified, ll_verified,
+                assigned_instructor_id, preferred_vehicle_type
+            ) VALUES (?, ?, ?, ?, ?, 'll_issued', 0, 20, 20, 0, 'DEMO-LL-JUDGE-01', ?, '12 Demo Karve Road', 'Meenakshi Deshmukh', ?, 1, 1, ?, 'car')
+            """,
+            (judge_uid, l_code, a_code, utils.generate_application_no(conn), car_course_id, ll_issue, config.DEMO_ACCOUNTS["parent"], kavita_id),
         )
-        conn.execute(
-            "UPDATE vehicles SET insurance_expiry = ?, next_service_date = ? WHERE id = ?",
-            (later, due_soon, vehicle_by_label["Car 07"]),
-        )
+        judge_lid = l_cur.lastrowid
 
-        # Learner 03 expiring LL within 14 days
-        ll_issue = (demo_dt - timedelta(days=170)).isoformat()
+        # Link demo parent to judges' demo learner
         conn.execute(
-            "UPDATE learners SET stage = 'll_issued', ll_number = 'OPEN-LL-DEMO-03', ll_issue_date = ? WHERE id = ?",
-            (ll_issue, learner_by_phone["OPEN-LEARNER-03"]),
+            "INSERT OR IGNORE INTO guardians (parent_user_id, learner_id) VALUES (?, ?)",
+            (parent_id, judge_lid),
         )
         conn.commit()
 
-        # 7 AM rush Wave 1: 10 learners at 07:00 across instructors 1..10 and Car 01..10 (includes Car 07)
-        for idx in range(1, 11):
-            res = rules.book_lesson(
-                conn,
-                staff_id,
-                learner_by_phone[f"OPEN-LEARNER-{idx + 4:02d}"],
-                user_by_phone[f"OPEN-INST-{idx:02d}"],
-                vehicle_by_label[f"Car {idx:02d}"],
-                demo_date,
-                "07:00",
-                "driving",
-            )
-            if not res["ok"]:
-                raise RuntimeError(f"Demo 07:00 booking failed for idx={idx}: {res}")
+        # Give judges' demo learner 4 completed lessons with notes + ratings before DEMO_DATE
+        car_vehicles = conn.execute(
+            "SELECT id, label FROM vehicles WHERE vehicle_type = 'car' AND status = 'active' ORDER BY id"
+        ).fetchall()
+        tw_vehicles = conn.execute(
+            "SELECT id, label, vehicle_type FROM vehicles WHERE vehicle_type IN ('scooter_gearless', 'bike_geared') AND status = 'active' ORDER BY id"
+        ).fetchall()
+        bd_veh = next((v for v in car_vehicles if v["label"] == BREAKDOWN_VEHICLE_LABEL), car_vehicles[0])
+        car1_id = car_vehicles[0]["id"]
 
-        # Wave 2: 6 more learners at 07:45 (16 distinct learners in 7 AM rush; 2nd lesson on Car 07)
-        wave2 = [
-            (15, 1, "Car 07"),
-            (16, 2, "Car 08"),
-            (17, 3, "Scooter 01"),
-            (18, 4, "Scooter 02"),
-            (19, 5, "Bike 01"),
-            (20, 6, "Bike 02"),
+        hist_notes = [
+            "Mirror checks and seating posture mastered.",
+            "Smooth biting point and gear transitions on simulator.",
+            "Steady lane keeping and turn signals in light traffic.",
+            "Good parallel parking alignment and brake control.",
         ]
-        for l_num, inst_num, veh_label in wave2:
-            res = rules.book_lesson(
-                conn,
-                staff_id,
-                learner_by_phone[f"OPEN-LEARNER-{l_num:02d}"],
-                user_by_phone[f"OPEN-INST-{inst_num:02d}"],
-                vehicle_by_label[veh_label],
-                demo_date,
-                "07:45",
-                "driving",
-            )
-            if not res["ok"]:
-                raise RuntimeError(f"Demo 07:45 booking failed for learner={l_num}: {res}")
+        completed_placed = 0
+        for d_off in range(14, 0, -1):
+            if completed_placed >= 4:
+                break
+            d_str = (demo_dt - timedelta(days=d_off)).isoformat()
+            for t_str in ("15:00", "14:00", "13:15", "10:00", "09:00", "07:00"):
+                res = rules.book_lesson(conn, staff_id, judge_lid, kavita_id, car1_id, d_str, t_str, "driving")
+                if res["ok"]:
+                    les_id = res["lesson"]["id"]
+                    rules.complete_lesson(conn, kavita_id, les_id)
+                    rules.save_skill_notes(
+                        conn,
+                        kavita_id,
+                        les_id,
+                        hist_notes[completed_placed],
+                        ratings={
+                            "steering": 3 + (completed_placed >= 2),
+                            "reverse parking": 3 + (completed_placed >= 3),
+                            "hill start": 3 + (completed_placed >= 2),
+                            "clutch": 3 + (completed_placed >= 1),
+                            "brake": 4,
+                        },
+                    )
+                    completed_placed += 1
+                    break
 
-        # Lesson tomorrow for reminders page
-        rules.book_lesson(
-            conn,
-            staff_id,
-            learner_by_phone["OPEN-LEARNER-01"],
-            user_by_phone["OPEN-INST-01"],
-            vehicle_by_label["Car 01"],
-            tomorrow,
-            "09:00",
-            "driving",
-        )
+        # Partial GST-inclusive payment for judges' demo learner (₹3000.00)
+        rules.record_payment(conn, staff_id, judge_lid, 300000, 0, 300000, "upi", demo_date)
 
-        # Completed lesson + skill note
-        comp = rules.book_lesson(
-            conn,
-            staff_id,
-            learner_by_phone["OPEN-LEARNER-01"],
-            user_by_phone["OPEN-INST-01"],
-            vehicle_by_label["Car 01"],
-            demo_date,
-            "09:00",
-            "driving",
-        )
-        if comp["ok"]:
-            rules.complete_lesson(conn, user_by_phone["OPEN-INST-01"], comp["lesson"]["id"])
-            rules.save_skill_notes(
-                conn,
-                user_by_phone["OPEN-INST-01"],
-                comp["lesson"]["id"],
-                "Demo note: confident mirror checks and smooth gear shifts (OPEN)",
-            )
+        # Build 7 AM rush on DEMO_DATE (at least 15 distinct learners; 07:00-09:00 left free by seed_bulk.py)
+        inst_cats = {}
+        for r in conn.execute("SELECT instructor_id, vehicle_type FROM instructor_categories").fetchall():
+            inst_cats.setdefault(r["instructor_id"], set()).add(r["vehicle_type"])
 
-        # 60-minute lunch block on OPEN-INST-01 (11:00-12:00) on DEMO_DATE
-        lunch = rules.add_instructor_block(
-            conn, staff_id, user_by_phone["OPEN-INST-01"], demo_date, "11:00", "lunch"
-        )
-        if not lunch["ok"]:
-            raise RuntimeError(f"Demo lunch block failed: {lunch}")
+        car_insts = [r["id"] for r in inst_rows if "car" in inst_cats.get(r["id"], set())]
+        tw_insts = [r["id"] for r in inst_rows if "scooter_gearless" in inst_cats.get(r["id"], set()) and r["id"] not in car_insts]
 
-        # Sample enquiries
-        enq1 = rules.create_enquiry(conn, staff_id, "Demo Enquiry 01 (OPEN)", "OPEN-ENQ-DEMO-1", "WhatsApp", "Car Learner")
-        rules.update_enquiry_status(conn, staff_id, enq1["enquiry"]["id"], "enrolled")
-        rules.create_enquiry(conn, staff_id, "Demo Enquiry 02 (OPEN)", "OPEN-ENQ-DEMO-2", "walk-in", "Two-Wheeler")
+        # Collect distinct bulk learners with remaining_lessons > 0 grouped by assigned instructor
+        bulk_car_by_inst = {}
+        for r in conn.execute(
+            """
+            SELECT l.id, l.assigned_instructor_id FROM learners l
+            JOIN courses c ON c.id = l.course_id
+            WHERE l.id != ? AND c.vehicle_type = 'car' AND l.remaining_lessons > 0
+            ORDER BY l.id
+            """,
+            (judge_lid,),
+        ).fetchall():
+            bulk_car_by_inst.setdefault(r["assigned_instructor_id"], []).append(r["id"])
 
-        # Sample cash receipt in integer paise (₹1000 GST-inclusive school + ₹500 govt RTO = ₹1500 paid)
-        rules.record_payment(
-            conn, staff_id, learner_by_phone["OPEN-LEARNER-01"], 100000, 50000, 150000, "cash", demo_date
-        )
+        bulk_tw_by_inst = {}
+        for r in conn.execute(
+            """
+            SELECT l.id, l.assigned_instructor_id, l.preferred_vehicle_type FROM learners l
+            JOIN courses c ON c.id = l.course_id
+            WHERE l.id != ? AND c.name = 'Two-Wheeler' AND l.remaining_lessons > 0
+            ORDER BY l.id
+            """,
+            (judge_lid,),
+        ).fetchall():
+            bulk_tw_by_inst.setdefault(r["assigned_instructor_id"], []).append((r["id"], r["preferred_vehicle_type"]))
 
-        # One pending self-registration for office approval queue demo
-        rules.register_pending_user(conn, "Pending Learner (OPEN)", "OPEN-PENDING-01", config.DEMO_PASSWORD, "learner")
+        rush_booked_learners = set()
+
+        def _pick_car_learner(iid):
+            pool = bulk_car_by_inst.get(iid, [])
+            while pool:
+                cand = pool.pop(0)
+                if cand not in rush_booked_learners:
+                    return cand
+            return None
+
+        def _pick_tw_learner(iid):
+            pool = bulk_tw_by_inst.get(iid, [])
+            while pool:
+                cand, vtype = pool.pop(0)
+                if cand not in rush_booked_learners:
+                    return cand, vtype
+            return None, None
+
+        # Wave 1 at 07:00: 8 car lessons (includes bd_veh!) + 2 two-wheeler lessons
+        w1_cars = [bd_veh["id"]] + [v["id"] for v in car_vehicles if v["id"] != bd_veh["id"]]
+        for i, iid in enumerate(car_insts[:8]):
+            lid = judge_lid if i == 0 else _pick_car_learner(iid)
+            if lid is None:
+                continue
+            res = rules.book_lesson(conn, staff_id, lid, iid, w1_cars[i], demo_date, "07:00", "driving")
+            if res["ok"]:
+                rush_booked_learners.add(lid)
+
+        for iid in tw_insts[:2]:
+            lid, p_vtype = _pick_tw_learner(iid)
+            if lid is None:
+                continue
+            veh_match = next((v["id"] for v in tw_vehicles if v["vehicle_type"] == p_vtype), tw_vehicles[0]["id"])
+            res = rules.book_lesson(conn, staff_id, lid, iid, veh_match, demo_date, "07:00", "driving")
+            if res["ok"]:
+                rush_booked_learners.add(lid)
+
+        # Wave 2 at 07:45 (6 cars, including 2nd lesson on bd_veh!) and 07:30 (2 two-wheelers)
+        w2_car_vehs = [bd_veh["id"], w1_cars[1], w1_cars[2], w1_cars[3], w1_cars[4], w1_cars[5]]
+        for i, vid in enumerate(w2_car_vehs):
+            iid = car_insts[(i + 1) % len(car_insts)]
+            lid = _pick_car_learner(iid)
+            if lid is None:
+                continue
+            res = rules.book_lesson(conn, staff_id, lid, iid, vid, demo_date, "07:45", "driving")
+            if res["ok"]:
+                rush_booked_learners.add(lid)
+
+        for iid in tw_insts[:2]:
+            lid, p_vtype = _pick_tw_learner(iid)
+            if lid is None:
+                continue
+            veh_match = next((v["id"] for v in tw_vehicles if v["vehicle_type"] == p_vtype), tw_vehicles[0]["id"])
+            res = rules.book_lesson(conn, staff_id, lid, iid, veh_match, demo_date, "07:30", "driving")
+            if res["ok"]:
+                rush_booked_learners.add(lid)
+
+        # Tomorrow lesson for judges' demo learner (reminders page)
+        for t_str in ("09:00", "10:00", "14:00", "15:00"):
+            if rules.book_lesson(conn, staff_id, judge_lid, kavita_id, car1_id, tomorrow, t_str, "driving")["ok"]:
+                break
+
+        # 1 lunch block on Kavita Nair (11:00-12:00) on DEMO_DATE
+        rules.add_instructor_block(conn, staff_id, kavita_id, demo_date, "11:00", "lunch")
+
+        # 2 sample enquiries + 1 pending self-registration
+        enq1 = rules.create_enquiry(conn, staff_id, "Siddharth Joshi", "9897000001", "WhatsApp", "Car Learner")
+        if enq1["ok"]:
+            rules.update_enquiry_status(conn, staff_id, enq1["enquiry"]["id"], "enrolled")
+        rules.create_enquiry(conn, staff_id, "Meera Nair", "9897000002", "walk-in", "Two-Wheeler")
+        rules.register_pending_user(conn, "Pooja Sawant", "9899000999", config.DEMO_PASSWORD, "learner")
+
+        return {
+            "skipped": False,
+            "rush_learners": len(rush_booked_learners),
+            "judge_learner_code": l_code,
+            "judge_access_code": a_code,
+            "breakdown_vehicle": bd_veh["label"],
+        }
     finally:
         conn.close()
 

@@ -42,27 +42,40 @@ class TestDemoSeed(unittest.TestCase):
             self.assertEqual(lunch[0]["start_time"], "11:00")
             self.assertEqual(lunch[0]["end_time"], "12:00")
 
-            # D-35 / REQ-SEED-05: parent demo login has NO linked learner until staff link one
+            # D-59: demo parent is linked to the judges' demo learner with full history & access_code
             guardians = conn.execute("SELECT COUNT(*) FROM guardians").fetchone()[0]
-            self.assertEqual(guardians, 0)
+            self.assertGreaterEqual(guardians, 1)
+            judge = conn.execute(
+                """
+                SELECT l.id, l.learner_code, l.access_code
+                FROM learners l JOIN users u ON u.id = l.user_id
+                WHERE u.phone = ?
+                """,
+                (seed_demo.JUDGE_LEARNER_PHONE,),
+            ).fetchone()
+            self.assertIsNotNone(judge)
+            self.assertRegex(judge["access_code"], r"^[0-9]{6}$")
 
-            # Car 07 has booked lessons on DEMO_DATE ready for breakdown demo
-            car7 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 07'").fetchone()["id"]
-            car7_lessons = conn.execute(
+            # Named breakdown vehicle has booked lessons on DEMO_DATE ready for breakdown demo
+            bd_veh = conn.execute(
+                "SELECT id FROM vehicles WHERE label = ?",
+                (seed_demo.BREAKDOWN_VEHICLE_LABEL,),
+            ).fetchone()["id"]
+            bd_lessons = conn.execute(
                 "SELECT COUNT(*) FROM lessons WHERE vehicle_id = ? AND lesson_date = ? AND status = 'booked'",
-                (car7, demo_date),
+                (bd_veh, demo_date),
             ).fetchone()[0]
-            self.assertGreaterEqual(car7_lessons, 1)
+            self.assertGreaterEqual(bd_lessons, 1)
 
-            # Placeholder data only (all user phones and vehicle reg_nos start with OPEN-)
-            bad_phones = conn.execute("SELECT COUNT(*) FROM users WHERE phone NOT LIKE 'OPEN-%'").fetchone()[0]
-            bad_regs = conn.execute("SELECT COUNT(*) FROM vehicles WHERE reg_no NOT LIKE 'OPEN-%'").fetchone()[0]
-            self.assertEqual(bad_phones, 0)
-            self.assertEqual(bad_regs, 0)
+            # No legacy OPEN placeholders anywhere
+            open_users = conn.execute("SELECT COUNT(*) FROM users WHERE name LIKE '%OPEN%' OR phone LIKE 'OPEN-%'").fetchone()[0]
+            open_vehs = conn.execute("SELECT COUNT(*) FROM vehicles WHERE label LIKE '%OPEN%' OR reg_no LIKE 'OPEN-%'").fetchone()[0]
+            self.assertEqual(open_users, 0)
+            self.assertEqual(open_vehs, 0)
 
-            # Reporting breakdown on Car 07 succeeds atomically (backups available)
-            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
-            bd = rules.report_vehicle_breakdown(conn, staff_id, car7, demo_date, "07:00", "Demo breakdown")
+            # Reporting breakdown on named vehicle succeeds atomically (backups available)
+            staff_id = conn.execute("SELECT id FROM users WHERE role = 'office_staff' LIMIT 1").fetchone()["id"]
+            bd = rules.report_vehicle_breakdown(conn, staff_id, bd_veh, demo_date, "07:00", "Demo breakdown")
             self.assertTrue(bd["ok"])
             self.assertGreaterEqual(len(bd["reassignments"]), 1)
         finally:
@@ -88,22 +101,20 @@ class TestDemoSeed(unittest.TestCase):
         app = create_app(db_path=self.db_path, testing=True)
         client = app.test_client()
 
-        client.post("/login", data={"phone": "OPEN-PARENT-1", "password": config.DEMO_PASSWORD})
+        client.post("/demo-login/parent")
         self.assertEqual(client.get("/my/lessons").status_code, 200)
         self.assertEqual(client.get("/progress").status_code, 200)
-        # Unlinked parent sees 200 empty state on /my/payments until staff link a learner (D-56)
-        pay_resp = client.get("/my/payments")
+        pay_resp = client.get("/my/payments", follow_redirects=True)
         self.assertEqual(pay_resp.status_code, 200)
-        self.assertIn("No learner linked yet.", pay_resp.get_data(as_text=True))
         self.assertEqual(client.get("/my/rto").status_code, 200)
         client.post("/logout")
 
-        client.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
+        client.post("/demo-login/owner")
         self.assertEqual(client.get(f"/owner?month={config.DEMO_DATE[:7]}").status_code, 200)
         self.assertEqual(client.get(f"/reminders?today={config.DEMO_DATE}").status_code, 403)
         client.post("/logout")
 
-        client.post("/login", data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
+        client.post("/demo-login/office_staff")
         self.assertEqual(client.get(f"/reminders?today={config.DEMO_DATE}").status_code, 200)
 
 

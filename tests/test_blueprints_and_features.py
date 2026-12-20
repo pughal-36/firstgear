@@ -8,13 +8,14 @@ import db
 import rules
 import seed_demo
 from app import create_app
+from tests import helpers
 
 
 class TestBlueprintsAndNewFeatures(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_bp.db"
-        seed_demo.seed_demo_db(self.db_path)
+        helpers.seed_legacy_demo_db(self.db_path)
         self.app = create_app(db_path=self.db_path, testing=True, demo_logins_enabled=True)
         self.client = self.app.test_client()
 
