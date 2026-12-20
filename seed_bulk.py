@@ -377,14 +377,14 @@ def seed_bulk_db(db_path=None, count=200, seed_num=42, clock=None):
             sim_count = 0
             consumed = 0
             candidate_vtypes = (
-                list(inst_cats.get(assigned_inst_id, set()))
+                sorted(inst_cats.get(assigned_inst_id, set()))
                 if c_name == "Refresher"
                 else [pref_vtype]
             )
             # Only pick vehicle types taught by assigned instructor
-            allowed_vtypes = [vt for vt in candidate_vtypes if vt in inst_cats.get(assigned_inst_id, set())]
+            allowed_vtypes = sorted(vt for vt in candidate_vtypes if vt in inst_cats.get(assigned_inst_id, set()))
             if not allowed_vtypes:
-                allowed_vtypes = list(inst_cats[assigned_inst_id])
+                allowed_vtypes = sorted(inst_cats[assigned_inst_id])
 
             def _try_place(target_days, target_status):
                 nonlocal sim_count, consumed
@@ -397,8 +397,11 @@ def seed_bulk_db(db_path=None, count=200, seed_num=42, clock=None):
                         continue
                     s_min = rng.choice(valid_starts)
                     e_min = s_min + dur
-                    # Keep DEMO_DATE 07:00-09:00 free for seed_demo.py
-                    if d_str == demo_date_str and _overlaps(s_min, e_min, rush_start, rush_end):
+                    # Keep DEMO_DATE 07:00-09:00 and 11:00-12:00 free for seed_demo.py
+                    if d_str == demo_date_str and (
+                        _overlaps(s_min, e_min, rush_start, rush_end)
+                        or _overlaps(s_min, e_min, _to_min("11:00"), _to_min("12:00"))
+                    ):
                         continue
                     if not _slot_free(inst_busy[(assigned_inst_id, d_str)], s_min, e_min):
                         continue
