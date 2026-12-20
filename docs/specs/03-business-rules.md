@@ -4,9 +4,9 @@ Each rule is one plain function in `rules.py` with unit tests. Rules are written
 
 ## Money & GST (D-31, D-63, D-77)
 - All money values are stored in integer paise (`*_paise`) and formatted via `rupees(paise)`.
-- **GST-inclusive extraction (D-63):** `base = (fee_paise * 100 + 59) // 118` and `gst_amount_paise = fee_paise - base`. For example, `350000` paise gives `school_fee_paise = 296610` and `gst_amount_paise = 53390`.
-- GST applies to the school fee only. `govt_rto_fee_paise` has no GST.
-- **Proposed learner balance due (D-77, awaiting confirmation):** `total_due_paise` = course fee (or `fee_paise * non-cancelled billable lessons` for Refresher) + non-cancelled extra-lesson fees + `SUM(payments.govt_rto_fee_paise)`. `balance_due_paise = total_due_paise - SUM(payments.amount_paid_paise)`.
+- **GST-inclusive extraction (D-63):** `base = (fee_paise * 100 + 59) // 118` and `gst_amount_paise = fee_paise - base`. For example, `350000` paise gives `school_fee_paise = 296610` and `gst_amount_paise = 53390`. `courses.extra_lesson_rate_paise` is also GST-inclusive (`D-63`).
+- GST applies to the school fee only. `govt_rto_fee_paise` has no GST and is entered separately by staff.
+- **Learner balance due (D-77):** `total_due_paise` = course fee (or `fee_paise * count` of `booked`/`completed`/`cancelled_late`/`reassigned` `refresher`/`extra` lessons for Refresher — only `'cancelled'` excluded) + `(extra_lessons_count * courses.extra_lesson_rate_paise)` for non-cancelled `is_extra = 1` lessons on fixed courses + `SUM(payments.govt_rto_fee_paise)`. `balance_due_paise = total_due_paise - SUM(payments.amount_paid_paise)`.
 
 ## Booking & working hours (D-64, D-65, D-68)
 - A slot is `[start_time, end_time)` on one date (`YYYY-MM-DD`, `HH:MM`).
@@ -48,7 +48,8 @@ Each rule is one plain function in `rules.py` with unit tests. Rules are written
 - **Challan matching:** match `lessons` where `vehicle_id`, `lesson_date = challan_date`, `start_time <= challan_time < end_time`, and `status IN ('booked','completed')`. Return learner + instructor for 1 match, `"no match"` for 0, and flag `match_status = 'multiple'` for the owner if >1 match.
 
 ## Payments, receipts, and payouts
-- Per row: `0 < amount_paid_paise <= school_fee_paise + gst_amount_paise + govt_rto_fee_paise`.
+- Per row: `amount_paid_paise > 0` and `amount_paid_paise = school_fee_paise + gst_amount_paise + govt_rto_fee_paise` exactly. Partial school-fee portions split via `D-63` (`base = (portion * 100 + 59) // 118`, `gst = portion - base`), and `govt_rto_fee_paise` is entered separately.
+- `rules.record_payment` enforces `SUM(amount_paid_paise) <= total_due_paise` in the same transaction, returning `400` on overpayment (refunds out of scope; per-receipt GST rounding may differ by 1–2 paise from GST on the full fee).
 - Receipt number: `FG-YYYYMMDD-NNNN`, unique, sequence per day inside the same transaction.
 - Learners see only their own payments. Method `cash` is labelled `"Cash"`.
 - **Instructor payout (D-65):** integer paise `(completed_minutes * instructors.hourly_rate_paise + 30) // 60`. Missing `hourly_rate_paise` returns 409, not zero.
@@ -63,4 +64,3 @@ Each rule is one plain function in `rules.py` with unit tests. Rules are written
 
 ## Decisions to confirm (see 06)
 - **D-3:** Breakdown reassignment changes `vehicle_id` and keeps status `'booked'`.
-- **D-77:** Proposed learner balance-due definition (`L-09`).

@@ -18,7 +18,7 @@
 - **instructor_leaves**: instructor leave applications (`start_date`, `end_date`, `reason`, `status` pending/approved/rejected) (`D-67`).
 - **instructor_blocks**: manual unavailable/lunch blocks within `07:00–16:30`.
 - **lessons**: one booked slot for one learner, one instructor (`instructors(user_id)`), and one vehicle; `status` includes `'needs_reschedule'` (`D-67`).
-- **payments**: one receipt per payment, with integer paise fee split (`school_fee_paise`, `gst_amount_paise`, `govt_rto_fee_paise`, `amount_paid_paise`), enforcing `amount_paid_paise > 0` and `amount_paid_paise <= school_fee_paise + gst_amount_paise + govt_rto_fee_paise` per row.
+- **payments**: one receipt per payment, with integer paise fee split (`school_fee_paise`, `gst_amount_paise`, `govt_rto_fee_paise`, `amount_paid_paise`), enforcing `amount_paid_paise > 0` and `amount_paid_paise = school_fee_paise + gst_amount_paise + govt_rto_fee_paise` per row.
 - **parent_lookup_attempts**: per-`learner_code` failed lookup counter and 15-minute lockout timestamp (`D-66`).
 - **vehicle_incidents**: breakdown reassignment records.
 - **challans**: traffic fines in integer paise (`amount_paise`), matching `booked`/`completed` lessons and flagging multiple matches.
@@ -190,7 +190,7 @@ CREATE TABLE IF NOT EXISTS payments (
   method TEXT NOT NULL CHECK (method IN ('cash','card','upi','razorpay')),
   recorded_by INTEGER NOT NULL REFERENCES users(id),
   paid_at TEXT NOT NULL,
-  CHECK (amount_paid_paise <= school_fee_paise + gst_amount_paise + govt_rto_fee_paise)
+  CHECK (amount_paid_paise = school_fee_paise + gst_amount_paise + govt_rto_fee_paise)
 );
 
 CREATE TABLE IF NOT EXISTS parent_lookup_attempts (

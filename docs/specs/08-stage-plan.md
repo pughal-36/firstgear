@@ -17,7 +17,7 @@ Do not commit or push without my approval. Read `AGENTS.md` and `docs/specs/00` 
 - Demo logins stay on by default, with an env switch and a startup warning. Blank passwords for staff-enrolled learners get a random password shown once to staff.
 - Instructors see unassigned learners read-only: name, course, timeline, notes, ratings. No phone, address, guardian phone or LL number.
 - `lesson_type` is restricted by course type. Challan matching counts only `booked` and `completed` lessons and flags multiple matches. Add a learner self-overlap check.
-- Instructor FKs reference `instructors(user_id)`. `payments` gets `amount_paid_paise > 0` and `amount_paid_paise <= school_fee + gst + govt` per row.
+- Instructor FKs reference `instructors(user_id)`. `payments` gets `amount_paid_paise > 0` and `amount_paid_paise = school_fee_paise + gst_amount_paise + govt_rto_fee_paise` per row.
 - Add `tests/helpers.py` for shared fixtures so the schema change does not touch 20 files by hand.
 
 ## DECISIONS (added to `06-decision-log.md` in Stage 2)
@@ -35,7 +35,7 @@ Do not commit or push without my approval. Read `AGENTS.md` and `docs/specs/00` 
 - **D-74**: Learner account section: `learner_code`, `access_code`, instructor, lesson timeline, own payment history.
 - **D-75**: No `"(OPEN)"` or `"Instructor 01"` labels. 10 fictional Indian instructor names, 200 learners with fictional Indian names and fake phones from one reserved block, fixed random seed. Owner can edit instructor names.
 - **D-76**: Every form keeps entered values on error with HTTP 400 (already built as `D-62`). Keep it working for all new forms.
-- **D-77** *(Proposed, awaiting approval before billing code)*: Learner-level `total_due_paise` = course school fee (or Refresher fee × non-cancelled billable lessons) + non-cancelled extra-lesson fees + sum of recorded `govt_rto_fee_paise`; `balance_due_paise = total_due_paise - SUM(payments.amount_paid_paise)`.
+- **D-77** *(Approved)*: Learner `total_due_paise` = course school fee (or `fee_paise * count` of `booked`/`completed`/`cancelled_late`/`reassigned` `refresher`/`extra` lessons for Refresher — only `'cancelled'` excluded) + GST-inclusive `extra_lesson_rate_paise` for non-cancelled extra lessons + `SUM(payments.govt_rto_fee_paise)`; `balance_due_paise = total_due_paise - SUM(payments.amount_paid_paise)`. Each `payments` row enforces `amount_paid_paise > 0` and `amount_paid_paise = school_fee_paise + gst_amount_paise + govt_rto_fee_paise`, and `record_payment` rejects overpayments (`400`).
 
 ## STAGE 1: SIX READ-ONLY REVIEWER PASSES (Completed)
 1. Logic verifier
