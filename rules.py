@@ -303,10 +303,9 @@ def cancel_lesson(conn, actor_id, lesson_id, now=None, clock=None):
     start_dt = datetime.strptime(
         f"{lesson['lesson_date']} {lesson['start_time']}", "%Y-%m-%d %H:%M"
     ).replace(tzinfo=IST)
-    hours_until = (start_dt - current_dt).total_seconds() / 3600.0
     restore_count = False
 
-    if hours_until >= 3.0:
+    if (start_dt - current_dt) >= timedelta(hours=3):
         new_status = "cancelled"
         if lesson["is_extra"] == 0 and lesson["lesson_type"] in ("driving", "simulator"):
             learner = conn.execute(
@@ -534,6 +533,31 @@ def advance_rto_stage(conn, actor_id, learner_id, new_stage, ll_number=None, ll_
             "error": f"Invalid stage transition from {current_stage} to {new_stage}",
         }
 
+    ll_num_clean = (ll_number.strip() or None) if isinstance(ll_number, str) else ll_number
+    ll_date_clean = (ll_issue_date.strip() or None) if isinstance(ll_issue_date, str) else ll_issue_date
+    test_date_clean = (test_date.strip() or None) if isinstance(test_date, str) else test_date
+
+    if ll_date_clean is not None:
+        try:
+            date.fromisoformat(ll_date_clean)
+        except ValueError:
+            return {"ok": False, "status": 400, "error": "Invalid LL issue date (expected YYYY-MM-DD)"}
+
+    if test_date_clean is not None:
+        try:
+            test_dt = date.fromisoformat(test_date_clean)
+        except ValueError:
+            return {"ok": False, "status": 400, "error": "Invalid test date (expected YYYY-MM-DD)"}
+        effective_issue = ll_date_clean or learner["ll_issue_date"]
+        if not effective_issue:
+            return {"ok": False, "status": 400, "error": "LL issue date is required before setting a test date"}
+        try:
+            issue_dt = date.fromisoformat(effective_issue)
+        except ValueError:
+            return {"ok": False, "status": 400, "error": "Invalid LL issue date on learner record"}
+        if test_dt < issue_dt + timedelta(days=30):
+            return {"ok": False, "status": 400, "error": "Test date must be at least 30 days after LL issue date"}
+
     try:
         conn.execute(
             """
@@ -544,7 +568,7 @@ def advance_rto_stage(conn, actor_id, learner_id, new_stage, ll_number=None, ll_
                 test_date = COALESCE(?, test_date)
             WHERE id = ?
             """,
-            (new_stage, ll_number, ll_issue_date, test_date, learner_id),
+            (new_stage, ll_num_clean, ll_date_clean, test_date_clean, learner_id),
         )
         log_activity(
             conn,
@@ -554,6 +578,9 @@ def advance_rto_stage(conn, actor_id, learner_id, new_stage, ll_number=None, ll_
             clock=clock,
         )
         conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "status": 409, "error": "LL number already belongs to another learner"}
     except Exception:
         conn.rollback()
         raise
