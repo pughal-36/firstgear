@@ -41,44 +41,46 @@ class TestPaymentsAndPayouts(unittest.TestCase):
     def tearDown(self):
         self.tmpdir.cleanup()
 
-    def test_req_pay_07_gst_18_percent_on_school_fee_only(self):
-        bill = rules.compute_bill(school_fee_paise=100000, govt_rto_fee_paise=50000)
+    def test_req_pay_07_gst_18_percent_inclusive_on_school_fee_only(self):
+        bill = rules.compute_bill(school_fee_paise=118000, govt_rto_fee_paise=50000)
         self.assertEqual(bill["school_fee_paise"], 100000)
         self.assertEqual(bill["gst_amount_paise"], 18000)
         self.assertEqual(bill["govt_rto_fee_paise"], 50000)
         self.assertEqual(bill["total_due_paise"], 168000)
 
-        # Decimal rounding check via integer arithmetic: (33333 * 18 + 50) // 100 = 6000
-        bill2 = rules.compute_bill(school_fee_paise=33333, govt_rto_fee_paise=25000)
-        self.assertEqual(bill2["gst_amount_paise"], 6000)
-        self.assertEqual(bill2["total_due_paise"], 64333)
+        # Inclusive integer extraction: (350000 * 100 + 59) // 118 = 296610, gst = 53390
+        bill2 = rules.compute_bill(school_fee_paise=350000, govt_rto_fee_paise=25000)
+        self.assertEqual(bill2["school_fee_paise"], 296610)
+        self.assertEqual(bill2["gst_amount_paise"], 53390)
+        self.assertEqual(bill2["total_due_paise"], 375000)
 
     def test_req_mon_01_paise_storage_gst_3500_and_zero_drift(self):
         self.assertEqual(config.GST_PERCENT, 18)
         self.assertEqual(rules.to_paise("3500.00"), 350000)
         self.assertEqual(rules.to_paise(3500), 350000)
         bill = rules.compute_bill(rules.to_paise(3500), 0)
-        self.assertEqual(bill["gst_amount_paise"], 63000)
-        self.assertEqual(rules.rupees(bill["gst_amount_paise"]), "₹630.00")
+        self.assertEqual(bill["school_fee_paise"], 296610)
+        self.assertEqual(bill["gst_amount_paise"], 53390)
+        self.assertEqual(rules.rupees(bill["gst_amount_paise"]), "₹533.90")
         self.assertEqual(rules.rupees(350000), "₹3500.00")
 
         # Repeated 0.10 + 0.20 sums never drift in integer paise
         conn = db.get_db(self.db_path)
         try:
-            rules.record_payment(conn, self.staff_id, self.learner1_id, 0, 0, 10, "cash", "2026-12-19")
-            rules.record_payment(conn, self.staff_id, self.learner1_id, 0, 0, 20, "cash", "2026-12-19")
+            rules.record_payment(conn, self.staff_id, self.learner1_id, 10, 0, 10, "cash", "2026-12-19")
+            rules.record_payment(conn, self.staff_id, self.learner1_id, 20, 0, 20, "cash", "2026-12-19")
             hist = rules.get_learner_payment_history(conn, self.learner1_id)
             self.assertIsInstance(hist["total_paid_paise"], int)
             self.assertEqual(hist["total_paid_paise"], 30)
             self.assertEqual(rules.rupees(hist["total_paid_paise"]), "₹0.30")
 
-            # Verify 3500.00 rupees saved through form becomes 350000 integer paise
+            # Verify 3500.00 rupees saved through form becomes 296610 base + 53390 GST integer paise
             r = rules.record_payment(
                 conn, self.staff_id, self.learner1_id, 350000, 0, 350000, "cash", "2026-12-19"
             )
             self.assertIsInstance(r["payment"]["school_fee_paise"], int)
-            self.assertEqual(r["payment"]["school_fee_paise"], 350000)
-            self.assertEqual(r["payment"]["gst_amount_paise"], 63000)
+            self.assertEqual(r["payment"]["school_fee_paise"], 296610)
+            self.assertEqual(r["payment"]["gst_amount_paise"], 53390)
         finally:
             conn.close()
 
@@ -89,9 +91,9 @@ class TestPaymentsAndPayouts(unittest.TestCase):
                 conn,
                 actor_id=self.staff_id,
                 learner_id=self.learner1_id,
-                school_fee_paise=100000,
+                school_fee_paise=118000,
                 govt_rto_fee_paise=50000,
-                amount_paid_paise=100000,
+                amount_paid_paise=168000,
                 method="cash",
                 paid_date="2026-12-19",
             )
@@ -99,9 +101,9 @@ class TestPaymentsAndPayouts(unittest.TestCase):
                 conn,
                 actor_id=self.staff_id,
                 learner_id=self.learner1_id,
-                school_fee_paise=0,
+                school_fee_paise=100000,
                 govt_rto_fee_paise=0,
-                amount_paid_paise=68000,
+                amount_paid_paise=100000,
                 method="cash",
                 paid_date="2026-12-19",
             )
@@ -128,12 +130,13 @@ class TestPaymentsAndPayouts(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             rules.record_payment(
-                conn, self.staff_id, self.learner1_id, 100000, 50000, 100000, "cash", "2026-12-19"
+                conn, self.staff_id, self.learner1_id, 118000, 50000, 168000, "cash", "2026-12-19"
             )
             history = rules.get_learner_payment_history(conn, self.learner1_id)
-            self.assertEqual(history["total_due_paise"], 168000)
-            self.assertEqual(history["total_paid_paise"], 100000)
-            self.assertEqual(history["balance_due_paise"], 68000)
+            # Car Learner fee 750000 + 50000 govt RTO = 800000 due; 168000 paid -> 632000 balance
+            self.assertEqual(history["total_due_paise"], 800000)
+            self.assertEqual(history["total_paid_paise"], 168000)
+            self.assertEqual(history["balance_due_paise"], 632000)
             self.assertEqual(history["payments"][0]["method_label"], "Cash")
         finally:
             conn.close()
@@ -142,7 +145,7 @@ class TestPaymentsAndPayouts(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             rules.record_payment(
-                conn, self.staff_id, self.learner1_id, 100000, 0, 118000, "cash", "2026-12-19"
+                conn, self.staff_id, self.learner1_id, 118000, 0, 118000, "cash", "2026-12-19"
             )
         finally:
             conn.close()

@@ -39,11 +39,11 @@
       </thead>
       <tbody>
         <tr>
-          <td>School Fee (taxable)</td>
+          <td>School Fee Base (excl. GST)</td>
           <td class="text-end">{{ bill.school_fee_paise|rupees }}</td>
         </tr>
         <tr>
-          <td>GST @ {{ bill.gst_rate_pct }}% (on School Fee only)</td>
+          <td>Included GST @ {{ bill.gst_rate_pct }}% (on School Fee)</td>
           <td class="text-end">{{ bill.gst_amount_paise|rupees }}</td>
         </tr>
         <tr>
@@ -51,7 +51,7 @@
           <td class="text-end">{{ bill.govt_rto_fee_paise|rupees }}</td>
         </tr>
         <tr class="table-light fw-semibold">
-          <td>Total Due on Receipt</td>
+          <td>Total on Receipt</td>
           <td class="text-end">{{ bill.total_due_paise|rupees }}</td>
         </tr>
         <tr>
@@ -62,7 +62,7 @@
     </table>
 
     <p class="small text-muted mb-0">
-      Government RTO fees are passed through without GST per FirstGear billing rules (D-15).
+      Course and school fees are GST-inclusive (18% extracted); government RTO fees carry no GST (D-63).
     </p>
   </div>
 </div>

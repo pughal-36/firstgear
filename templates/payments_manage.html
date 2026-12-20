@@ -24,18 +24,18 @@
             {{ fh.field_error(field_errors, 'learner_id') }}
           </div>
           <div class="mb-2">
-            <label for="school_fee" class="form-label small mb-1">School Fee (₹ whole, GST 18% applies)</label>
-            <input type="number" step="1" min="0" id="school_fee" name="school_fee" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'school_fee') }}" value="{{ fh.val(form_data, 'school_fee', '0') }}" required>
+            <label for="school_fee" class="form-label small mb-1">School Fee Portion (₹, 18% GST included)</label>
+            <input type="number" step="0.01" min="0" id="school_fee" name="school_fee" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'school_fee') }}" value="{{ fh.val(form_data, 'school_fee', '0') }}" required>
             {{ fh.field_error(field_errors, 'school_fee') }}
           </div>
           <div class="mb-2">
-            <label for="govt_rto_fee" class="form-label small mb-1">Govt RTO Fee (₹ whole, no GST)</label>
-            <input type="number" step="1" min="0" id="govt_rto_fee" name="govt_rto_fee" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'govt_rto_fee') }}" value="{{ fh.val(form_data, 'govt_rto_fee', '0') }}" required>
+            <label for="govt_rto_fee" class="form-label small mb-1">Govt RTO Fee (₹, no GST)</label>
+            <input type="number" step="0.01" min="0" id="govt_rto_fee" name="govt_rto_fee" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'govt_rto_fee') }}" value="{{ fh.val(form_data, 'govt_rto_fee', '0') }}" required>
             {{ fh.field_error(field_errors, 'govt_rto_fee') }}
           </div>
           <div class="mb-2">
-            <label for="amount_paid" class="form-label small mb-1">Amount Paid Now (₹ whole)</label>
-            <input type="number" step="1" min="1" id="amount_paid" name="amount_paid" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'amount_paid') }}" value="{{ fh.val(form_data, 'amount_paid') }}" required>
+            <label for="amount_paid" class="form-label small mb-1">Amount Paid Now (₹)</label>
+            <input type="number" step="0.01" min="0.01" id="amount_paid" name="amount_paid" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'amount_paid') }}" value="{{ fh.val(form_data, 'amount_paid') }}" required>
             {{ fh.field_error(field_errors, 'amount_paid') }}
           </div>
           <div class="row g-2 mb-3">

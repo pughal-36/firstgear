@@ -859,22 +859,80 @@ def rupees(paise):
 
 
 def compute_gst_paise(school_fee_paise):
-    """Compute GST in integer paise: (school_fee_paise * GST_PERCENT + 50) // 100."""
+    """Extract GST included in an 18%-GST-inclusive school fee portion (D-63): fee - ((fee * 100 + 59) // 118)."""
     fee = int(school_fee_paise)
-    return (fee * config.GST_PERCENT + 50) // 100
+    base = (fee * 100 + 59) // 118
+    return fee - base
 
 
 def compute_bill(school_fee_paise, govt_rto_fee_paise=0):
-    """Compute GST at config.GST_PERCENT on school_fee_paise only using integer math (D-31)."""
-    school_val = int(school_fee_paise)
+    """Extract base and 18% GST from GST-inclusive school_fee_paise (D-63); govt RTO has no GST."""
+    fee_val = int(school_fee_paise)
     govt_val = int(govt_rto_fee_paise)
-    gst_val = compute_gst_paise(school_val)
-    total_due = school_val + gst_val + govt_val
+    base_val = (fee_val * 100 + 59) // 118
+    gst_val = fee_val - base_val
+    total_due = base_val + gst_val + govt_val
     return {
-        "school_fee_paise": school_val,
+        "school_fee_paise": base_val,
         "gst_amount_paise": gst_val,
         "govt_rto_fee_paise": govt_val,
         "total_due_paise": total_due,
+    }
+
+
+def _compute_learner_due_and_paid(conn, learner_id):
+    """Compute D-77 total_due_paise (course/refresher + non-cancelled extra + govt RTO) and total_paid_paise."""
+    learner = conn.execute(
+        """
+        SELECT l.id, c.name AS course_name, c.fee_paise, c.total_lessons, c.extra_lesson_rate_paise
+        FROM learners l
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.id = ?
+        """,
+        (learner_id,),
+    ).fetchone()
+    if learner is None:
+        return None
+
+    if learner["total_lessons"] is None:
+        # Refresher (no fixed lesson count): every non-cancelled lesson (booked/completed/cancelled_late/reassigned) is billed at courses.fee_paise.
+        ref_count = conn.execute(
+            """
+            SELECT COUNT(*) FROM lessons
+            WHERE learner_id = ? AND lesson_type IN ('refresher', 'extra')
+              AND status IN ('booked', 'completed', 'cancelled_late', 'reassigned')
+            """,
+            (learner_id,),
+        ).fetchone()[0]
+        school_due = int(learner["fee_paise"]) * int(ref_count)
+    else:
+        extra_count = conn.execute(
+            """
+            SELECT COUNT(*) FROM lessons
+            WHERE learner_id = ? AND is_extra = 1 AND status != 'cancelled'
+            """,
+            (learner_id,),
+        ).fetchone()[0]
+        school_due = int(learner["fee_paise"]) + int(extra_count) * int(learner["extra_lesson_rate_paise"])
+
+    totals = conn.execute(
+        """
+        SELECT COALESCE(SUM(govt_rto_fee_paise), 0) AS govt_sum,
+               COALESCE(SUM(amount_paid_paise), 0) AS paid_sum
+        FROM payments
+        WHERE learner_id = ?
+        """,
+        (learner_id,),
+    ).fetchone()
+    govt_sum = int(totals["govt_sum"])
+    paid_sum = int(totals["paid_sum"])
+    total_due = school_due + govt_sum
+    return {
+        "school_due_paise": school_due,
+        "govt_rto_sum_paise": govt_sum,
+        "total_due_paise": total_due,
+        "total_paid_paise": paid_sum,
+        "balance_due_paise": total_due - paid_sum,
     }
 
 
@@ -934,8 +992,29 @@ def record_payment(
     paid_date_str = paid_date if paid_date is not None else today_ist(clock)
     bill = compute_bill(int(school_fee_paise), int(govt_rto_fee_paise))
     paid_val = int(amount_paid_paise)
+    expected_total = bill["school_fee_paise"] + bill["gst_amount_paise"] + bill["govt_rto_fee_paise"]
+    if paid_val != expected_total:
+        return {
+            "ok": False,
+            "status": 400,
+            "error": (
+                f"Amount paid ({rupees(paid_val)}) must equal school fee ({rupees(int(school_fee_paise))}) "
+                f"plus government RTO fee ({rupees(int(govt_rto_fee_paise))})"
+            ),
+        }
 
     try:
+        due_state = _compute_learner_due_and_paid(conn, learner_id)
+        new_total_due = due_state["total_due_paise"] + bill["govt_rto_fee_paise"]
+        new_total_paid = due_state["total_paid_paise"] + paid_val
+        if new_total_paid > new_total_due:
+            max_allowed = max(0, new_total_due - due_state["total_paid_paise"])
+            return {
+                "ok": False,
+                "status": 400,
+                "error": f"Payment exceeds learner balance due (maximum school fee allowed: {rupees(max_allowed - bill['govt_rto_fee_paise'])})",
+            }
+
         receipt_no = _next_receipt_no(conn, paid_date_str)
         cursor = conn.execute(
             """
@@ -976,28 +1055,28 @@ def record_payment(
 
 
 def get_learner_payment_history(conn, learner_id):
-    """Return a learner's payments with Cash labels and exact integer paise totals."""
+    """Return a learner's payments with Cash labels and D-77 balance due in exact integer paise."""
+    due_state = _compute_learner_due_and_paid(conn, learner_id)
+    if due_state is None:
+        return None
     rows = conn.execute(
         "SELECT * FROM payments WHERE learner_id = ? ORDER BY paid_at DESC, id DESC",
         (learner_id,),
     ).fetchall()
     payments = []
-    total_due_paise = 0
-    total_paid_paise = 0
     for row in rows:
         item = dict(row)
         item["method_label"] = METHOD_LABELS.get(item["method"], item["method"])
-        row_due = int(item["school_fee_paise"]) + int(item["gst_amount_paise"]) + int(item["govt_rto_fee_paise"])
-        item["row_total_due_paise"] = row_due
-        total_due_paise += row_due
-        total_paid_paise += int(item["amount_paid_paise"])
+        item["row_total_due_paise"] = (
+            int(item["school_fee_paise"]) + int(item["gst_amount_paise"]) + int(item["govt_rto_fee_paise"])
+        )
         payments.append(item)
     return {
         "learner_id": learner_id,
         "payments": payments,
-        "total_due_paise": total_due_paise,
-        "total_paid_paise": total_paid_paise,
-        "balance_due_paise": total_due_paise - total_paid_paise,
+        "total_due_paise": due_state["total_due_paise"],
+        "total_paid_paise": due_state["total_paid_paise"],
+        "balance_due_paise": due_state["balance_due_paise"],
     }
 
 

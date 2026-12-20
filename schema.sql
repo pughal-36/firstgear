@@ -164,10 +164,11 @@ CREATE TABLE IF NOT EXISTS payments (
   school_fee_paise INTEGER NOT NULL DEFAULT 0 CHECK (school_fee_paise >= 0),
   gst_amount_paise INTEGER NOT NULL DEFAULT 0 CHECK (gst_amount_paise >= 0),
   govt_rto_fee_paise INTEGER NOT NULL DEFAULT 0 CHECK (govt_rto_fee_paise >= 0),
-  amount_paid_paise INTEGER NOT NULL CHECK (amount_paid_paise >= 0),
+  amount_paid_paise INTEGER NOT NULL CHECK (amount_paid_paise > 0),
   method TEXT NOT NULL CHECK (method IN ('cash','card','upi','razorpay')),
   recorded_by INTEGER NOT NULL REFERENCES users(id),
-  paid_at TEXT NOT NULL
+  paid_at TEXT NOT NULL,
+  CHECK (amount_paid_paise = school_fee_paise + gst_amount_paise + govt_rto_fee_paise)
 );
 
 CREATE TABLE IF NOT EXISTS parent_lookup_attempts (

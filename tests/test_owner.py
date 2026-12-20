@@ -44,10 +44,10 @@ class TestOwnerSummary(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             rules.record_payment(
-                conn, self.staff_id, self.car_learner, 100000, 20000, 138000, "cash", self.today
+                conn, self.staff_id, self.car_learner, 118000, 20000, 138000, "cash", self.today
             )
             rules.record_payment(
-                conn, self.staff_id, self.scooter_learner, 50000, 10000, 69000, "cash", self.today
+                conn, self.staff_id, self.scooter_learner, 59000, 10000, 69000, "cash", self.today
             )
             # Payment from another month must not be included
             rules.record_payment(

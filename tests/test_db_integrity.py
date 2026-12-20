@@ -157,6 +157,8 @@ class TestDbIntegrity(unittest.TestCase):
                 (0, -1, 0, 100, "R2"),
                 (0, 0, -1, 100, "R3"),
                 (0, 0, 0, -1, "R4"),
+                (0, 0, 0, 0, "R5"),
+                (100000, 18000, 0, 100000, "R6"),
             ]
             for sf, gst, govt, paid, rno in bad_cases:
                 with self.assertRaises(sqlite3.IntegrityError):
@@ -171,14 +173,14 @@ class TestDbIntegrity(unittest.TestCase):
                         (lid, rno, sf, gst, govt, paid, staff_id),
                     )
 
-            # Valid payment row succeeds
+            # Valid GST-inclusive payment row succeeds (296610 + 53390 = 350000)
             conn.execute(
                 """
                 INSERT INTO payments (
                     learner_id, receipt_no, school_fee_paise, gst_amount_paise,
                     govt_rto_fee_paise, amount_paid_paise, method, recorded_by, paid_at
                 )
-                VALUES (?, 'FG-20261219-9999', 350000, 63000, 0, 350000, 'cash', ?, '2026-12-19')
+                VALUES (?, 'FG-20261219-9999', 296610, 53390, 0, 350000, 'cash', ?, '2026-12-19')
                 """,
                 (lid, staff_id),
             )

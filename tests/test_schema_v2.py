@@ -480,3 +480,115 @@ class TestVehicleCategoriesD68(unittest.TestCase):
                 self.assertNotEqual(s["instructor_id"], inst1_id)
         finally:
             conn.close()
+
+
+class TestGstInclusiveD63D77(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_gst.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_gst_02_inclusive_extraction(self):
+        b = rules.compute_bill(350000, 0)
+        self.assertEqual(b["school_fee_paise"], 296610)
+        self.assertEqual(b["gst_amount_paise"], 53390)
+        self.assertEqual(b["govt_rto_fee_paise"], 0)
+        self.assertEqual(b["total_due_paise"], 350000)
+
+        for fee in (0, 1, 59, 100, 118, 45000, 70000, 350000, 750000, 1050000):
+            res = rules.compute_bill(fee, 50000)
+            self.assertEqual(res["school_fee_paise"] + res["gst_amount_paise"], fee)
+            self.assertEqual(res["total_due_paise"], fee + 50000)
+
+    def test_req_pay_05_and_07_balance_due_refresher_extra_and_overpayment_cap(self):
+        conn = db.get_db(self.db_path)
+        try:
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+            car_lid = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            ref_lid = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-04'"
+            ).fetchone()["id"]
+
+            # Unpaid fixed-count learner shows course fee due immediately (D-77)
+            h0 = rules.get_learner_payment_history(conn, car_lid)
+            self.assertEqual(h0["total_due_paise"], 750000)
+            self.assertEqual(h0["total_paid_paise"], 0)
+            self.assertEqual(h0["balance_due_paise"], 750000)
+
+            # Extra lesson adds GST-inclusive extra_lesson_rate_paise (45000)
+            ex = rules.book_lesson(conn, staff_id, car_lid, inst_id, car1, "2026-12-28", "08:00", "extra")
+            self.assertTrue(ex["ok"])
+            h1 = rules.get_learner_payment_history(conn, car_lid)
+            self.assertEqual(h1["total_due_paise"], 795000)
+
+            # Partial payment: 350000 inclusive school + 50000 govt = 400000 paid
+            p1 = rules.record_payment(conn, staff_id, car_lid, 350000, 50000, 400000, "cash", "2026-12-28")
+            self.assertTrue(p1["ok"])
+            self.assertEqual(p1["payment"]["school_fee_paise"], 296610)
+            self.assertEqual(p1["payment"]["gst_amount_paise"], 53390)
+            self.assertEqual(p1["payment"]["govt_rto_fee_paise"], 50000)
+
+            h2 = rules.get_learner_payment_history(conn, car_lid)
+            self.assertEqual(h2["total_due_paise"], 845000)
+            self.assertEqual(h2["total_paid_paise"], 400000)
+            self.assertEqual(h2["balance_due_paise"], 445000)
+
+            # Mismatch amount_paid != school + govt returns 400
+            mismatch = rules.record_payment(conn, staff_id, car_lid, 100000, 0, 118000, "cash", "2026-12-28")
+            self.assertEqual(mismatch["status"], 400)
+
+            # Overpayment above remaining balance due returns 400
+            over = rules.record_payment(conn, staff_id, car_lid, 445001, 0, 445001, "cash", "2026-12-28")
+            self.assertEqual(over["status"], 400)
+
+            # Exact remaining balance succeeds -> balance_due_paise == 0
+            exact = rules.record_payment(conn, staff_id, car_lid, 445000, 0, 445000, "cash", "2026-12-28")
+            self.assertTrue(exact["ok"])
+            self.assertEqual(rules.get_learner_payment_history(conn, car_lid)["balance_due_paise"], 0)
+
+            # Refresher: billed for booked, completed, cancelled_late, reassigned; excluded only 'cancelled'
+            self.assertEqual(rules.get_learner_payment_history(conn, ref_lid)["total_due_paise"], 0)
+            for idx, st in enumerate(("booked", "completed", "cancelled_late", "reassigned", "cancelled")):
+                start_hr = 7 + idx
+                if start_hr >= 12:
+                    start_hr += 1
+                b = rules.book_lesson(conn, staff_id, ref_lid, inst_id, car1, "2026-12-29", f"{start_hr:02d}:00", "refresher")
+                self.assertTrue(b["ok"], b)
+                if st != "booked":
+                    conn.execute("UPDATE lessons SET status = ? WHERE id = ?", (st, b["lesson"]["id"]))
+            conn.commit()
+            ref_hist = rules.get_learner_payment_history(conn, ref_lid)
+            self.assertEqual(ref_hist["total_due_paise"], 4 * 70000)
+
+            # Schema CHECK rejects 0 amount_paid and equality mismatch
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    """
+                    INSERT INTO payments (
+                        learner_id, receipt_no, school_fee_paise, gst_amount_paise,
+                        govt_rto_fee_paise, amount_paid_paise, method, recorded_by, paid_at
+                    )
+                    VALUES (?, 'FG-20261229-9001', 0, 0, 0, 0, 'cash', ?, '2026-12-29')
+                    """,
+                    (car_lid, staff_id),
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    """
+                    INSERT INTO payments (
+                        learner_id, receipt_no, school_fee_paise, gst_amount_paise,
+                        govt_rto_fee_paise, amount_paid_paise, method, recorded_by, paid_at
+                    )
+                    VALUES (?, 'FG-20261229-9002', 100000, 18000, 0, 100000, 'cash', ?, '2026-12-29')
+                    """,
+                    (car_lid, staff_id),
+                )
+        finally:
+            conn.close()

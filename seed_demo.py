@@ -285,9 +285,9 @@ def seed_demo_db(db_path=None):
         rules.update_enquiry_status(conn, staff_id, enq1["enquiry"]["id"], "enrolled")
         rules.create_enquiry(conn, staff_id, "Demo Enquiry 02 (OPEN)", "OPEN-ENQ-DEMO-2", "walk-in", "Two-Wheeler")
 
-        # Sample cash receipt in integer paise (₹1000 school, ₹500 govt RTO, ₹1200 paid)
+        # Sample cash receipt in integer paise (₹1000 GST-inclusive school + ₹500 govt RTO = ₹1500 paid)
         rules.record_payment(
-            conn, staff_id, learner_by_phone["OPEN-LEARNER-01"], 100000, 50000, 120000, "cash", demo_date
+            conn, staff_id, learner_by_phone["OPEN-LEARNER-01"], 100000, 50000, 150000, "cash", demo_date
         )
 
         # One pending self-registration for office approval queue demo
