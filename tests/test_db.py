@@ -106,7 +106,7 @@ class TestSetupAndSeed(unittest.TestCase):
                     "SELECT COUNT(*) FROM vehicles WHERE vehicle_type = 'car'"
                 ).fetchone()[0],
                 "scooters": conn.execute(
-                    "SELECT COUNT(*) FROM vehicles WHERE vehicle_type = 'scooter'"
+                    "SELECT COUNT(*) FROM vehicles WHERE vehicle_type IN ('scooter_gearless', 'bike_geared')"
                 ).fetchone()[0],
                 "instructors": conn.execute(
                     "SELECT COUNT(*) FROM users WHERE role = 'instructor'"

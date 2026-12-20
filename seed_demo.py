@@ -42,26 +42,26 @@ def _add_roster(conn, password_hash):
         )
         conn.executemany(
             "INSERT OR IGNORE INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
-            [(iid, "car"), (iid, "scooter")],
+            [(iid, "car"), (iid, "scooter_gearless"), (iid, "bike_geared")],
         )
 
     inst1_id = user_by_phone["OPEN-INST-01"]
     extra_learners = [
-        (user_by_phone["OPEN-LEARNER-01"], course_ids["Car Learner"], "enrolled", 0, 20, 20, inst1_id),
-        (user_by_phone["OPEN-LEARNER-02"], course_ids["Car + Licence"], "enrolled", 1, 20, 0, inst1_id),
-        (user_by_phone["OPEN-LEARNER-03"], course_ids["Two-Wheeler"], "docs_collected", 0, 10, 10, inst1_id),
-        (user_by_phone["OPEN-LEARNER-04"], course_ids["Refresher"], "enrolled", 0, None, None, inst1_id),
+        (user_by_phone["OPEN-LEARNER-01"], course_ids["Car Learner"], "enrolled", 0, 20, 20, inst1_id, "car"),
+        (user_by_phone["OPEN-LEARNER-02"], course_ids["Car + Licence"], "enrolled", 1, 20, 0, inst1_id, "car"),
+        (user_by_phone["OPEN-LEARNER-03"], course_ids["Two-Wheeler"], "docs_collected", 0, 10, 10, inst1_id, "scooter_gearless"),
+        (user_by_phone["OPEN-LEARNER-04"], course_ids["Refresher"], "enrolled", 0, None, None, inst1_id, None),
     ]
-    for uid, cid, stage, pref, tot, rem, assigned_inst in extra_learners:
+    for uid, cid, stage, pref, tot, rem, assigned_inst, pref_vtype in extra_learners:
         exists = conn.execute("SELECT id FROM learners WHERE user_id = ?", (uid,)).fetchone()
         if exists is None:
             conn.execute(
                 """
                 INSERT INTO learners (
                     user_id, learner_code, access_code, application_no, course_id, stage, prefer_female_instructor,
-                    total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id
+                    total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id, preferred_vehicle_type
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
                 (
                     uid,
@@ -74,6 +74,7 @@ def _add_roster(conn, password_hash):
                     tot,
                     rem,
                     assigned_inst,
+                    pref_vtype,
                 ),
             )
 
@@ -132,6 +133,7 @@ def seed_demo_db(db_path=None):
         for i in range(5, 21):
             c_name = "Car Learner" if i <= 16 else "Two-Wheeler"
             count = 20 if i <= 16 else 10
+            pref_vtype = "car" if i <= 16 else ("scooter_gearless" if i <= 18 else "bike_geared")
             uid = user_by_phone[f"OPEN-LEARNER-{i:02d}"]
             inst_num = ((i - 5) % 10) + 1
             assigned_inst = user_by_phone[f"OPEN-INST-{inst_num:02d}"]
@@ -140,9 +142,9 @@ def seed_demo_db(db_path=None):
                     """
                     INSERT INTO learners (
                         user_id, learner_code, access_code, application_no, course_id, stage, prefer_female_instructor,
-                        total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id
+                        total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id, preferred_vehicle_type
                     )
-                    VALUES (?, ?, ?, ?, ?, 'enrolled', 0, ?, ?, 0, ?)
+                    VALUES (?, ?, ?, ?, ?, 'enrolled', 0, ?, ?, 0, ?, ?)
                     """,
                     (
                         uid,
@@ -153,6 +155,7 @@ def seed_demo_db(db_path=None):
                         count,
                         count,
                         assigned_inst,
+                        pref_vtype,
                     ),
                 )
 
@@ -221,8 +224,8 @@ def seed_demo_db(db_path=None):
             (16, 2, "Car 08"),
             (17, 3, "Scooter 01"),
             (18, 4, "Scooter 02"),
-            (19, 5, "Scooter 03"),
-            (20, 6, "Scooter 04"),
+            (19, 5, "Bike 01"),
+            (20, 6, "Bike 02"),
         ]
         for l_num, inst_num, veh_label in wave2:
             res = rules.book_lesson(

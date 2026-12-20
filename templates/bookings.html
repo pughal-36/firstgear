@@ -77,9 +77,10 @@
       <div class="col-auto">
         <label for="vehicle_type" class="form-label small mb-1">Vehicle Type</label>
         <select id="vehicle_type" name="vehicle_type" class="form-select form-select-sm">
-          <option value="">All (Car / Scooter)</option>
+          <option value="">All matching</option>
           <option value="car"{% if selected_vehicle_type == 'car' %} selected{% endif %}>Car</option>
-          <option value="scooter"{% if selected_vehicle_type == 'scooter' %} selected{% endif %}>Scooter</option>
+          <option value="scooter_gearless"{% if selected_vehicle_type == 'scooter_gearless' %} selected{% endif %}>Scooter (Gearless)</option>
+          <option value="bike_geared"{% if selected_vehicle_type == 'bike_geared' %} selected{% endif %}>Bike (Geared &lt;150cc)</option>
         </select>
       </div>
       {% endif %}

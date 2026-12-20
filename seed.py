@@ -57,7 +57,7 @@ def _seed_courses(conn):
     courses = [
         ("Car Learner", 750000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
         ("Car + Licence", 1050000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
-        ("Two-Wheeler", 350000, 10, 30, "scooter", config.EXTRA_LESSON_RATE_PAISE),
+        ("Two-Wheeler", 350000, 10, 30, None, config.EXTRA_LESSON_RATE_PAISE),
         ("Refresher", 70000, None, 60, None, config.EXTRA_LESSON_RATE_PAISE),
     ]
     conn.executemany(
@@ -116,7 +116,7 @@ def _seed_base_users(conn, password_hash):
     )
     conn.executemany(
         "INSERT OR IGNORE INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
-        [(inst_id, "car"), (inst_id, "scooter")],
+        [(inst_id, "car"), (inst_id, "scooter_gearless"), (inst_id, "bike_geared")],
     )
     return user_by_phone
 
@@ -125,8 +125,10 @@ def _seed_vehicles(conn):
     vehicles = []
     for i in range(1, 13):
         vehicles.append((f"Car {i:02d}", "car", f"OPEN-CAR-{i:02d}", "active", None, None))
-    for i in range(1, 7):
-        vehicles.append((f"Scooter {i:02d}", "scooter", f"OPEN-SCOOTER-{i:02d}", "active", None, None))
+    for i in range(1, 3):
+        vehicles.append((f"Scooter {i:02d}", "scooter_gearless", f"OPEN-SCOOTER-{i:02d}", "active", None, None))
+    for i in range(1, 5):
+        vehicles.append((f"Bike {i:02d}", "bike_geared", f"OPEN-BIKE-{i:02d}", "active", None, None))
 
     conn.executemany(
         """

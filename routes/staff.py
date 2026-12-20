@@ -153,7 +153,9 @@ def bookings_context(conn, selected_date=None, req_course=None, female_only=Fals
     selected_course = next((c for c in courses if c["id"] == course_id), None)
     is_flexible_course = selected_course is not None and selected_course["vehicle_type"] is None
     selected_vehicle_type = (req_vehicle_type or "").strip().lower() or None
-    if not is_flexible_course or selected_vehicle_type not in ("car", "scooter"):
+    if not is_flexible_course or selected_vehicle_type not in rules.VALID_VEHICLE_TYPES:
+        selected_vehicle_type = None
+    elif selected_course["name"] == "Two-Wheeler" and selected_vehicle_type == "car":
         selected_vehicle_type = None
     free_slots = (
         rules.find_free_slots(

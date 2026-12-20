@@ -218,6 +218,8 @@ def infer_error_field(message):
         return "instructor_id"
     if "reason" in msg:
         return "reason"
+    if "preferred vehicle type" in msg or "two-wheeler" in msg:
+        return "preferred_vehicle_type"
     if "vehicle" in msg or "backup" in msg or "maintenance" in msg:
         return "vehicle_id"
     if (

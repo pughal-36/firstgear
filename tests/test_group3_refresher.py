@@ -25,20 +25,25 @@ class TestGroup3RefresherAndNotes(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_req_book_07(self):
-        """Refresher free-slot search filters strictly by vehicle_type='scooter' or 'car'."""
+        """Refresher free-slot search filters strictly by vehicle_type='scooter_gearless', 'bike_geared', or 'car'."""
         conn = db.get_db(self.db_path)
         try:
             refresher = conn.execute("SELECT id FROM courses WHERE name = 'Refresher'").fetchone()
             today = rules.today_ist()
 
-            scooter_slots = rules.find_free_slots(conn, today, refresher["id"], vehicle_type="scooter")
+            scooter_slots = rules.find_free_slots(conn, today, refresher["id"], vehicle_type="scooter_gearless")
             self.assertGreater(len(scooter_slots), 0)
             veh_types_by_id = {
                 r["id"]: r["vehicle_type"]
                 for r in conn.execute("SELECT id, vehicle_type FROM vehicles").fetchall()
             }
             for s in scooter_slots:
-                self.assertEqual(veh_types_by_id[s["vehicle_id"]], "scooter")
+                self.assertEqual(veh_types_by_id[s["vehicle_id"]], "scooter_gearless")
+
+            bike_slots = rules.find_free_slots(conn, today, refresher["id"], vehicle_type="bike_geared")
+            self.assertGreater(len(bike_slots), 0)
+            for s in bike_slots:
+                self.assertEqual(veh_types_by_id[s["vehicle_id"]], "bike_geared")
 
             car_slots = rules.find_free_slots(conn, today, refresher["id"], vehicle_type="car")
             self.assertGreater(len(car_slots), 0)
@@ -48,7 +53,7 @@ class TestGroup3RefresherAndNotes(unittest.TestCase):
             conn.close()
 
     def test_req_book_07_ui(self):
-        """my_lessons and bookings show car/scooter selector for Refresher and hide it for Car Learner."""
+        """my_lessons and bookings show category selector for Refresher and hide it for Car Learner."""
         conn = db.get_db(self.db_path)
         try:
             refresher_id = conn.execute("SELECT id FROM courses WHERE name = 'Refresher'").fetchone()["id"]
@@ -61,7 +66,7 @@ class TestGroup3RefresherAndNotes(unittest.TestCase):
         # Learner screen: Refresher learner (OPEN-LEARNER-04) sees vehicle_type selector; Car Learner (OPEN-LEARNER-01) does not.
         c_ref = app.test_client()
         c_ref.post("/login", data={"phone": "OPEN-LEARNER-04", "password": config.DEMO_PASSWORD})
-        ref_html = c_ref.get("/my/lessons?vehicle_type=scooter").get_data(as_text=True)
+        ref_html = c_ref.get("/my/lessons?vehicle_type=scooter_gearless").get_data(as_text=True)
         self.assertTrue('name="vehicle_type"' in ref_html, "Refresher /my/lessons missing vehicle_type selector")
         ref_slots_section = ref_html.split("Book a Free Slot", 1)[1].split("Scheduled Lessons", 1)[0]
         self.assertIn("Scooter 01", ref_slots_section)
@@ -75,7 +80,7 @@ class TestGroup3RefresherAndNotes(unittest.TestCase):
         # Office bookings screen: Refresher course shows selector; Car Learner hides it.
         c_staff = app.test_client()
         c_staff.post("/login", data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
-        staff_ref_html = c_staff.get(f"/bookings?course_id={refresher_id}&vehicle_type=scooter").get_data(as_text=True)
+        staff_ref_html = c_staff.get(f"/bookings?course_id={refresher_id}&vehicle_type=scooter_gearless").get_data(as_text=True)
         self.assertTrue('name="vehicle_type"' in staff_ref_html, "Refresher /bookings missing vehicle_type selector")
         staff_slots_section = staff_ref_html.split("Free Slots on", 1)[1].split("Lessons from", 1)[0]
         self.assertIn("Scooter 01", staff_slots_section)

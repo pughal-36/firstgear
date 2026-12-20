@@ -31,7 +31,7 @@ class TestDbIntegrity(unittest.TestCase):
         course = conn.execute("SELECT id FROM courses WHERE name = 'Two-Wheeler'").fetchone()
         inst = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()
         staff = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()
-        veh = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter' ORDER BY id LIMIT 1").fetchone()
+        veh = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter_gearless' ORDER BY id LIMIT 1").fetchone()
         return course["id"], inst["id"], staff["id"], veh["id"]
 
     def _insert_user_and_learner(self, conn, phone="OPEN-INT-L1", has_ll=0, ll_no=None, ll_date=None, remaining=10):
@@ -191,7 +191,7 @@ class TestDbIntegrity(unittest.TestCase):
         try:
             tw_id = conn.execute("SELECT id FROM courses WHERE name = 'Two-Wheeler'").fetchone()["id"]
             inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
-            veh_id = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter' ORDER BY id LIMIT 1").fetchone()["id"]
+            veh_id = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter_gearless' ORDER BY id LIMIT 1").fetchone()["id"]
         finally:
             conn.close()
 
@@ -208,6 +208,7 @@ class TestDbIntegrity(unittest.TestCase):
                 "role": "learner",
                 "gender": "Female",
                 "course_id": tw_id,
+                "preferred_vehicle_type": "scooter_gearless",
                 "has_existing_ll": "no",
                 "signature_data": SIG_DATA_URL,
                 "consent_accepted": "1",

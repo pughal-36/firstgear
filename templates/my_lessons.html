@@ -39,13 +39,14 @@
         <label for="date" class="form-label small mb-1">Date</label>
         <input type="date" id="date" name="date" class="form-control form-control-sm" value="{{ selected_date }}">
       </div>
-      {% if learner.vehicle_type is none %}
+      {% if learner.course_name == 'Refresher' %}
       <div class="col-auto">
         <label for="vehicle_type" class="form-label small mb-1">Vehicle Type</label>
         <select id="vehicle_type" name="vehicle_type" class="form-select form-select-sm">
-          <option value="">All (Car / Scooter)</option>
+          <option value="">All (Car / Scooter / Bike)</option>
           <option value="car"{% if selected_vehicle_type == 'car' %} selected{% endif %}>Car</option>
-          <option value="scooter"{% if selected_vehicle_type == 'scooter' %} selected{% endif %}>Scooter</option>
+          <option value="scooter_gearless"{% if selected_vehicle_type == 'scooter_gearless' %} selected{% endif %}>Scooter (Gearless)</option>
+          <option value="bike_geared"{% if selected_vehicle_type == 'bike_geared' %} selected{% endif %}>Bike (Geared &lt;150cc)</option>
         </select>
       </div>
       {% endif %}
@@ -76,7 +77,7 @@
                 <input type="hidden" name="vehicle_id" value="{{ s.vehicle_id }}">
                 <input type="hidden" name="lesson_date" value="{{ s.lesson_date }}">
                 <input type="hidden" name="start_time" value="{{ s.start_time }}">
-                <input type="hidden" name="lesson_type" value="{% if learner.vehicle_type is none %}refresher{% else %}driving{% endif %}">
+                <input type="hidden" name="lesson_type" value="{% if learner.course_name == 'Refresher' %}refresher{% else %}driving{% endif %}">
                 <button type="submit" class="btn btn-outline-success btn-sm">Book</button>
               </form>
             </td>

@@ -47,7 +47,12 @@ def learner_lessons_context(conn, learner_id, read_only=False, selected_date=Non
     )
     female_only = bool(learner["prefer_female_instructor"]) or request.args.get("female_only") in ("1", "true", "yes", "on")
     selected_vehicle_type = (request.args.get("vehicle_type") or "").strip().lower() or None
-    if learner["vehicle_type"] is not None or selected_vehicle_type not in ("car", "scooter"):
+    if learner["course_name"] == "Refresher":
+        if selected_vehicle_type not in rules.VALID_VEHICLE_TYPES:
+            selected_vehicle_type = None
+    elif learner["course_name"] == "Two-Wheeler":
+        selected_vehicle_type = learner["preferred_vehicle_type"]
+    else:
         selected_vehicle_type = None
     free_slots = (
         rules.find_free_slots(

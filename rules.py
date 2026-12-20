@@ -89,7 +89,41 @@ def slots_overlap(start_a, end_a, start_b, end_b):
     return start_a < end_b and end_a > start_b
 
 
-VALID_INSTRUCTOR_CATEGORIES = ("car", "scooter", "scooter_gearless", "bike_geared")
+VALID_VEHICLE_TYPES = ("car", "scooter_gearless", "bike_geared")
+VALID_INSTRUCTOR_CATEGORIES = VALID_VEHICLE_TYPES
+
+
+def _instructor_teaches_category(conn, instructor_id, vehicle_type):
+    """Return True if instructor holds vehicle_type in instructor_categories."""
+    row = conn.execute(
+        "SELECT 1 FROM instructor_categories WHERE instructor_id = ? AND vehicle_type = ?",
+        (instructor_id, vehicle_type),
+    ).fetchone()
+    return row is not None
+
+
+def _allowed_vehicle_types_for_learner(course_name, course_vehicle_type, preferred_vehicle_type=None):
+    """Return allowed vehicle_type tuple for a learner or course."""
+    if course_vehicle_type is not None:
+        return (course_vehicle_type,)
+    if course_name == "Two-Wheeler":
+        if preferred_vehicle_type in ("scooter_gearless", "bike_geared"):
+            return (preferred_vehicle_type,)
+        return ("scooter_gearless", "bike_geared")
+    return VALID_VEHICLE_TYPES
+
+
+def _learner_required_categories(conn, learner_row):
+    """Return tuple of candidate vehicle categories an assigned instructor must teach."""
+    course = conn.execute(
+        "SELECT name, vehicle_type FROM courses WHERE id = ?",
+        (learner_row["course_id"],),
+    ).fetchone()
+    if course is None:
+        return VALID_VEHICLE_TYPES
+    return _allowed_vehicle_types_for_learner(
+        course["name"], course["vehicle_type"], learner_row["preferred_vehicle_type"]
+    )
 
 
 def _get_active_instructor(conn, instructor_id):
@@ -290,8 +324,13 @@ def book_lesson(
     if vehicle is None or vehicle["status"] != "active":
         return {"ok": False, "status": 409, "error": "Vehicle is not available"}
 
-    if learner["course_vehicle_type"] is not None and vehicle["vehicle_type"] != learner["course_vehicle_type"]:
-        return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
+    allowed_types = _allowed_vehicle_types_for_learner(
+        learner["course_name"], learner["course_vehicle_type"], learner["preferred_vehicle_type"]
+    )
+    if vehicle["vehicle_type"] not in allowed_types:
+        return {"ok": False, "status": 409, "error": "Vehicle type does not match course or chosen category"}
+    if not _instructor_teaches_category(conn, instructor_id, vehicle["vehicle_type"]):
+        return {"ok": False, "status": 409, "error": "Instructor does not teach this vehicle category"}
 
     end_time, time_err = _validate_time_range(start_time, learner["lesson_minutes"])
     if time_err:
@@ -1624,9 +1663,22 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
 
     duration = course["lesson_minutes"]
     req_vtype = (vehicle_type or "").strip().lower() or None
-    if req_vtype is not None and req_vtype not in ("car", "scooter"):
+    if req_vtype is not None and req_vtype not in VALID_VEHICLE_TYPES:
         return []
-    v_type = course["vehicle_type"] if course["vehicle_type"] is not None else req_vtype
+
+    if course["vehicle_type"] is not None:
+        if req_vtype is not None and req_vtype != course["vehicle_type"]:
+            return []
+        allowed_vtypes = (course["vehicle_type"],)
+    elif course["name"] == "Two-Wheeler":
+        if req_vtype is not None:
+            if req_vtype not in ("scooter_gearless", "bike_geared"):
+                return []
+            allowed_vtypes = (req_vtype,)
+        else:
+            allowed_vtypes = ("scooter_gearless", "bike_geared")
+    else:
+        allowed_vtypes = (req_vtype,) if req_vtype is not None else VALID_VEHICLE_TYPES
 
     if female_only:
         instructors = conn.execute(
@@ -1651,18 +1703,20 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
             """
         ).fetchall()
 
-    if v_type is not None:
-        vehicles = conn.execute(
-            "SELECT id, label, vehicle_type FROM vehicles WHERE status = 'active' AND vehicle_type = ? ORDER BY id",
-            (v_type,),
-        ).fetchall()
-    else:
-        vehicles = conn.execute(
+    vehicles = [
+        v
+        for v in conn.execute(
             "SELECT id, label, vehicle_type FROM vehicles WHERE status = 'active' ORDER BY id"
         ).fetchall()
+        if v["vehicle_type"] in allowed_vtypes
+    ]
 
     if not instructors or not vehicles:
         return []
+
+    inst_cats = {}
+    for row in conn.execute("SELECT instructor_id, vehicle_type FROM instructor_categories").fetchall():
+        inst_cats.setdefault(row["instructor_id"], set()).add(row["vehicle_type"])
 
     blocks_by_inst = {}
     for row in conn.execute(
@@ -1696,6 +1750,9 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
 
         for inst in instructors:
             i_id = inst["id"]
+            i_cats = inst_cats.get(i_id, set())
+            if not i_cats:
+                continue
             if any(slots_overlap(s_str, e_str, bs, be) for bs, be in blocks_by_inst.get(i_id, [])):
                 continue
             if any(slots_overlap(s_str, e_str, ls, le) for ls, le in inst_busy.get(i_id, [])):
@@ -1705,7 +1762,8 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
                 (
                     v
                     for v in vehicles
-                    if not any(slots_overlap(s_str, e_str, ls, le) for ls, le in veh_busy.get(v["id"], []))
+                    if v["vehicle_type"] in i_cats
+                    and not any(slots_overlap(s_str, e_str, ls, le) for ls, le in veh_busy.get(v["id"], []))
                 ),
                 None,
             )
@@ -1758,7 +1816,7 @@ def move_lesson(
 
     learner = conn.execute(
         """
-        SELECT l.*, c.lesson_minutes, c.vehicle_type AS course_vehicle_type
+        SELECT l.*, c.lesson_minutes, c.vehicle_type AS course_vehicle_type, c.name AS course_name
         FROM learners l
         JOIN courses c ON c.id = l.course_id
         WHERE l.id = ?
@@ -1777,8 +1835,13 @@ def move_lesson(
     vehicle = conn.execute("SELECT id, vehicle_type, status FROM vehicles WHERE id = ?", (target_veh_id,)).fetchone()
     if vehicle is None or vehicle["status"] != "active":
         return {"ok": False, "status": 409, "error": "Vehicle is not available"}
-    if learner["course_vehicle_type"] is not None and vehicle["vehicle_type"] != learner["course_vehicle_type"]:
-        return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
+    allowed_types = _allowed_vehicle_types_for_learner(
+        learner["course_name"], learner["course_vehicle_type"], learner["preferred_vehicle_type"]
+    )
+    if vehicle["vehicle_type"] not in allowed_types:
+        return {"ok": False, "status": 409, "error": "Vehicle type does not match course or chosen category"}
+    if not _instructor_teaches_category(conn, target_inst_id, vehicle["vehicle_type"]):
+        return {"ok": False, "status": 409, "error": "Instructor does not teach this vehicle category"}
 
     new_end_time, time_err = _validate_time_range(new_start_time, learner["lesson_minutes"])
     if time_err:
@@ -1926,8 +1989,11 @@ def book_trial_from_enquiry(
     vehicle = conn.execute("SELECT id, vehicle_type, status FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
     if vehicle is None or vehicle["status"] != "active":
         return {"ok": False, "status": 409, "error": "Vehicle is not available"}
-    if course["vehicle_type"] is not None and vehicle["vehicle_type"] != course["vehicle_type"]:
+    allowed_types = _allowed_vehicle_types_for_learner(course["name"], course["vehicle_type"])
+    if vehicle["vehicle_type"] not in allowed_types:
         return {"ok": False, "status": 409, "error": "Vehicle type does not match course"}
+    if not _instructor_teaches_category(conn, instructor_id, vehicle["vehicle_type"]):
+        return {"ok": False, "status": 409, "error": "Instructor does not teach this vehicle category"}
 
     end_time, time_err = _validate_time_range(start_time, course["lesson_minutes"])
     if time_err:
@@ -2862,8 +2928,13 @@ def register_applicant(
             return {"ok": False, "status": 404, "error": "Selected course not found"}
 
         pv = (preferred_vehicle_type or "").strip().lower() or None
-        if pv is not None and pv not in ("car", "scooter"):
-            return {"ok": False, "status": 409, "error": "Preferred vehicle type must be car or scooter"}
+        if pv is not None and pv not in VALID_VEHICLE_TYPES:
+            return {"ok": False, "status": 400, "error": "Preferred vehicle type must be car, scooter_gearless, or bike_geared"}
+        if selected_course["name"] == "Two-Wheeler":
+            if pv not in ("scooter_gearless", "bike_geared"):
+                return {"ok": False, "status": 400, "error": "For Two-Wheeler, please choose scooter_gearless or bike_geared"}
+        elif selected_course["vehicle_type"] is not None and pv is not None and pv != selected_course["vehicle_type"]:
+            return {"ok": False, "status": 400, "error": "Selected vehicle type does not match the chosen course"}
         pw = (preferred_time_window or "").strip().lower() or None
         if pw is not None and pw not in ("morning", "evening"):
             return {"ok": False, "status": 409, "error": "Preferred time window must be morning or evening"}
@@ -3041,18 +3112,18 @@ def register_applicant(
 
 
 def assign_learner_instructor(conn, actor_id, learner_id, instructor_id, clock=None):
-    """Assign an instructor to a learner (D-50), respecting female-instructor preference."""
+    """Assign an instructor to a learner (D-50), respecting gender preference and categories."""
     learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
     if learner is None:
         return {"ok": False, "status": 404, "error": "Learner not found"}
-    inst = conn.execute(
-        "SELECT id, name, gender FROM users WHERE id = ? AND role = 'instructor'",
-        (int(instructor_id),),
-    ).fetchone()
-    if inst is None:
-        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    inst, inst_err = _get_active_instructor(conn, int(instructor_id))
+    if inst_err:
+        return inst_err
     if learner["prefer_female_instructor"] and inst["gender"] != "female":
         return {"ok": False, "status": 409, "error": "Female instructor required for this learner"}
+    req_cats = _learner_required_categories(conn, learner)
+    if not any(_instructor_teaches_category(conn, inst["id"], c) for c in req_cats):
+        return {"ok": False, "status": 409, "error": "Instructor does not teach the learner's vehicle category"}
 
     try:
         conn.execute(
@@ -3101,14 +3172,14 @@ def review_registration(
         if not docs_verified:
             return {"ok": False, "status": 409, "error": "Documents must be verified before approval"}
         if assigned_instructor_id not in (None, ""):
-            inst = conn.execute(
-                "SELECT id, gender FROM users WHERE id = ? AND role = 'instructor'",
-                (int(assigned_instructor_id),),
-            ).fetchone()
-            if inst is None:
-                return {"ok": False, "status": 404, "error": "Instructor not found"}
+            inst, inst_err = _get_active_instructor(conn, int(assigned_instructor_id))
+            if inst_err:
+                return inst_err
             if learner["prefer_female_instructor"] and inst["gender"] != "female":
                 return {"ok": False, "status": 409, "error": "Female instructor required for this learner"}
+            req_cats = _learner_required_categories(conn, learner)
+            if not any(_instructor_teaches_category(conn, inst["id"], c) for c in req_cats):
+                return {"ok": False, "status": 409, "error": "Instructor does not teach the learner's vehicle category"}
             inst_id = inst["id"]
 
     action = "approve_registration" if decision == "approved" else "reject_registration"

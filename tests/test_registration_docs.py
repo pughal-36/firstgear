@@ -137,6 +137,7 @@ class TestRegistrationPlansAndDocs(unittest.TestCase):
                 "password": "pw123",
                 "role": "learner",
                 "course_id": self.course_ids["Two-Wheeler"],
+                "preferred_vehicle_type": "scooter_gearless",
                 "signature_data": SIG_DATA_URL,
                 "consent_accepted": "1",
             },

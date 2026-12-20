@@ -266,7 +266,7 @@ class TestInstructorsAndPayouts(unittest.TestCase):
                 hourly_rate_paise=45000,
                 licence_no="OPEN-LIC-NEW1",
                 joined_on="2026-12-01",
-                categories=["car", "scooter"],
+                categories=["car", "scooter_gearless"],
             )
             self.assertTrue(created["ok"])
             new_uid = created["user"]["id"]
@@ -281,7 +281,7 @@ class TestInstructorsAndPayouts(unittest.TestCase):
                     (new_uid,),
                 ).fetchall()
             ]
-            self.assertEqual(cats, ["car", "scooter"])
+            self.assertEqual(cats, ["car", "scooter_gearless"])
 
             # Duplicate licence_no rejected with 409
             dup_lic = rules.create_staff_account(
@@ -384,5 +384,99 @@ class TestInstructorsAndPayouts(unittest.TestCase):
             summary = rules.get_owner_dashboard_metrics(conn, period="month", ref_date="2026-12-28", year_month="2026-12")
             self.assertIsInstance(summary["total_cost_paise"], int)
             self.assertEqual(summary["total_cost_paise"], 30001)
+        finally:
+            conn.close()
+
+
+class TestVehicleCategoriesD68(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_cats.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_book_07_and_categories_enforced(self):
+        conn = db.get_db(self.db_path)
+        try:
+            owner_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-OWNER-1'").fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst1_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            inst2_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-02'").fetchone()["id"]
+
+            # Seed has 0 'scooter' vehicles, 12 'car', 2 'scooter_gearless', 4 'bike_geared'
+            counts = {
+                r["vehicle_type"]: r["cnt"]
+                for r in conn.execute("SELECT vehicle_type, COUNT(*) AS cnt FROM vehicles GROUP BY vehicle_type").fetchall()
+            }
+            self.assertNotIn("scooter", counts)
+            self.assertEqual(counts.get("car"), 12)
+            self.assertEqual(counts.get("scooter_gearless"), 2)
+            self.assertEqual(counts.get("bike_geared"), 4)
+
+            # Two-Wheeler courses.vehicle_type is NULL
+            tw = conn.execute("SELECT id, vehicle_type FROM courses WHERE name = 'Two-Wheeler'").fetchone()
+            self.assertIsNone(tw["vehicle_type"])
+
+            # Restrict inst1_id to car only, inst2_id to bike_geared only
+            rules.update_instructor_profile(conn, owner_id, inst1_id, categories=["car"])
+            rules.update_instructor_profile(conn, owner_id, inst2_id, categories=["bike_geared"])
+
+            # Register Two-Wheeler learner choosing scooter_gearless vs car (rejected)
+            from app import create_app
+
+            app = create_app(db_path=self.db_path, testing=True)
+            client = app.test_client()
+            bad_tw = client.post(
+                "/register",
+                data={
+                    "name": "TW Car Bad",
+                    "phone": "OPEN-TW-CAR",
+                    "password": "pw1",
+                    "role": "learner",
+                    "course_id": tw["id"],
+                    "preferred_vehicle_type": "car",
+                    "signature_data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+                    "consent_accepted": "1",
+                },
+                headers={"Accept": "application/json"},
+            )
+            self.assertEqual(bad_tw.status_code, 400)
+
+            # Two-Wheeler learner (OPEN-LEARNER-03, scooter_gearless) cannot book a bike_geared or car
+            tw_lid = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-03'"
+            ).fetchone()["id"]
+            gearless_v = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter_gearless' LIMIT 1").fetchone()["id"]
+            geared_v = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'bike_geared' LIMIT 1").fetchone()["id"]
+            car_v = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'car' LIMIT 1").fetchone()["id"]
+            inst3_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-03'").fetchone()["id"]
+
+            bad_bike = rules.book_lesson(conn, staff_id, tw_lid, inst3_id, geared_v, "2026-12-28", "08:00")
+            self.assertEqual(bad_bike["status"], 409)
+            bad_car = rules.book_lesson(conn, staff_id, tw_lid, inst1_id, car_v, "2026-12-28", "08:00")
+            self.assertEqual(bad_car["status"], 409)
+
+            # Booking scooter_gearless with inst1 (teaches car only) fails 409; with inst3 succeeds
+            bad_cat = rules.book_lesson(conn, staff_id, tw_lid, inst1_id, gearless_v, "2026-12-28", "08:00")
+            self.assertEqual(bad_cat["status"], 409)
+            ok_tw = rules.book_lesson(conn, staff_id, tw_lid, inst3_id, gearless_v, "2026-12-28", "08:00")
+            self.assertTrue(ok_tw["ok"])
+
+            # Assigning inst2 (bike_geared only) to Car Learner fails 409
+            car_lid = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            bad_asg = rules.assign_learner_instructor(conn, staff_id, car_lid, inst2_id)
+            self.assertEqual(bad_asg["status"], 409)
+
+            # Refresher find_free_slots supports bike_geared and excludes inst1 (car only)
+            ref_cid = conn.execute("SELECT id FROM courses WHERE name = 'Refresher'").fetchone()["id"]
+            bike_slots = rules.find_free_slots(conn, "2026-12-29", ref_cid, vehicle_type="bike_geared", limit=100)
+            self.assertGreater(len(bike_slots), 0)
+            for s in bike_slots:
+                self.assertEqual(s["vehicle_type"], "bike_geared")
+                self.assertNotEqual(s["instructor_id"], inst1_id)
         finally:
             conn.close()
