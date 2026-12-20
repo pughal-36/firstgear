@@ -712,3 +712,117 @@ class TestBalancedAssignmentD70(unittest.TestCase):
             self.assertEqual(rev3["assigned_instructor_id"], expected_id)
         finally:
             conn.close()
+
+
+class TestInstructorLeaveD67(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_leave.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_lev_01_leave_approval_and_rollback(self):
+        from unittest.mock import patch
+
+        conn = db.get_db(self.db_path)
+        try:
+            owner_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-OWNER-1'").fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst1_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            inst2_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-02'").fetchone()["id"]
+            l1 = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            car_cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+            l2 = rules.enrol_learner(conn, staff_id, "Leave Car Learner 2", "OPEN-LEV-L2", car_cid, password="pw1")["learner"]["id"]
+            rules.assign_learner_instructor(conn, staff_id, l2, inst1_id)
+            l3 = rules.enrol_learner(conn, staff_id, "Leave Car Learner 3", "OPEN-LEV-L3", car_cid, password="pw1")["learner"]["id"]
+            rules.assign_learner_instructor(conn, staff_id, l3, inst1_id)
+            car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+            car2 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 02'").fetchone()["id"]
+            car3 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 03'").fetchone()["id"]
+
+            # Make only inst1_id and inst2_id active so fallback behavior is controlled
+            conn.execute(
+                "UPDATE instructors SET status = 'inactive' WHERE user_id NOT IN (?, ?)",
+                (inst1_id, inst2_id),
+            )
+            conn.commit()
+
+            # Lesson A on 2026-12-28 08:00 (inside multi-day leave 2026-12-28..2026-12-29) -> moves to 2026-12-30 (skips 2026-12-29!)
+            b_a = rules.book_lesson(conn, staff_id, l1, inst1_id, car1, "2026-12-28", "08:00")["lesson"]["id"]
+
+            # Lesson B on 2026-12-29 09:00; block inst1_id on 2026-12-30 09:00 -> falls back to inst2_id on 2026-12-29 09:00
+            b_b = rules.book_lesson(conn, staff_id, l2, inst1_id, car2, "2026-12-29", "09:00")["lesson"]["id"]
+            rules.add_instructor_block(conn, staff_id, inst1_id, "2026-12-30", "09:00", "unavailable", duration_minutes=60)
+
+            # Lesson C on 2026-12-29 10:00; block inst1_id on 2026-12-30 10:00 AND block inst2_id on 2026-12-29 10:00 -> needs_reschedule
+            b_c = rules.book_lesson(conn, staff_id, l3, inst1_id, car3, "2026-12-29", "10:00")["lesson"]["id"]
+            rules.add_instructor_block(conn, staff_id, inst1_id, "2026-12-30", "10:00", "unavailable", duration_minutes=60)
+            rules.add_instructor_block(conn, staff_id, inst2_id, "2026-12-29", "10:00", "unavailable", duration_minutes=60)
+
+            # Apply leave for inst1_id across 2026-12-28..2026-12-29
+            applied = rules.apply_instructor_leave(conn, inst1_id, inst1_id, "2026-12-28", "2026-12-29", "Family event")
+            self.assertTrue(applied["ok"], applied)
+            leave_id = applied["leave"]["id"]
+            self.assertEqual(applied["leave"]["status"], "pending")
+
+            # Rollback test: crash during log_activity inside review_instructor_leave -> nothing committed!
+            with patch("rules.log_activity", side_effect=RuntimeError("boom")):
+                with self.assertRaises(RuntimeError):
+                    rules.review_instructor_leave(conn, owner_id, leave_id, "approved")
+
+            self.assertEqual(
+                conn.execute("SELECT status FROM instructor_leaves WHERE id = ?", (leave_id,)).fetchone()["status"],
+                "pending",
+            )
+            self.assertEqual(
+                conn.execute("SELECT lesson_date, instructor_id, status FROM lessons WHERE id = ?", (b_a,)).fetchone()["lesson_date"],
+                "2026-12-28",
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM activity_logs WHERE action = 'approve_leave'").fetchone()[0],
+                0,
+            )
+
+            # Now approve leave cleanly
+            approved = rules.review_instructor_leave(conn, owner_id, leave_id, "approved")
+            self.assertTrue(approved["ok"], approved)
+            self.assertEqual(approved["leave"]["status"], "approved")
+
+            row_a = conn.execute("SELECT * FROM lessons WHERE id = ?", (b_a,)).fetchone()
+            self.assertEqual(row_a["lesson_date"], "2026-12-30")
+            self.assertEqual(row_a["start_time"], "08:00")
+            self.assertEqual(row_a["instructor_id"], inst1_id)
+            self.assertEqual(row_a["status"], "booked")
+
+            row_b = conn.execute("SELECT * FROM lessons WHERE id = ?", (b_b,)).fetchone()
+            self.assertEqual(row_b["lesson_date"], "2026-12-29")
+            self.assertEqual(row_b["instructor_id"], inst2_id)
+            self.assertEqual(row_b["status"], "booked")
+
+            row_c = conn.execute("SELECT * FROM lessons WHERE id = ?", (b_c,)).fetchone()
+            self.assertEqual(row_c["status"], "needs_reschedule")
+
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM activity_logs WHERE action = 'approve_leave'").fetchone()[0],
+                1,
+            )
+
+            # Booking on approved leave date rejected with 409, and find_free_slots skips inst1_id on 2026-12-28
+            blocked_book = rules.book_lesson(conn, staff_id, l1, inst1_id, car1, "2026-12-28", "14:00")
+            self.assertEqual(blocked_book["status"], 409)
+            car_cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+            slots = rules.find_free_slots(conn, "2026-12-28", car_cid, limit=100)
+            self.assertTrue(all(s["instructor_id"] != inst1_id for s in slots))
+
+            # Reject workflow on a second leave keeps lessons untouched
+            applied2 = rules.apply_instructor_leave(conn, inst1_id, inst1_id, "2027-01-05", "2027-01-05", "Personal")
+            self.assertTrue(applied2["ok"])
+            rej = rules.review_instructor_leave(conn, owner_id, applied2["leave"]["id"], "rejected")
+            self.assertTrue(rej["ok"])
+            self.assertEqual(rej["leave"]["status"], "rejected")
+        finally:
+            conn.close()

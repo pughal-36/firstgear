@@ -351,6 +351,8 @@ def book_lesson(
         }
 
     try:
+        if _is_instructor_on_approved_leave(conn, instructor_id, lesson_date):
+            return {"ok": False, "status": 409, "error": "Instructor is on approved leave on this date"}
         if _has_block_overlap(conn, instructor_id, lesson_date, start_time, end_time):
             return {"ok": False, "status": 409, "error": "Instructor is blocked for lunch or unavailable in this slot"}
         if _has_overlap(conn, "instructor_id", instructor_id, lesson_date, start_time, end_time):
@@ -1647,7 +1649,8 @@ def remove_instructor_block(conn, actor_id, block_id, instructor_id_limit=None, 
 
 
 def build_instructor_day_slots(conn, instructor_id, day_str):
-    """Build 15-minute slots across operating hours with lunch, lesson, and block state."""
+    """Build 15-minute slots across operating hours with lunch, leave, lesson, and block state."""
+    on_leave = _is_instructor_on_approved_leave(conn, instructor_id, day_str)
     lessons = [
         dict(row)
         for row in conn.execute(
@@ -1698,6 +1701,9 @@ def build_instructor_day_slots(conn, instructor_id, day_str):
         if matched_lesson:
             state = "booked"
             label = f"{matched_lesson['learner_name']} ({matched_lesson['vehicle_label']}, {matched_lesson['lesson_type']})"
+        elif on_leave:
+            state = "unavailable"
+            label = "On Approved Leave"
         elif matched_block:
             state = matched_block["block_type"]
             label = "Lunch Break" if matched_block["block_type"] == "lunch" else "Unavailable"
@@ -1792,6 +1798,17 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
     ]
 
     if not instructors or not vehicles:
+        return []
+
+    on_leave_ids = {
+        row["instructor_id"]
+        for row in conn.execute(
+            "SELECT instructor_id FROM instructor_leaves WHERE status = 'approved' AND start_date <= ? AND end_date >= ?",
+            (lesson_date, lesson_date),
+        ).fetchall()
+    }
+    instructors = [inst for inst in instructors if inst["id"] not in on_leave_ids]
+    if not instructors:
         return []
 
     inst_cats = {}
@@ -1938,6 +1955,8 @@ def move_lesson(
             "status": 409,
             "error": f"Lesson cannot overlap lunch break ({config.LUNCH_START} to {config.LUNCH_END})",
         }
+    if _is_instructor_on_approved_leave(conn, target_inst_id, new_date):
+        return {"ok": False, "status": 409, "error": "Instructor is on approved leave on this date"}
     if _has_block_overlap(conn, target_inst_id, new_date, new_start_time, new_end_time):
         return {"ok": False, "status": 409, "error": "Instructor is blocked in this slot"}
     if _has_overlap(conn, "instructor_id", target_inst_id, new_date, new_start_time, new_end_time, exclude_lesson_id=lesson_id):
@@ -2090,6 +2109,8 @@ def book_trial_from_enquiry(
             "status": 409,
             "error": f"Lesson cannot overlap lunch break ({config.LUNCH_START} to {config.LUNCH_END})",
         }
+    if _is_instructor_on_approved_leave(conn, instructor_id, lesson_date):
+        return {"ok": False, "status": 409, "error": "Instructor is on approved leave on this date"}
     if _has_block_overlap(conn, instructor_id, lesson_date, start_time, end_time):
         return {"ok": False, "status": 409, "error": "Instructor is blocked in this slot"}
     if _has_overlap(conn, "instructor_id", instructor_id, lesson_date, start_time, end_time):
@@ -3697,4 +3718,222 @@ def update_course_fee(conn, actor_id, course_id, fee_paise, extra_lesson_rate_pa
         conn.rollback()
         raise
     return {"ok": True, "status": 200}
+
+
+def apply_instructor_leave(conn, actor_id, instructor_id, start_date, end_date, reason, clock=None):
+    """Submit a pending leave request for an active instructor (D-67, REQ-LEV-01)."""
+    inst, inst_err = _get_active_instructor(conn, instructor_id)
+    if inst_err:
+        return inst_err
+    s_date, s_err = _validate_iso_date(start_date, "start date")
+    if s_err:
+        return {"ok": False, "status": 400, "error": s_err}
+    e_date, e_err = _validate_iso_date(end_date, "end date")
+    if e_err:
+        return {"ok": False, "status": 400, "error": e_err}
+    if e_date < s_date:
+        return {"ok": False, "status": 400, "error": "End date cannot be before start date"}
+    clean_reason = (reason or "").strip()
+    if not clean_reason:
+        return {"ok": False, "status": 400, "error": "Leave reason is required"}
+
+    overlap = conn.execute(
+        """
+        SELECT id FROM instructor_leaves
+        WHERE instructor_id = ? AND status IN ('pending', 'approved')
+          AND start_date <= ? AND end_date >= ?
+        """,
+        (instructor_id, e_date, s_date),
+    ).fetchone()
+    if overlap is not None:
+        return {"ok": False, "status": 409, "error": "Instructor already has a pending or approved leave on those dates"}
+
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO instructor_leaves (instructor_id, start_date, end_date, reason, status, created_at)
+            VALUES (?, ?, ?, ?, 'pending', ?)
+            """,
+            (instructor_id, s_date, e_date, clean_reason, now_str),
+        )
+        leave_id = cursor.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "apply_leave",
+            f"leave_id={leave_id} instructor_id={instructor_id} {s_date}..{e_date}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    leave = dict(conn.execute("SELECT * FROM instructor_leaves WHERE id = ?", (leave_id,)).fetchone())
+    return {"ok": True, "status": 200, "leave": leave}
+
+
+def _next_working_day_after_leave(conn, instructor_id, lesson_date_str, leave_end_str):
+    """Return first date after leave_end_str (and lesson_date_str) where instructor is not on approved leave."""
+    cur = max(date.fromisoformat(lesson_date_str), date.fromisoformat(leave_end_str)) + timedelta(days=1)
+    while _is_instructor_on_approved_leave(conn, instructor_id, cur.isoformat()):
+        cur += timedelta(days=1)
+    return cur.isoformat()
+
+
+def _can_instructor_take_lesson_slot(conn, instructor_id, learner_id, vehicle_id, on_date, start_time, end_time, lesson_id):
+    """Return True if target slot has valid hours, no lunch, no leave, no block, and no instructor/vehicle/learner overlap."""
+    if not _check_operating_hours(start_time, end_time) or _overlaps_fixed_lunch(start_time, end_time):
+        return False
+    if _is_instructor_on_approved_leave(conn, instructor_id, on_date):
+        return False
+    if _has_block_overlap(conn, instructor_id, on_date, start_time, end_time):
+        return False
+    if _has_overlap(conn, "instructor_id", instructor_id, on_date, start_time, end_time, exclude_lesson_id=lesson_id):
+        return False
+    if _has_overlap(conn, "vehicle_id", vehicle_id, on_date, start_time, end_time, exclude_lesson_id=lesson_id):
+        return False
+    if _has_overlap(conn, "learner_id", learner_id, on_date, start_time, end_time, exclude_lesson_id=lesson_id):
+        return False
+    return True
+
+
+def review_instructor_leave(conn, actor_id, leave_id, decision, clock=None):
+    """Approve or reject instructor leave in one transaction with cascading reschedule (D-67, REQ-LEV-01)."""
+    clean_dec = (decision or "").strip().lower()
+    if clean_dec not in ("approved", "rejected"):
+        return {"ok": False, "status": 400, "error": "Decision must be approved or rejected"}
+
+    leave = conn.execute("SELECT * FROM instructor_leaves WHERE id = ?", (leave_id,)).fetchone()
+    if leave is None:
+        return {"ok": False, "status": 404, "error": "Leave request not found"}
+    if leave["status"] != "pending":
+        return {"ok": False, "status": 409, "error": "Leave request has already been reviewed"}
+
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    rescheduled = []
+    needs_reschedule = []
+
+    try:
+        conn.execute(
+            """
+            UPDATE instructor_leaves
+            SET status = ?, reviewed_by = ?, reviewed_at = ?
+            WHERE id = ?
+            """,
+            (clean_dec, actor_id, now_str, leave_id),
+        )
+
+        if clean_dec == "approved":
+            affected = conn.execute(
+                """
+                SELECT les.*, l.prefer_female_instructor, v.vehicle_type, v.status AS vehicle_status
+                FROM lessons les
+                JOIN learners l ON l.id = les.learner_id
+                JOIN vehicles v ON v.id = les.vehicle_id
+                WHERE les.instructor_id = ? AND les.status = 'booked'
+                  AND les.lesson_date >= ? AND les.lesson_date <= ?
+                ORDER BY les.lesson_date, les.start_time, les.id
+                """,
+                (leave["instructor_id"], leave["start_date"], leave["end_date"]),
+            ).fetchall()
+
+            qual_rows = conn.execute(
+                """
+                SELECT u.id, u.gender
+                FROM users u
+                JOIN instructors i ON i.user_id = u.id
+                WHERE u.role = 'instructor' AND u.approval_status = 'approved'
+                  AND i.status = 'active' AND u.id != ?
+                ORDER BY u.id
+                """,
+                (leave["instructor_id"],),
+            ).fetchall()
+
+            for les in affected:
+                next_day = _next_working_day_after_leave(
+                    conn, leave["instructor_id"], les["lesson_date"], leave["end_date"]
+                )
+                if (
+                    les["vehicle_status"] == "active"
+                    and _can_instructor_take_lesson_slot(
+                        conn,
+                        leave["instructor_id"],
+                        les["learner_id"],
+                        les["vehicle_id"],
+                        next_day,
+                        les["start_time"],
+                        les["end_time"],
+                        les["id"],
+                    )
+                ):
+                    conn.execute(
+                        "UPDATE lessons SET lesson_date = ? WHERE id = ?",
+                        (next_day, les["id"]),
+                    )
+                    rescheduled.append({"lesson_id": les["id"], "mode": "next_day", "lesson_date": next_day})
+                    continue
+
+                backup_inst_id = None
+                for cand in qual_rows:
+                    cid = cand["id"]
+                    if les["prefer_female_instructor"] and cand["gender"] != "female":
+                        continue
+                    if not _instructor_teaches_category(conn, cid, les["vehicle_type"]):
+                        continue
+                    if _can_instructor_take_lesson_slot(
+                        conn,
+                        cid,
+                        les["learner_id"],
+                        les["vehicle_id"],
+                        les["lesson_date"],
+                        les["start_time"],
+                        les["end_time"],
+                        les["id"],
+                    ):
+                        backup_inst_id = cid
+                        break
+
+                if backup_inst_id is not None:
+                    conn.execute(
+                        "UPDATE lessons SET instructor_id = ? WHERE id = ?",
+                        (backup_inst_id, les["id"]),
+                    )
+                    rescheduled.append({"lesson_id": les["id"], "mode": "reassigned_instructor", "instructor_id": backup_inst_id})
+                else:
+                    conn.execute(
+                        "UPDATE lessons SET status = 'needs_reschedule' WHERE id = ?",
+                        (les["id"],),
+                    )
+                    needs_reschedule.append(les["id"])
+
+            log_activity(
+                conn,
+                actor_id,
+                "approve_leave",
+                f"leave_id={leave_id} instructor_id={leave['instructor_id']} moved={len(rescheduled)} needs_reschedule={len(needs_reschedule)}",
+                clock=clock,
+            )
+        else:
+            log_activity(
+                conn,
+                actor_id,
+                "reject_leave",
+                f"leave_id={leave_id} instructor_id={leave['instructor_id']}",
+                clock=clock,
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated_leave = dict(conn.execute("SELECT * FROM instructor_leaves WHERE id = ?", (leave_id,)).fetchone())
+    return {
+        "ok": True,
+        "status": 200,
+        "leave": updated_leave,
+        "rescheduled": rescheduled,
+        "needs_reschedule": needs_reschedule,
+    }
 
