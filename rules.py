@@ -2549,7 +2549,14 @@ def register_applicant(
 
             sig_str = (signature_data or "").strip()
             if sig_str:
-                raw_sig = base64.b64decode(sig_str.split(",", 1)[1], validate=True)
+                try:
+                    raw_sig = base64.b64decode(sig_str.split(",", 1)[1], validate=True)
+                except Exception:
+                    conn.rollback()
+                    for wf in written_files:
+                        if wf.exists():
+                            wf.unlink()
+                    return {"ok": False, "status": 400, "error": "Corrupt base64 signature data"}
                 if not raw_sig.startswith(PNG_MAGIC) or len(raw_sig) > config.MAX_UPLOAD_BYTES:
                     conn.rollback()
                     for wf in written_files:

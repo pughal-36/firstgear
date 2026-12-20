@@ -118,3 +118,27 @@ class TestStage3AHardening(unittest.TestCase):
             self.assertEqual(c_res["lesson"]["status"], "cancelled")
         finally:
             conn.close()
+
+    def test_item2_register_applicant_bad_base64_signature_returns_400(self):
+        conn = db.get_db(self.db_path)
+        try:
+            two_wheeler = conn.execute(
+                "SELECT id FROM courses WHERE name = 'Two-Wheeler'"
+            ).fetchone()["id"]
+            res = rules.register_applicant(
+                conn,
+                name="Test Bad Sig",
+                phone="9000011223",
+                password="secret",
+                role="learner",
+                course_id=two_wheeler,
+                consent_accepted=True,
+                signature_data="data:image/png;base64,!!!not-valid-base64!!!",
+                uploads_dir=Path(self.tmpdir.name) / "uploads",
+            )
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["status"], 400)
+            user_row = conn.execute("SELECT id FROM users WHERE phone = '9000011223'").fetchone()
+            self.assertIsNone(user_row)
+        finally:
+            conn.close()
