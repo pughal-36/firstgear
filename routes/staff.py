@@ -524,6 +524,8 @@ def enrol_page():
             data = request.get_json(silent=True) if request.is_json else request.form
             try:
                 course_id = utils.safe_int(data, "course_id", "course")
+                raw_enq = (str(data.get("enquiry_id") or "")).strip()
+                enquiry_id = utils.safe_int(data, "enquiry_id", "enquiry") if raw_enq else None
             except ValueError as exc:
                 res = {"ok": False, "status": 400, "error": str(exc)}
             else:
@@ -535,7 +537,7 @@ def enrol_page():
                     course_id=course_id,
                     prefer_female_instructor=str(data.get("prefer_female_instructor", "")).lower() in ("1", "true", "yes", "on"),
                     password=data.get("password") or None,
-                    enquiry_id=data.get("enquiry_id") or None,
+                    enquiry_id=enquiry_id,
                     clock=utils.get_clock(),
                 )
             if utils.wants_json():

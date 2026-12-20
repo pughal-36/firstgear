@@ -1676,13 +1676,25 @@ def enrol_learner(
     if course is None:
         return {"ok": False, "status": 404, "error": "Course not found"}
 
+    enq_id_val = None
+    if enquiry_id not in (None, ""):
+        if isinstance(enquiry_id, (bool, float)):
+            return {"ok": False, "status": 400, "error": "Invalid enquiry"}
+        try:
+            enq_id_val = int(enquiry_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": 400, "error": "Invalid enquiry"}
+        enq_check = conn.execute("SELECT * FROM enquiries WHERE id = ?", (enq_id_val,)).fetchone()
+        if enq_check is None:
+            return {"ok": False, "status": 404, "error": "Enquiry not found"}
+
     pw = password or config.DEMO_PASSWORD
     pref_flag = 1 if prefer_female_instructor else 0
 
     try:
         learner_id = None
-        if enquiry_id:
-            enq = conn.execute("SELECT * FROM enquiries WHERE id = ?", (int(enquiry_id),)).fetchone()
+        if enq_id_val is not None:
+            enq = conn.execute("SELECT * FROM enquiries WHERE id = ?", (enq_id_val,)).fetchone()
             if enq is not None and enq["learner_id"] is not None:
                 learner_id = enq["learner_id"]
                 conn.execute(
@@ -1725,17 +1737,17 @@ def enrol_learner(
             )
             learner_id = l_cur.lastrowid
 
-        if enquiry_id:
+        if enq_id_val is not None:
             conn.execute(
                 "UPDATE enquiries SET status = 'enrolled', learner_id = ? WHERE id = ?",
-                (learner_id, int(enquiry_id)),
+                (learner_id, enq_id_val),
             )
 
         log_activity(
             conn,
             actor_id,
             "enrol_learner",
-            f"learner_id={learner_id} course_id={course_id} enquiry_id={enquiry_id or 'none'}",
+            f"learner_id={learner_id} course_id={course_id} enquiry_id={enq_id_val or 'none'}",
             clock=clock,
         )
         conn.commit()

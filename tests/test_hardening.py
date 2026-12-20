@@ -142,3 +142,24 @@ class TestStage3AHardening(unittest.TestCase):
             self.assertIsNone(user_row)
         finally:
             conn.close()
+
+    def test_item3_enrol_page_non_integer_enquiry_id_returns_400(self):
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        conn = db.get_db(self.db_path)
+        try:
+            course_id = conn.execute("SELECT id FROM courses LIMIT 1").fetchone()["id"]
+        finally:
+            conn.close()
+        resp = self.client.post(
+            "/enrol",
+            data={
+                "name": "Bad Enquiry Learner",
+                "phone": "9000099111",
+                "course_id": str(course_id),
+                "enquiry_id": "not-an-int",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        html = resp.get_data(as_text=True)
+        self.assertIn("Bad Enquiry Learner", html)
+        self.assertIn("Invalid enquiry", html)
