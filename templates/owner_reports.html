@@ -22,7 +22,7 @@
       </thead>
       <tbody>
         <tr><td>Total Income</td><td class="text-end">{{ summary.total_income_paise|rupees }}</td></tr>
-        <tr><td>Estimated Car Lesson Cost (₹)</td><td class="text-end">{{ "%.2f"|format(summary.total_cost) }}</td></tr>
+        <tr><td>Estimated Car Lesson Cost</td><td class="text-end">{{ summary.total_cost_paise|rupees }}</td></tr>
         <tr><td>First-Attempt Pass Rate</td><td class="text-end">{{ "%.1f"|format(summary.first_attempt_pass.rate_pct) }}% ({{ summary.first_attempt_pass.passed }}/{{ summary.first_attempt_pass.total }})</td></tr>
         <tr><td>Enquiry-to-Learner Conversion</td><td class="text-end">{{ "%.1f"|format(summary.enquiry_conversion.rate_pct) }}% ({{ summary.enquiry_conversion.enrolled }}/{{ summary.enquiry_conversion.total }})</td></tr>
       </tbody>
@@ -54,7 +54,7 @@
         <tr>
           <td>{{ r.label }}</td>
           <td class="text-end">{{ "%.2f"|format(r.hours) }}</td>
-          <td class="text-end">{{ "%.2f"|format(r.cost) }}</td>
+          <td class="text-end">{{ r.cost_paise|rupees }}</td>
           <td class="text-end">{{ r.missing_rate_lessons }}</td>
         </tr>
         {% else %}
@@ -70,9 +70,9 @@
         {% for p in payouts %}
         <tr>
           <td>{{ p.name }}</td>
-          <td class="text-end">{% if not p.missing_rate %}{{ "%.2f"|format(p.hourly_rate) }}{% else %}OPEN{% endif %}</td>
+          <td class="text-end">{% if not p.missing_rate %}{{ p.hourly_rate_paise|rupees }}{% else %}Not set{% endif %}</td>
           <td class="text-end">{{ "%.2f"|format(p.hours) }}</td>
-          <td class="text-end">{% if not p.missing_rate %}{{ "%.2f"|format(p.payout) }}{% else %}—{% endif %}</td>
+          <td class="text-end">{% if not p.missing_rate %}{{ p.payout_paise|rupees }}{% else %}—{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

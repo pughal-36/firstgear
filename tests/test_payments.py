@@ -178,13 +178,13 @@ class TestPaymentsAndPayouts(unittest.TestCase):
             self.assertFalse(missing_rate["ok"])
             self.assertEqual(missing_rate["status"], 409)
 
-            # With rate set, payout = 0.75 * 400 = 300.0 (test fixture rate)
-            conn.execute("UPDATE users SET hourly_rate = 400 WHERE id = ?", (self.inst_id,))
+            # With rate set, payout = (45 * 40000 + 30) // 60 = 30000 paise (Rs 300.00)
+            conn.execute("UPDATE instructors SET hourly_rate_paise = 40000 WHERE user_id = ?", (self.inst_id,))
             conn.commit()
             payout = rules.calculate_instructor_payout(conn, self.inst_id, self.today[:7])
             self.assertTrue(payout["ok"])
-            self.assertAlmostEqual(payout["hours"], 0.75)
-            self.assertAlmostEqual(payout["payout"], 300.0)
+            self.assertEqual(payout["total_minutes"], 45)
+            self.assertEqual(payout["payout_paise"], 30000)
         finally:
             conn.close()
 

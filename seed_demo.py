@@ -15,20 +15,35 @@ def _add_roster(conn, password_hash):
     """Add extra instructors (02..10) and test learners (01..04) with zero lessons."""
     users = []
     for i in range(1, 5):
-        users.append((f"Learner {i:02d} (OPEN)", f"OPEN-LEARNER-{i:02d}", password_hash, "learner", None, None, "approved"))
+        users.append((f"Learner {i:02d} (OPEN)", f"OPEN-LEARNER-{i:02d}", password_hash, "learner", None, "approved"))
     for i in range(2, 11):
         gender = "female" if i <= 4 else "male"
-        users.append((f"Instructor {i:02d} (OPEN)", f"OPEN-INST-{i:02d}", password_hash, "instructor", gender, None, "approved"))
+        users.append((f"Instructor {i:02d} (OPEN)", f"OPEN-INST-{i:02d}", password_hash, "instructor", gender, "approved"))
     conn.executemany(
         """
-        INSERT OR IGNORE INTO users (name, phone, password_hash, role, gender, hourly_rate, approval_status)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT OR IGNORE INTO users (name, phone, password_hash, role, gender, approval_status)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
         users,
     )
 
     course_ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM courses").fetchall()}
     user_by_phone = {r["phone"]: r["id"] for r in conn.execute("SELECT id, phone FROM users").fetchall()}
+
+    today_str = rules.today_ist()
+    for i in range(2, 11):
+        iid = user_by_phone[f"OPEN-INST-{i:02d}"]
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO instructors (user_id, licence_no, joined_on, status, hourly_rate_paise)
+            VALUES (?, ?, ?, 'active', NULL)
+            """,
+            (iid, f"OPEN-LIC-{i:02d}", today_str),
+        )
+        conn.executemany(
+            "INSERT OR IGNORE INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
+            [(iid, "car"), (iid, "scooter")],
+        )
 
     inst1_id = user_by_phone["OPEN-INST-01"]
     extra_learners = [
@@ -102,13 +117,13 @@ def seed_demo_db(db_path=None):
 
         # Add demo rush learners 05..20
         rush_users = [
-            (f"Demo Learner {i:02d} (OPEN)", f"OPEN-LEARNER-{i:02d}", password_hash, "learner", None, None, "approved")
+            (f"Demo Learner {i:02d} (OPEN)", f"OPEN-LEARNER-{i:02d}", password_hash, "learner", None, "approved")
             for i in range(5, 21)
         ]
         conn.executemany(
             """
-            INSERT OR IGNORE INTO users (name, phone, password_hash, role, gender, hourly_rate, approval_status)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT OR IGNORE INTO users (name, phone, password_hash, role, gender, approval_status)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             rush_users,
         )

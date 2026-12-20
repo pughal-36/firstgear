@@ -92,20 +92,33 @@ def _seed_lesson_plans(conn, course_ids):
 def _seed_base_users(conn, password_hash):
     # D-35: Demo learner login removed; owner, office_staff, instructor, parent remain.
     users = [
-        ("Owner (OPEN)", "OPEN-OWNER-1", password_hash, "owner", None, None, "approved"),
-        ("Office Staff (OPEN)", "OPEN-STAFF-1", password_hash, "office_staff", None, None, "approved"),
-        ("Instructor 01 (OPEN)", "OPEN-INST-01", password_hash, "instructor", "female", None, "approved"),
-        ("Parent (OPEN)", "OPEN-PARENT-1", password_hash, "parent", None, None, "approved"),
+        ("Owner (OPEN)", "OPEN-OWNER-1", password_hash, "owner", None, "approved"),
+        ("Office Staff (OPEN)", "OPEN-STAFF-1", password_hash, "office_staff", None, "approved"),
+        ("Instructor 01 (OPEN)", "OPEN-INST-01", password_hash, "instructor", "female", "approved"),
+        ("Parent (OPEN)", "OPEN-PARENT-1", password_hash, "parent", None, "approved"),
     ]
     conn.executemany(
         """
-        INSERT INTO users (name, phone, password_hash, role, gender, hourly_rate, approval_status)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (name, phone, password_hash, role, gender, approval_status)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
         users,
     )
     rows = conn.execute("SELECT id, phone FROM users").fetchall()
-    return {row["phone"]: row["id"] for row in rows}
+    user_by_phone = {row["phone"]: row["id"] for row in rows}
+    inst_id = user_by_phone["OPEN-INST-01"]
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO instructors (user_id, licence_no, joined_on, status, hourly_rate_paise)
+        VALUES (?, 'OPEN-LIC-01', ?, 'active', NULL)
+        """,
+        (inst_id, rules.today_ist()),
+    )
+    conn.executemany(
+        "INSERT OR IGNORE INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
+        [(inst_id, "car"), (inst_id, "scooter")],
+    )
+    return user_by_phone
 
 
 def _seed_vehicles(conn):

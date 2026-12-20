@@ -50,10 +50,29 @@
             </select>
             {{ fh.field_error(field_errors, 'gender') }}
           </div>
-          <div class="mb-3">
+          <div class="mb-2">
             <label for="hourly_rate" class="form-label small mb-1">Hourly Rate (optional, ₹)</label>
             <input type="number" step="0.01" min="0" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'hourly_rate') }}" id="hourly_rate" name="hourly_rate" value="{{ fh.val(form_data, 'hourly_rate') }}">
             {{ fh.field_error(field_errors, 'hourly_rate') }}
+          </div>
+          <div class="mb-2">
+            <label for="licence_no" class="form-label small mb-1">Driving Licence No (for instructors)</label>
+            <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'licence_no') }}" id="licence_no" name="licence_no" value="{{ fh.val(form_data, 'licence_no') }}">
+            {{ fh.field_error(field_errors, 'licence_no') }}
+          </div>
+          <div class="mb-3">
+            <label class="form-label small mb-1 d-block">Categories (for instructors)</label>
+            <input type="hidden" name="categories_submitted" value="1">
+            {% set sel_cats = form_data.get('categories', ['car']) if form_data and form_data.get('categories') is not none else ['car'] %}
+            <div class="d-flex flex-wrap gap-2">
+              {% for cat in all_categories %}
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" id="cat_{{ cat }}" name="categories" value="{{ cat }}"{% if cat in sel_cats %} checked{% endif %}>
+                <label class="form-check-label small" for="cat_{{ cat }}">{{ cat }}</label>
+              </div>
+              {% endfor %}
+            </div>
+            {{ fh.field_error(field_errors, 'categories') }}
           </div>
           <button type="submit" class="btn btn-primary btn-sm w-100">Create Account</button>
         </form>
@@ -65,14 +84,16 @@
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Existing Accounts</div>
       <div class="table-responsive">
-        <table class="table table-sm table-striped mb-0">
+        <table class="table table-sm table-striped mb-0 align-middle">
           <thead>
             <tr>
               <th>Name</th>
               <th>Phone</th>
               <th>Role</th>
-              <th>Gender</th>
+              <th>Status / Licence</th>
               <th class="text-end">Hourly Rate</th>
+              <th>Categories</th>
+              <th>Edit</th>
             </tr>
           </thead>
           <tbody>
@@ -81,11 +102,42 @@
               <td>{{ s.name }}</td>
               <td>{{ s.phone }}</td>
               <td><span class="badge bg-secondary">{{ s.role }}</span></td>
-              <td>{{ s.gender or "-" }}</td>
-              <td class="text-end">{% if s.hourly_rate is not none %}{{ "%.2f"|format(s.hourly_rate) }}{% else %}OPEN{% endif %}</td>
+              <td class="small">
+                {% if s.role == 'instructor' %}
+                  <span class="badge bg-{% if s.instructor_status == 'active' %}success{% else %}warning text-dark{% endif %}">{{ s.instructor_status or 'active' }}</span>
+                  <div class="text-muted">{{ s.licence_no or '-' }}</div>
+                {% else %}-{% endif %}
+              </td>
+              <td class="text-end">{% if s.hourly_rate_paise is not none %}{{ s.hourly_rate_paise|rupees }}{% else %}Not set{% endif %}</td>
+              <td class="small">{{ s.categories|join(', ') if s.categories else '-' }}</td>
+              <td>
+                {% if s.role == 'instructor' %}
+                <details>
+                  <summary class="btn btn-outline-primary btn-sm">Edit</summary>
+                  <form method="post" action="{{ url_for('owner.edit_staff_instructor_route', instructor_id=s.id) }}" class="mt-2 p-2 border rounded bg-light">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="categories_submitted" value="1">
+                    <input type="text" name="name" class="form-control form-control-sm mb-1" value="{{ fh.val(form_data, 'name', s.name) if active_form == 'edit_' ~ s.id else s.name }}" required>
+                    <input type="text" name="phone" class="form-control form-control-sm mb-1" value="{{ fh.val(form_data, 'phone', s.phone) if active_form == 'edit_' ~ s.id else s.phone }}" required>
+                    <input type="text" name="licence_no" class="form-control form-control-sm mb-1" value="{{ fh.val(form_data, 'licence_no', s.licence_no) if active_form == 'edit_' ~ s.id else s.licence_no }}" required>
+                    <input type="number" step="0.01" min="0" name="hourly_rate" class="form-control form-control-sm mb-1" placeholder="Rate ₹" value="{% if s.hourly_rate_paise is not none %}{{ '%.2f'|format(s.hourly_rate_paise / 100) }}{% endif %}">
+                    <select name="status" class="form-select form-select-sm mb-1">
+                      <option value="active"{% if s.instructor_status == 'active' %} selected{% endif %}>Active</option>
+                      <option value="inactive"{% if s.instructor_status == 'inactive' %} selected{% endif %}>Inactive</option>
+                    </select>
+                    <div class="d-flex flex-wrap gap-1 mb-1">
+                      {% for cat in all_categories %}
+                      <label class="small"><input type="checkbox" name="categories" value="{{ cat }}"{% if cat in s.categories %} checked{% endif %}> {{ cat }}</label>
+                      {% endfor %}
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm w-100">Save</button>
+                  </form>
+                </details>
+                {% else %}-{% endif %}
+              </td>
             </tr>
             {% else %}
-            <tr><td colspan="5" class="text-muted text-center">No staff accounts found.</td></tr>
+            <tr><td colspan="7" class="text-muted text-center">No staff accounts found.</td></tr>
             {% endfor %}
           </tbody>
         </table>

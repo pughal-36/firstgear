@@ -28,7 +28,7 @@ class TestOwnerAndMoneyUI(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-02'"
             ).fetchone()["id"]
             self.inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
-            conn.execute("UPDATE users SET hourly_rate = 400 WHERE id = ?", (self.inst_id,))
+            conn.execute("UPDATE instructors SET hourly_rate_paise = 40000 WHERE user_id = ?", (self.inst_id,))
             conn.commit()
             rules.link_guardian(conn, self.staff_id, self.parent_id, self.learner1_id)
             e1 = rules.create_enquiry(conn, self.staff_id, "E1", "OPEN-M1", "call", "Car Learner")["enquiry"]["id"]

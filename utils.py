@@ -186,6 +186,12 @@ def infer_error_field(message):
         return "photo"
     if "documents must be verified" in msg:
         return "docs_verified"
+    if "licence" in msg:
+        return "licence_no"
+    if "joined" in msg:
+        return "joined_on"
+    if "categor" in msg:
+        return "categories"
     if "hourly rate" in msg:
         return "hourly_rate"
     if "extra" in msg and ("fee" in msg or "rate" in msg):
@@ -294,20 +300,16 @@ def role_required(*allowed_roles):
             conn = get_conn()
             try:
                 user = conn.execute(
-                    "SELECT id, name, phone, role, gender, hourly_rate, approval_status FROM users WHERE id = ?",
+                    "SELECT id, name, phone, role, gender, approval_status FROM users WHERE id = ?",
                     (user_id,),
                 ).fetchone()
                 inst_inactive = False
                 if user is not None and user["role"] == "instructor":
-                    has_inst = conn.execute(
-                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'instructors'"
+                    inst_row = conn.execute(
+                        "SELECT status FROM instructors WHERE user_id = ?",
+                        (user_id,),
                     ).fetchone()
-                    if has_inst is not None:
-                        inst_row = conn.execute(
-                            "SELECT status FROM instructors WHERE user_id = ?",
-                            (user_id,),
-                        ).fetchone()
-                        inst_inactive = inst_row is not None and inst_row["status"] != "active"
+                    inst_inactive = inst_row is None or inst_row["status"] != "active"
             finally:
                 conn.close()
 

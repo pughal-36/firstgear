@@ -25,7 +25,7 @@
   <div class="col-md-3">
     <div class="card shadow-sm"><div class="card-body">
       <div class="text-muted small">Est. Car Lesson Cost</div>
-      <div class="fs-5 fw-semibold">{{ "%.2f"|format(summary.total_cost) }}</div>
+      <div class="fs-5 fw-semibold">{{ summary.total_cost_paise|rupees }}</div>
     </div></div>
   </div>
   <div class="col-md-3">
@@ -79,7 +79,7 @@
             <tr>
               <td class="small">{{ row.label }}</td>
               <td class="small text-end">{{ "%.2f"|format(row.hours) }}</td>
-              <td class="small text-end">{{ "%.2f"|format(row.cost) }}</td>
+              <td class="small text-end">{{ row.cost_paise|rupees }}</td>
               <td class="small text-end">{{ row.missing_rate_lessons }}</td>
             </tr>
             {% else %}
@@ -101,9 +101,9 @@
         {% for p in payouts %}
         <tr>
           <td class="small">{{ p.name }}</td>
-          <td class="small text-end">{% if not p.missing_rate %}{{ "%.2f"|format(p.hourly_rate) }}{% else %}<span class="badge text-bg-warning">OPEN</span>{% endif %}</td>
+          <td class="small text-end">{% if not p.missing_rate %}{{ p.hourly_rate_paise|rupees }}{% else %}<span class="badge text-bg-warning">Not set</span>{% endif %}</td>
           <td class="small text-end">{{ "%.2f"|format(p.hours) }}</td>
-          <td class="small text-end fw-semibold">{% if not p.missing_rate %}{{ "%.2f"|format(p.payout) }}{% else %}—{% endif %}</td>
+          <td class="small text-end fw-semibold">{% if not p.missing_rate %}{{ p.payout_paise|rupees }}{% else %}—{% endif %}</td>
         </tr>
         {% else %}
         <tr><td colspan="4" class="text-muted text-center small">No instructors found.</td></tr>

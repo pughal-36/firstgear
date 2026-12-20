@@ -29,10 +29,9 @@ class TestOwnerSummary(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Two-Wheeler'"
             ).fetchone()["id"]
             self.inst_id = conn.execute(
-                "SELECT instructor_id FROM instructor_shifts WHERE shift_date = ? AND shift = 'morning' LIMIT 1",
-                (self.today,),
-            ).fetchone()["instructor_id"]
-            conn.execute("UPDATE users SET hourly_rate = 400 WHERE id = ?", (self.inst_id,))
+                "SELECT u.id FROM users u JOIN instructors i ON i.user_id = u.id WHERE u.role = 'instructor' AND i.status = 'active' LIMIT 1"
+            ).fetchone()["id"]
+            conn.execute("UPDATE instructors SET hourly_rate_paise = 40000 WHERE user_id = ?", (self.inst_id,))
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
             conn.commit()
         finally:
@@ -70,8 +69,8 @@ class TestOwnerSummary(unittest.TestCase):
         self.assertEqual(income_by_course["Two-Wheeler"], 69000)
 
         car_costs = {row["label"]: row for row in summary["cost_per_car"]}
-        self.assertAlmostEqual(car_costs["Car 01"]["hours"], 0.75)
-        self.assertAlmostEqual(car_costs["Car 01"]["cost"], 300.0)
+        self.assertEqual(car_costs["Car 01"]["total_minutes"], 45)
+        self.assertEqual(car_costs["Car 01"]["cost_paise"], 30000)
 
     def test_req_own_01_owner_route_role_protection_and_200(self):
         app = create_app(db_path=self.db_path, testing=True)

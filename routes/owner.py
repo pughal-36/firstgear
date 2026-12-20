@@ -11,12 +11,23 @@ owner_bp = Blueprint("owner", __name__)
 def _staff_context(conn):
     staff_rows = conn.execute(
         """
-        SELECT id, name, phone, role, gender, hourly_rate
-        FROM users WHERE role IN ('owner', 'office_staff', 'instructor')
-        ORDER BY role, id
+        SELECT u.id, u.name, u.phone, u.role, u.gender,
+               i.licence_no, i.joined_on, i.status AS instructor_status, i.hourly_rate_paise
+        FROM users u
+        LEFT JOIN instructors i ON i.user_id = u.id
+        WHERE u.role IN ('owner', 'office_staff', 'instructor')
+        ORDER BY u.role, u.id
         """
     ).fetchall()
-    return {"user": g.current_user, "staff": [dict(r) for r in staff_rows]}
+    cats_by_inst = {}
+    for row in conn.execute("SELECT instructor_id, vehicle_type FROM instructor_categories ORDER BY vehicle_type").fetchall():
+        cats_by_inst.setdefault(row["instructor_id"], []).append(row["vehicle_type"])
+    staff_list = []
+    for row in staff_rows:
+        item = dict(row)
+        item["categories"] = cats_by_inst.get(item["id"], [])
+        staff_list.append(item)
+    return {"user": g.current_user, "staff": staff_list, "all_categories": list(rules.VALID_INSTRUCTOR_CATEGORIES)}
 
 
 def vehicles_context(conn, today_str=None):
@@ -141,6 +152,12 @@ def staff_page():
             data, payload_err = utils.get_payload()
             if payload_err is not None:
                 return payload_err
+            if request.is_json:
+                cats = data.get("categories")
+            elif data.get("categories_submitted") == "1" or "categories" in request.form:
+                cats = request.form.getlist("categories")
+            else:
+                cats = None
             res = rules.create_staff_account(
                 conn,
                 actor_id=g.current_user["id"],
@@ -150,6 +167,10 @@ def staff_page():
                 role=data.get("role"),
                 gender=data.get("gender"),
                 hourly_rate=data.get("hourly_rate"),
+                licence_no=data.get("licence_no") if "licence_no" in data else None,
+                joined_on=data.get("joined_on"),
+                status=data.get("status", "active"),
+                categories=cats,
                 clock=utils.get_clock(),
             )
             if utils.wants_json():
@@ -157,12 +178,62 @@ def staff_page():
             if res["ok"]:
                 flash(f"Created {res['user']['role']} account for {res['user']['name']}.", "success")
                 return redirect(url_for("owner.staff_page"))
+            if cats is not None:
+                data = dict(data)
+                data["categories"] = cats
             return utils.render_form_error("staff.html", data, res["error"], status=400, **_staff_context(conn))
 
         ctx = _staff_context(conn)
     finally:
         conn.close()
     return render_template("staff.html", **ctx), 200
+
+
+@owner_bp.route("/staff/<int:instructor_id>/edit", methods=["POST"])
+@utils.role_required("owner")
+def edit_staff_instructor_route(instructor_id):
+    conn = utils.get_conn()
+    try:
+        data, payload_err = utils.get_payload()
+        if payload_err is not None:
+            return payload_err
+        if request.is_json:
+            cats = data.get("categories")
+        elif data.get("categories_submitted") == "1" or "categories" in request.form:
+            cats = request.form.getlist("categories")
+        else:
+            cats = None
+        clear_rate = (not request.is_json) and ("hourly_rate" in data) and (str(data.get("hourly_rate") or "").strip() == "")
+        res = rules.update_instructor_profile(
+            conn,
+            actor_id=g.current_user["id"],
+            instructor_user_id=instructor_id,
+            name=data.get("name"),
+            phone=data.get("phone"),
+            gender=data.get("gender"),
+            hourly_rate=data.get("hourly_rate"),
+            hourly_rate_paise=data.get("hourly_rate_paise"),
+            clear_rate=clear_rate,
+            status=data.get("status"),
+            licence_no=data.get("licence_no"),
+            categories=cats,
+            clock=utils.get_clock(),
+        )
+        if utils.wants_json():
+            return jsonify(res), res["status"]
+        if res["ok"]:
+            flash(f"Updated instructor {res['instructor']['name']}.", "success")
+            return redirect(url_for("owner.staff_page"))
+        return utils.render_form_error(
+            "staff.html",
+            data,
+            res["error"],
+            status=400,
+            active_form=f"edit_{instructor_id}",
+            **_staff_context(conn),
+        )
+    finally:
+        conn.close()
 
 
 @owner_bp.route("/courses", methods=["GET", "POST"])

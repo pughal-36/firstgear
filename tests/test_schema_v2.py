@@ -230,3 +230,159 @@ class TestFixedHoursD64(unittest.TestCase):
         client.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
         self.assertEqual(client.get("/shifts").status_code, 404)
         self.assertNotIn("/shifts", client.get("/owner").get_data(as_text=True))
+
+
+class TestInstructorsAndPayouts(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_emp.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_emp_01_owner_edit_instructor_and_status_gate(self):
+        from app import create_app
+
+        conn = db.get_db(self.db_path)
+        try:
+            owner_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-OWNER-1'").fetchone()["id"]
+            # Base/demo seeded instructor has instructors row + categories
+            inst1 = conn.execute(
+                "SELECT u.id, i.licence_no, i.status FROM users u JOIN instructors i ON i.user_id = u.id WHERE u.phone = 'OPEN-INST-01'"
+            ).fetchone()
+            self.assertIsNotNone(inst1)
+            self.assertEqual(inst1["status"], "active")
+
+            # create_staff_account creates users + instructors + categories
+            created = rules.create_staff_account(
+                conn,
+                actor_id=owner_id,
+                name="New Instructor (OPEN)",
+                phone="OPEN-NEW-INST-1",
+                password="pw1",
+                role="instructor",
+                gender="female",
+                hourly_rate_paise=45000,
+                licence_no="OPEN-LIC-NEW1",
+                joined_on="2026-12-01",
+                categories=["car", "scooter"],
+            )
+            self.assertTrue(created["ok"])
+            new_uid = created["user"]["id"]
+            inst_row = conn.execute("SELECT * FROM instructors WHERE user_id = ?", (new_uid,)).fetchone()
+            self.assertIsNotNone(inst_row)
+            self.assertEqual(inst_row["hourly_rate_paise"], 45000)
+            self.assertEqual(inst_row["licence_no"], "OPEN-LIC-NEW1")
+            cats = [
+                r["vehicle_type"]
+                for r in conn.execute(
+                    "SELECT vehicle_type FROM instructor_categories WHERE instructor_id = ? ORDER BY vehicle_type",
+                    (new_uid,),
+                ).fetchall()
+            ]
+            self.assertEqual(cats, ["car", "scooter"])
+
+            # Duplicate licence_no rejected with 409
+            dup_lic = rules.create_staff_account(
+                conn,
+                actor_id=owner_id,
+                name="Other",
+                phone="OPEN-NEW-INST-2",
+                password="pw1",
+                role="instructor",
+                licence_no="OPEN-LIC-NEW1",
+                categories=["car"],
+            )
+            self.assertFalse(dup_lic["ok"])
+            self.assertEqual(dup_lic["status"], 409)
+
+            # Duplicate phone on edit returns 409; duplicate licence on edit returns 409
+            dup_phone_edit = rules.update_instructor_profile(
+                conn, owner_id, new_uid, phone="OPEN-INST-01"
+            )
+            self.assertEqual(dup_phone_edit["status"], 409)
+
+            dup_lic_edit = rules.update_instructor_profile(
+                conn, owner_id, new_uid, licence_no=inst1["licence_no"]
+            )
+            self.assertEqual(dup_lic_edit["status"], 409)
+
+            # Valid edit updates name, phone, rate, licence_no, status, categories and logs activity
+            upd = rules.update_instructor_profile(
+                conn,
+                owner_id,
+                new_uid,
+                name="Updated Instructor (OPEN)",
+                phone="OPEN-UPD-INST-1",
+                hourly_rate_paise=50000,
+                licence_no="OPEN-LIC-UPD1",
+                status="inactive",
+                categories=["car"],
+            )
+            self.assertTrue(upd["ok"])
+            chk = conn.execute(
+                "SELECT u.name, u.phone, i.hourly_rate_paise, i.licence_no, i.status FROM users u JOIN instructors i ON i.user_id = u.id WHERE u.id = ?",
+                (new_uid,),
+            ).fetchone()
+            self.assertEqual(chk["name"], "Updated Instructor (OPEN)")
+            self.assertEqual(chk["phone"], "OPEN-UPD-INST-1")
+            self.assertEqual(chk["hourly_rate_paise"], 50000)
+            self.assertEqual(chk["licence_no"], "OPEN-LIC-UPD1")
+            self.assertEqual(chk["status"], "inactive")
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM activity_logs WHERE action = 'update_instructor'"
+                ).fetchone()[0],
+                1,
+            )
+
+            # Inactive instructor excluded from list_available_instructors
+            avail_ids = [r["id"] for r in rules.list_available_instructors(conn)]
+            self.assertNotIn(new_uid, avail_ids)
+        finally:
+            conn.close()
+
+        # Inactive instructor blocked by role_required with 403
+        app = create_app(db_path=self.db_path, testing=True)
+        client = app.test_client()
+        client.post("/login", data={"phone": "OPEN-UPD-INST-1", "password": "pw1"})
+        resp = client.get("/calendar")
+        self.assertEqual(resp.status_code, 403)
+        client.post("/logout")
+
+        # Non-owner cannot POST edit instructor route
+        client.post("/login", data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
+        self.assertEqual(
+            client.post(f"/staff/{new_uid}/edit", data={"name": "Hack"}).status_code,
+            403,
+        )
+
+    def test_req_pay_06_integer_paise_payout_and_owner_cost(self):
+        conn = db.get_db(self.db_path)
+        try:
+            owner_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-OWNER-1'").fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            learner_id = conn.execute(
+                "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Car Learner'"
+            ).fetchone()["id"]
+            car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+
+            # Rate 40001 paise/hr with one 45-min completed lesson -> (45 * 40001 + 30) // 60 = 30001 paise
+            rules.update_instructor_profile(conn, owner_id, inst_id, hourly_rate_paise=40001)
+            l1 = rules.book_lesson(conn, staff_id, learner_id, inst_id, car1, "2026-12-28", "08:00")["lesson"]["id"]
+            conn.execute("UPDATE lessons SET status = 'completed' WHERE id = ?", (l1,))
+            conn.commit()
+
+            payout = rules.calculate_instructor_payout(conn, inst_id, "2026-12")
+            self.assertTrue(payout["ok"])
+            self.assertIsInstance(payout["payout_paise"], int)
+            self.assertEqual(payout["hourly_rate_paise"], 40001)
+            self.assertEqual(payout["payout_paise"], (45 * 40001 + 30) // 60)
+
+            summary = rules.get_owner_dashboard_metrics(conn, period="month", ref_date="2026-12-28", year_month="2026-12")
+            self.assertIsInstance(summary["total_cost_paise"], int)
+            self.assertEqual(summary["total_cost_paise"], 30001)
+        finally:
+            conn.close()

@@ -89,15 +89,51 @@ def slots_overlap(start_a, end_a, start_b, end_b):
     return start_a < end_b and end_a > start_b
 
 
+VALID_INSTRUCTOR_CATEGORIES = ("car", "scooter", "scooter_gearless", "bike_geared")
+
+
+def _get_active_instructor(conn, instructor_id):
+    """Fetch an instructor user joined with instructors metadata; return (row, error_dict)."""
+    row = conn.execute(
+        """
+        SELECT u.id, u.name, u.phone, u.gender, u.approval_status,
+               i.licence_no, i.joined_on, i.status AS instructor_status, i.hourly_rate_paise
+        FROM users u
+        JOIN instructors i ON i.user_id = u.id
+        WHERE u.id = ? AND u.role = 'instructor'
+        """,
+        (instructor_id,),
+    ).fetchone()
+    if row is None:
+        return None, {"ok": False, "status": 404, "error": "Instructor not found"}
+    if row["approval_status"] != "approved" or row["instructor_status"] != "active":
+        return None, {"ok": False, "status": 409, "error": "Instructor is inactive"}
+    return row, None
+
+
 def list_available_instructors(conn, female_only=False):
-    """Return instructors, optionally restricted to gender = 'female'."""
+    """Return active approved instructors, optionally restricted to gender = 'female'."""
     if female_only:
         rows = conn.execute(
-            "SELECT id, name, phone, gender FROM users WHERE role = 'instructor' AND gender = 'female' ORDER BY id"
+            """
+            SELECT u.id, u.name, u.phone, u.gender, i.licence_no, i.hourly_rate_paise
+            FROM users u
+            JOIN instructors i ON i.user_id = u.id
+            WHERE u.role = 'instructor' AND u.approval_status = 'approved'
+              AND i.status = 'active' AND u.gender = 'female'
+            ORDER BY u.id
+            """
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT id, name, phone, gender FROM users WHERE role = 'instructor' ORDER BY id"
+            """
+            SELECT u.id, u.name, u.phone, u.gender, i.licence_no, i.hourly_rate_paise
+            FROM users u
+            JOIN instructors i ON i.user_id = u.id
+            WHERE u.role = 'instructor' AND u.approval_status = 'approved'
+              AND i.status = 'active'
+            ORDER BY u.id
+            """
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -240,12 +276,9 @@ def book_lesson(
             "error": "An instructor must be assigned before booking the learner's first lesson",
         }
 
-    instructor = conn.execute(
-        "SELECT id, role, gender FROM users WHERE id = ? AND role = 'instructor'",
-        (instructor_id,),
-    ).fetchone()
-    if instructor is None:
-        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    instructor, inst_err = _get_active_instructor(conn, instructor_id)
+    if inst_err:
+        return inst_err
 
     if (prefer_female_only or learner["prefer_female_instructor"]) and instructor["gender"] != "female":
         return {"ok": False, "status": 409, "error": "Female instructor required for this booking"}
@@ -930,15 +963,20 @@ def get_learner_payment_history(conn, learner_id):
 
 
 def calculate_instructor_payout(conn, instructor_id, year_month):
-    """Compute payout = completed hours * hourly_rate for YYYY-MM. Missing rate returns 409."""
+    """Compute payout = (total_minutes * hourly_rate_paise + 30) // 60 for YYYY-MM. Missing rate returns 409."""
     instructor = conn.execute(
-        "SELECT id, name, hourly_rate FROM users WHERE id = ? AND role = 'instructor'",
+        """
+        SELECT u.id, u.name, i.hourly_rate_paise
+        FROM users u
+        JOIN instructors i ON i.user_id = u.id
+        WHERE u.id = ? AND u.role = 'instructor'
+        """,
         (instructor_id,),
     ).fetchone()
     if instructor is None:
         return {"ok": False, "status": 404, "error": "Instructor not found"}
-    if instructor["hourly_rate"] is None:
-        return {"ok": False, "status": 409, "error": "Instructor hourly_rate is missing"}
+    if instructor["hourly_rate_paise"] is None:
+        return {"ok": False, "status": 409, "error": "Instructor hourly rate is missing"}
 
     lessons = conn.execute(
         """
@@ -949,22 +987,53 @@ def calculate_instructor_payout(conn, instructor_id, year_month):
         (instructor_id, f"{year_month}-%"),
     ).fetchall()
     total_minutes = sum(_to_minutes(row["end_time"]) - _to_minutes(row["start_time"]) for row in lessons)
+    rate_paise = int(instructor["hourly_rate_paise"])
+    payout_paise = (total_minutes * rate_paise + 30) // 60
     hours = round(total_minutes / 60.0, 2)
-    payout = round(hours * float(instructor["hourly_rate"]), 2)
     return {
         "ok": True,
         "status": 200,
         "instructor_id": instructor_id,
         "month": year_month,
         "completed_lessons": len(lessons),
+        "total_minutes": total_minutes,
         "hours": hours,
-        "hourly_rate": float(instructor["hourly_rate"]),
-        "payout": payout,
+        "hourly_rate_paise": rate_paise,
+        "payout_paise": payout_paise,
     }
 
 
+def _accumulate_vehicle_costs(lesson_rows):
+    """Aggregate completed lesson duration and integer-paise instructor cost per vehicle."""
+    by_vehicle = {}
+    for row in lesson_rows:
+        vid = row["vehicle_id"]
+        if vid not in by_vehicle:
+            by_vehicle[vid] = {
+                "vehicle_id": vid,
+                "label": row["label"],
+                "total_minutes": 0,
+                "hours": 0.0,
+                "cost_paise": 0,
+                "missing_rate_lessons": 0,
+            }
+        dur_min = _to_minutes(row["end_time"]) - _to_minutes(row["start_time"])
+        by_vehicle[vid]["total_minutes"] += dur_min
+        if row["hourly_rate_paise"] is None:
+            by_vehicle[vid]["missing_rate_lessons"] += 1
+        else:
+            rate_paise = int(row["hourly_rate_paise"])
+            by_vehicle[vid]["cost_paise"] += (dur_min * rate_paise + 30) // 60
+
+    cost_per_car = []
+    for entry in by_vehicle.values():
+        entry["hours"] = round(entry["total_minutes"] / 60.0, 2)
+        cost_per_car.append(entry)
+    return cost_per_car
+
+
 def get_owner_monthly_summary(conn, year_month):
-    """Return income per course (integer paise) and completed-lesson cost per car for YYYY-MM."""
+    """Return income per course (integer paise) and completed-lesson cost per car (integer paise) for YYYY-MM."""
     income_rows = conn.execute(
         """
         SELECT c.name AS course_name,
@@ -984,10 +1053,10 @@ def get_owner_monthly_summary(conn, year_month):
 
     lesson_rows = conn.execute(
         """
-        SELECT v.id AS vehicle_id, v.label, les.start_time, les.end_time, u.hourly_rate
+        SELECT v.id AS vehicle_id, v.label, les.start_time, les.end_time, i.hourly_rate_paise
         FROM lessons les
         JOIN vehicles v ON v.id = les.vehicle_id
-        JOIN users u ON u.id = les.instructor_id
+        JOIN instructors i ON i.user_id = les.instructor_id
         WHERE v.vehicle_type = 'car' AND les.status = 'completed'
           AND les.lesson_date LIKE ?
         ORDER BY v.id, les.id
@@ -995,29 +1064,7 @@ def get_owner_monthly_summary(conn, year_month):
         (f"{year_month}-%",),
     ).fetchall()
 
-    by_car = {}
-    for row in lesson_rows:
-        vid = row["vehicle_id"]
-        if vid not in by_car:
-            by_car[vid] = {
-                "vehicle_id": vid,
-                "label": row["label"],
-                "hours": 0.0,
-                "cost": 0.0,
-                "missing_rate_lessons": 0,
-            }
-        hours = (_to_minutes(row["end_time"]) - _to_minutes(row["start_time"])) / 60.0
-        by_car[vid]["hours"] += hours
-        if row["hourly_rate"] is None:
-            by_car[vid]["missing_rate_lessons"] += 1
-        else:
-            by_car[vid]["cost"] += hours * float(row["hourly_rate"])
-
-    cost_per_car = []
-    for entry in by_car.values():
-        entry["hours"] = round(entry["hours"], 2)
-        entry["cost"] = round(entry["cost"], 2)
-        cost_per_car.append(entry)
+    cost_per_car = _accumulate_vehicle_costs(lesson_rows)
 
     return {
         "month": year_month,
@@ -1078,8 +1125,63 @@ def list_backups(backups_dir=None):
     return items
 
 
-def create_staff_account(conn, actor_id, name, phone, password, role, gender=None, hourly_rate=None, clock=None):
-    """Create an office_staff or instructor account with unique phone and audit log."""
+def _parse_rate_paise(hourly_rate_paise=None, hourly_rate=None):
+    """Parse integer paise rate from explicit paise or rupees string; return (value_or_none, error_msg)."""
+    if hourly_rate_paise not in (None, ""):
+        try:
+            val = int(hourly_rate_paise)
+        except (TypeError, ValueError):
+            return None, "Invalid hourly rate"
+        if val < 0:
+            return None, "Hourly rate cannot be negative"
+        return val, None
+    if hourly_rate not in (None, ""):
+        try:
+            val = to_paise(hourly_rate)
+        except ValueError:
+            return None, "Invalid hourly rate"
+        if val < 0:
+            return None, "Hourly rate cannot be negative"
+        return val, None
+    return None, None
+
+
+def _parse_categories(categories, default_when_none=None):
+    """Normalize and validate instructor vehicle categories; return (list_or_none, error_msg)."""
+    if categories is None:
+        return list(default_when_none) if default_when_none is not None else None, None
+    if isinstance(categories, str):
+        raw_items = [c.strip().lower() for c in categories.split(",") if c.strip()]
+    else:
+        raw_items = [str(c).strip().lower() for c in categories if str(c).strip()]
+    if not raw_items:
+        return None, "At least one vehicle category is required for instructors"
+    seen = []
+    for c in raw_items:
+        if c not in VALID_INSTRUCTOR_CATEGORIES:
+            return None, f"Invalid vehicle category: {c}"
+        if c not in seen:
+            seen.append(c)
+    return seen, None
+
+
+def create_staff_account(
+    conn,
+    actor_id,
+    name,
+    phone,
+    password,
+    role,
+    gender=None,
+    hourly_rate=None,
+    hourly_rate_paise=None,
+    licence_no=None,
+    joined_on=None,
+    status="active",
+    categories=None,
+    clock=None,
+):
+    """Create an office_staff or instructor account (plus instructors & categories) and audit log."""
     name = (name or "").strip()
     phone = (phone or "").strip()
     password = password or ""
@@ -1093,29 +1195,64 @@ def create_staff_account(conn, actor_id, name, phone, password, role, gender=Non
     if not gender_ok:
         return {"ok": False, "status": 400, "error": "Gender must be male, female, or other"}
 
-    rate_val = None
-    if hourly_rate not in (None, ""):
-        try:
-            rate_val = float(hourly_rate)
-            if rate_val < 0:
-                return {"ok": False, "status": 409, "error": "Hourly rate cannot be negative"}
-        except ValueError:
-            return {"ok": False, "status": 409, "error": "Invalid hourly rate"}
+    rate_paise, rate_err = _parse_rate_paise(hourly_rate_paise=hourly_rate_paise, hourly_rate=hourly_rate)
+    if rate_err:
+        return {"ok": False, "status": 400, "error": rate_err}
+
+    clean_status = (status or "active").strip().lower()
+    if role == "instructor" and clean_status not in ("active", "inactive"):
+        return {"ok": False, "status": 400, "error": "Instructor status must be active or inactive"}
+
+    clean_joined = today_ist(clock)
+    if role == "instructor" and joined_on not in (None, ""):
+        clean_joined, j_err = _validate_iso_date(joined_on, "joined date")
+        if j_err:
+            return {"ok": False, "status": 400, "error": j_err}
+
+    cat_list = []
+    if role == "instructor":
+        cat_list, cat_err = _parse_categories(categories, default_when_none=("car",))
+        if cat_err:
+            return {"ok": False, "status": 400, "error": cat_err}
 
     existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
     if existing is not None:
         return {"ok": False, "status": 409, "error": "Phone number is already registered"}
 
+    clean_lic = None
+    if role == "instructor":
+        if licence_no is None:
+            clean_lic = f"OPEN-LIC-{phone}"
+        else:
+            clean_lic = str(licence_no).strip()
+            if not clean_lic:
+                return {"ok": False, "status": 400, "error": "Licence number is required for instructors"}
+        dup_lic = conn.execute("SELECT id FROM instructors WHERE licence_no = ?", (clean_lic,)).fetchone()
+        if dup_lic is not None:
+            return {"ok": False, "status": 409, "error": "Licence number is already registered"}
+
     pw_hash = generate_password_hash(password)
     try:
         cursor = conn.execute(
             """
-            INSERT INTO users (name, phone, password_hash, role, gender, hourly_rate)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO users (name, phone, password_hash, role, gender)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (name, phone, pw_hash, role, gender, rate_val),
+            (name, phone, pw_hash, role, gender),
         )
         user_id = cursor.lastrowid
+        if role == "instructor":
+            conn.execute(
+                """
+                INSERT INTO instructors (user_id, licence_no, joined_on, status, hourly_rate_paise)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (user_id, clean_lic, clean_joined, clean_status, rate_paise),
+            )
+            conn.executemany(
+                "INSERT INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
+                [(user_id, c) for c in cat_list],
+            )
         log_activity(
             conn,
             actor_id,
@@ -1126,18 +1263,149 @@ def create_staff_account(conn, actor_id, name, phone, password, role, gender=Non
         conn.commit()
     except sqlite3.IntegrityError:
         conn.rollback()
-        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+        return {"ok": False, "status": 409, "error": "Phone or licence number is already registered"}
     except Exception:
         conn.rollback()
         raise
 
     user = dict(
         conn.execute(
-            "SELECT id, name, phone, role, gender, hourly_rate FROM users WHERE id = ?",
+            """
+            SELECT u.id, u.name, u.phone, u.role, u.gender,
+                   i.licence_no, i.joined_on, i.status AS instructor_status, i.hourly_rate_paise
+            FROM users u
+            LEFT JOIN instructors i ON i.user_id = u.id
+            WHERE u.id = ?
+            """,
             (user_id,),
         ).fetchone()
     )
     return {"ok": True, "status": 200, "user": user}
+
+
+def update_instructor_profile(
+    conn,
+    actor_id,
+    instructor_user_id,
+    name=None,
+    phone=None,
+    gender=None,
+    hourly_rate=None,
+    hourly_rate_paise=None,
+    clear_rate=False,
+    status=None,
+    licence_no=None,
+    categories=None,
+    clock=None,
+):
+    """Edit instructor name, phone, gender, hourly_rate_paise, status, licence_no, and categories."""
+    current = conn.execute(
+        """
+        SELECT u.id, u.name, u.phone, u.gender,
+               i.licence_no, i.joined_on, i.status, i.hourly_rate_paise
+        FROM users u
+        JOIN instructors i ON i.user_id = u.id
+        WHERE u.id = ? AND u.role = 'instructor'
+        """,
+        (instructor_user_id,),
+    ).fetchone()
+    if current is None:
+        return {"ok": False, "status": 404, "error": "Instructor not found"}
+
+    new_name = current["name"] if name is None else str(name).strip()
+    if not new_name:
+        return {"ok": False, "status": 400, "error": "Name is required"}
+
+    new_phone = current["phone"] if phone is None else str(phone).strip()
+    if not new_phone:
+        return {"ok": False, "status": 400, "error": "Phone number is required"}
+    dup_phone = conn.execute(
+        "SELECT id FROM users WHERE phone = ? AND id != ?",
+        (new_phone, instructor_user_id),
+    ).fetchone()
+    if dup_phone is not None:
+        return {"ok": False, "status": 409, "error": "Phone number is already registered"}
+
+    if gender is None:
+        new_gender = current["gender"]
+    else:
+        new_gender, gender_ok = _normalise_gender(gender)
+        if not gender_ok:
+            return {"ok": False, "status": 400, "error": "Gender must be male, female, or other"}
+
+    if clear_rate:
+        new_rate = None
+    elif hourly_rate_paise is not None or hourly_rate not in (None, ""):
+        new_rate, rate_err = _parse_rate_paise(hourly_rate_paise=hourly_rate_paise, hourly_rate=hourly_rate)
+        if rate_err:
+            return {"ok": False, "status": 400, "error": rate_err}
+    else:
+        new_rate = current["hourly_rate_paise"]
+
+    if status is None:
+        new_status = current["status"]
+    else:
+        new_status = str(status).strip().lower()
+        if new_status not in ("active", "inactive"):
+            return {"ok": False, "status": 400, "error": "Instructor status must be active or inactive"}
+
+    new_lic = current["licence_no"] if licence_no is None else str(licence_no).strip()
+    if not new_lic:
+        return {"ok": False, "status": 400, "error": "Licence number is required"}
+    dup_lic = conn.execute(
+        "SELECT id FROM instructors WHERE licence_no = ? AND user_id != ?",
+        (new_lic, instructor_user_id),
+    ).fetchone()
+    if dup_lic is not None:
+        return {"ok": False, "status": 409, "error": "Licence number is already registered"}
+
+    cat_list, cat_err = _parse_categories(categories, default_when_none=None)
+    if cat_err:
+        return {"ok": False, "status": 400, "error": cat_err}
+
+    try:
+        conn.execute(
+            "UPDATE users SET name = ?, phone = ?, gender = ? WHERE id = ?",
+            (new_name, new_phone, new_gender, instructor_user_id),
+        )
+        conn.execute(
+            "UPDATE instructors SET licence_no = ?, status = ?, hourly_rate_paise = ? WHERE user_id = ?",
+            (new_lic, new_status, new_rate, instructor_user_id),
+        )
+        if cat_list is not None:
+            conn.execute("DELETE FROM instructor_categories WHERE instructor_id = ?", (instructor_user_id,))
+            conn.executemany(
+                "INSERT INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
+                [(instructor_user_id, c) for c in cat_list],
+            )
+        log_activity(
+            conn,
+            actor_id,
+            "update_instructor",
+            f"user_id={instructor_user_id} phone={new_phone} status={new_status} rate_paise={new_rate}",
+            clock=clock,
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "status": 409, "error": "Phone or licence number is already registered"}
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated = dict(
+        conn.execute(
+            """
+            SELECT u.id, u.name, u.phone, u.role, u.gender,
+                   i.licence_no, i.joined_on, i.status AS instructor_status, i.hourly_rate_paise
+            FROM users u
+            JOIN instructors i ON i.user_id = u.id
+            WHERE u.id = ?
+            """,
+            (instructor_user_id,),
+        ).fetchone()
+    )
+    return {"ok": True, "status": 200, "instructor": updated}
 
 
 def get_linked_learner_ids_for_parent(conn, parent_user_id):
@@ -1192,12 +1460,9 @@ def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, 
     if date_err:
         return {"ok": False, "status": 400, "error": date_err}
     block_date = clean_date
-    inst = conn.execute(
-        "SELECT id FROM users WHERE id = ? AND role = 'instructor'",
-        (instructor_id,),
-    ).fetchone()
-    if inst is None:
-        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    inst, inst_err = _get_active_instructor(conn, instructor_id)
+    if inst_err:
+        return inst_err
     dur = int(duration_minutes) if duration_minutes not in (None, "") else config.LUNCH_BLOCK_MINUTES
     end_time, time_err = _validate_time_range(start_time, dur)
     if time_err:
@@ -1365,11 +1630,25 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
 
     if female_only:
         instructors = conn.execute(
-            "SELECT id, name, gender FROM users WHERE role = 'instructor' AND gender = 'female' ORDER BY id"
+            """
+            SELECT u.id, u.name, u.gender
+            FROM users u
+            JOIN instructors i ON i.user_id = u.id
+            WHERE u.role = 'instructor' AND u.approval_status = 'approved'
+              AND i.status = 'active' AND u.gender = 'female'
+            ORDER BY u.id
+            """
         ).fetchall()
     else:
         instructors = conn.execute(
-            "SELECT id, name, gender FROM users WHERE role = 'instructor' ORDER BY id"
+            """
+            SELECT u.id, u.name, u.gender
+            FROM users u
+            JOIN instructors i ON i.user_id = u.id
+            WHERE u.role = 'instructor' AND u.approval_status = 'approved'
+              AND i.status = 'active'
+            ORDER BY u.id
+            """
         ).fetchall()
 
     if v_type is not None:
@@ -1489,12 +1768,9 @@ def move_lesson(
     target_inst_id = int(new_instructor_id) if new_instructor_id else lesson["instructor_id"]
     target_veh_id = int(new_vehicle_id) if new_vehicle_id else lesson["vehicle_id"]
 
-    instructor = conn.execute(
-        "SELECT id, gender FROM users WHERE id = ? AND role = 'instructor'",
-        (target_inst_id,),
-    ).fetchone()
-    if instructor is None:
-        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    instructor, inst_err = _get_active_instructor(conn, target_inst_id)
+    if inst_err:
+        return inst_err
     if learner["prefer_female_instructor"] and instructor["gender"] != "female":
         return {"ok": False, "status": 409, "error": "Female instructor required for this learner"}
 
@@ -1641,12 +1917,9 @@ def book_trial_from_enquiry(
     if course is None:
         return {"ok": False, "status": 404, "error": "Course not found"}
 
-    instructor = conn.execute(
-        "SELECT id, gender FROM users WHERE id = ? AND role = 'instructor'",
-        (instructor_id,),
-    ).fetchone()
-    if instructor is None:
-        return {"ok": False, "status": 404, "error": "Instructor not found"}
+    instructor, inst_err = _get_active_instructor(conn, instructor_id)
+    if inst_err:
+        return inst_err
     if prefer_female_only and instructor["gender"] != "female":
         return {"ok": False, "status": 409, "error": "Female instructor required for this trial"}
 
@@ -2218,10 +2491,10 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
 
     lesson_rows = conn.execute(
         """
-        SELECT v.id AS vehicle_id, v.label, les.start_time, les.end_time, u.hourly_rate
+        SELECT v.id AS vehicle_id, v.label, les.start_time, les.end_time, i.hourly_rate_paise
         FROM lessons les
         JOIN vehicles v ON v.id = les.vehicle_id
-        JOIN users u ON u.id = les.instructor_id
+        JOIN instructors i ON i.user_id = les.instructor_id
         WHERE v.vehicle_type = 'car' AND les.status = 'completed'
           AND les.lesson_date >= ? AND les.lesson_date <= ?
         ORDER BY v.id, les.id
@@ -2229,23 +2502,7 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
         (d_from, d_to),
     ).fetchall()
 
-    by_car = {}
-    for row in lesson_rows:
-        vid = row["vehicle_id"]
-        if vid not in by_car:
-            by_car[vid] = {"vehicle_id": vid, "label": row["label"], "hours": 0.0, "cost": 0.0, "missing_rate_lessons": 0}
-        hours = (_to_minutes(row["end_time"]) - _to_minutes(row["start_time"])) / 60.0
-        by_car[vid]["hours"] += hours
-        if row["hourly_rate"] is None:
-            by_car[vid]["missing_rate_lessons"] += 1
-        else:
-            by_car[vid]["cost"] += hours * float(row["hourly_rate"])
-
-    cost_per_car = []
-    for entry in by_car.values():
-        entry["hours"] = round(entry["hours"], 2)
-        entry["cost"] = round(entry["cost"], 2)
-        cost_per_car.append(entry)
+    cost_per_car = _accumulate_vehicle_costs(lesson_rows)
 
     # First-attempt pass rate: learners currently passed/failed; first-attempt if never logged ->failed
     tested_rows = conn.execute(
@@ -2278,7 +2535,7 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
 
     income_list = [dict(r) for r in income_rows]
     total_income_paise = sum(int(r["total_paid_paise"] or 0) for r in income_list)
-    total_cost = round(sum(float(r["cost"] or 0) for r in cost_per_car), 2)
+    total_cost_paise = sum(int(r["cost_paise"] or 0) for r in cost_per_car)
 
     return {
         "period": period,
@@ -2289,7 +2546,7 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
         "income_per_course": income_list,
         "cost_per_car": cost_per_car,
         "total_income_paise": total_income_paise,
-        "total_cost": total_cost,
+        "total_cost_paise": total_cost_paise,
         "first_attempt_pass": {
             "passed": first_attempt_passed,
             "total": tested_total,
@@ -2330,8 +2587,16 @@ def get_payment_bill(conn, payment_id):
 
 
 def get_all_instructor_payouts(conn, year_month):
-    """Return payout table for every instructor for YYYY-MM (REQ-PAY-06)."""
-    instructors = conn.execute("SELECT id, name, hourly_rate FROM users WHERE role = 'instructor' ORDER BY id").fetchall()
+    """Return payout table for every instructor for YYYY-MM in integer paise (REQ-PAY-06)."""
+    instructors = conn.execute(
+        """
+        SELECT u.id, u.name, i.status AS instructor_status, i.hourly_rate_paise
+        FROM users u
+        JOIN instructors i ON i.user_id = u.id
+        WHERE u.role = 'instructor'
+        ORDER BY u.id
+        """
+    ).fetchall()
     rows = []
     for inst in instructors:
         res = calculate_instructor_payout(conn, inst["id"], year_month)
@@ -2340,10 +2605,12 @@ def get_all_instructor_payouts(conn, year_month):
                 {
                     "instructor_id": inst["id"],
                     "name": inst["name"],
-                    "hourly_rate": res["hourly_rate"],
+                    "status": inst["instructor_status"],
+                    "hourly_rate_paise": res["hourly_rate_paise"],
+                    "total_minutes": res["total_minutes"],
                     "hours": res["hours"],
                     "completed_lessons": res["completed_lessons"],
-                    "payout": res["payout"],
+                    "payout_paise": res["payout_paise"],
                     "missing_rate": False,
                 }
             )
@@ -2352,10 +2619,12 @@ def get_all_instructor_payouts(conn, year_month):
                 {
                     "instructor_id": inst["id"],
                     "name": inst["name"],
-                    "hourly_rate": None,
+                    "status": inst["instructor_status"],
+                    "hourly_rate_paise": None,
+                    "total_minutes": 0,
                     "hours": 0.0,
                     "completed_lessons": 0,
-                    "payout": None,
+                    "payout_paise": None,
                     "missing_rate": True,
                 }
             )
