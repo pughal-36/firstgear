@@ -93,8 +93,8 @@ def _handle_vehicle_maintenance(vehicle_id):
 @utils.role_required("owner")
 def owner_home():
     period = request.args.get("period", "month")
-    month = request.args.get("month") or rules.today_ist(utils.get_clock())[:7]
     ref_date = rules.today_ist(utils.get_clock())
+    month = utils.safe_query_month(request.args.get("month"), ref_date[:7])
     conn = utils.get_conn()
     try:
         summary = rules.get_owner_dashboard_metrics(
@@ -115,8 +115,8 @@ def owner_home():
 @utils.role_required("owner")
 def owner_reports_page():
     period = request.args.get("period", "month")
-    month = request.args.get("month") or rules.today_ist(utils.get_clock())[:7]
     ref_date = rules.today_ist(utils.get_clock())
+    month = utils.safe_query_month(request.args.get("month"), ref_date[:7])
     conn = utils.get_conn()
     try:
         summary = rules.get_owner_dashboard_metrics(
@@ -217,7 +217,7 @@ def courses_page():
 @owner_bp.route("/vehicles")
 @utils.role_required("owner", "office_staff")
 def vehicles_page():
-    today_str = request.args.get("today") or rules.today_ist(utils.get_clock())
+    today_str = utils.safe_query_date(request.args.get("today"), rules.today_ist(utils.get_clock()))
     conn = utils.get_conn()
     try:
         ctx = vehicles_context(conn, today_str)

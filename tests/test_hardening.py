@@ -363,3 +363,22 @@ class TestStage3AHardening(unittest.TestCase):
             json={"skill_notes": "Good", "ratings": ["bad"]},
         )
         self.assertEqual(r_bad_rat.status_code, 400)
+
+    def test_item7_malformed_query_param_dates_and_months_never_500(self):
+        helpers.login_as(self.client, "OPEN-OWNER-1")
+        for url in (
+            "/owner?period=month&month=bad-month",
+            "/owner/reports?period=month&month=2026-99",
+            "/vehicles?today=not-a-date",
+        ):
+            resp = self.client.get(url)
+            self.assertIn(resp.status_code, (200, 400), f"{url} returned {resp.status_code}")
+
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        for url in (
+            "/reminders?today=not-a-date",
+            "/calendar?view=week&date=not-a-date",
+            "/bookings?date=not-a-date",
+        ):
+            resp = self.client.get(url)
+            self.assertIn(resp.status_code, (200, 400), f"{url} returned {resp.status_code}")

@@ -10,7 +10,7 @@ instructor_bp = Blueprint("instructor", __name__)
 def calendar_context(conn, view="day", day_str=None, req_id=None):
     if view not in ("day", "week"):
         view = "day"
-    day_str = day_str or rules.today_ist(utils.get_clock())
+    day_str = utils.safe_query_date(day_str, rules.today_ist(utils.get_clock()))
     instructors = rules.list_available_instructors(conn)
     if g.current_user["role"] == "instructor":
         selected_id = g.current_user["id"]
@@ -42,7 +42,7 @@ def calendar_context(conn, view="day", day_str=None, req_id=None):
 
 
 def _shifts_context(conn, ref_date=None):
-    ref_date = ref_date or rules.today_ist(utils.get_clock())
+    ref_date = utils.safe_query_date(ref_date, rules.today_ist(utils.get_clock()))
     instructors = rules.list_available_instructors(conn)
     if g.current_user["role"] == "instructor":
         rows = conn.execute(

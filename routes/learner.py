@@ -42,7 +42,9 @@ def learner_lessons_context(conn, learner_id, read_only=False, selected_date=Non
         """,
         (learner_id,),
     ).fetchone()
-    selected_date = selected_date or request.args.get("date") or rules.today_ist(utils.get_clock())
+    selected_date = utils.safe_query_date(
+        selected_date or request.args.get("date"), rules.today_ist(utils.get_clock())
+    )
     female_only = bool(learner["prefer_female_instructor"]) or request.args.get("female_only") in ("1", "true", "yes", "on")
     selected_vehicle_type = (request.args.get("vehicle_type") or "").strip().lower() or None
     if learner["vehicle_type"] is not None or selected_vehicle_type not in ("car", "scooter"):

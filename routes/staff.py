@@ -145,7 +145,7 @@ def enrol_context(conn):
 
 
 def bookings_context(conn, selected_date=None, req_course=None, female_only=False, req_vehicle_type=None, search_query=""):
-    selected_date = selected_date or rules.today_ist(utils.get_clock())
+    selected_date = utils.safe_query_date(selected_date, rules.today_ist(utils.get_clock()))
     courses = [dict(r) for r in conn.execute("SELECT * FROM courses ORDER BY id").fetchall()]
     clean_query = (search_query or "").strip()
     learners = rules.search_learners(conn, clean_query)
@@ -816,7 +816,7 @@ def record_payment_route():
 @staff_bp.route("/reminders")
 @utils.role_required("owner", "office_staff")
 def reminders_page():
-    today_str = request.args.get("today") or rules.today_ist(utils.get_clock())
+    today_str = utils.safe_query_date(request.args.get("today"), rules.today_ist(utils.get_clock()))
     conn = utils.get_conn()
     try:
         data = rules.get_reminders(conn, today=today_str)

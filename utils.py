@@ -1,6 +1,6 @@
 """Shared identifiers, password hashing, auth decorators, and SSR form helpers."""
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 from functools import wraps
 
 from flask import current_app, g, jsonify, render_template, request, session, url_for
@@ -106,6 +106,30 @@ def safe_int(data, key, label=None):
         return int(raw)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Invalid {label or key}") from exc
+
+
+def safe_query_date(raw_value, fallback):
+    """Return a validated YYYY-MM-DD query date string or fallback."""
+    clean = (raw_value or "").strip()
+    if not clean:
+        return fallback
+    try:
+        date.fromisoformat(clean)
+        return clean
+    except ValueError:
+        return fallback
+
+
+def safe_query_month(raw_value, fallback):
+    """Return a validated YYYY-MM query month string or fallback."""
+    clean = (raw_value or "").strip()
+    if len(clean) == 7 and clean[4] == "-":
+        try:
+            date.fromisoformat(f"{clean}-01")
+            return clean
+        except ValueError:
+            pass
+    return fallback
 
 
 def infer_error_field(message):
