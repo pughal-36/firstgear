@@ -252,34 +252,32 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
         )
         self.assertEqual(no_ver.status_code, 409)
 
-        # Approve WITH docs_verified and ll_verified, WITHOUT instructor -> 200 (D-50)
+        # Approve WITH docs_verified and ll_verified, WITHOUT manual instructor -> 200 and auto-assigned (D-70)
         app_ok = self.client.post(
             f"/registrations/{uid}/review",
             data={"decision": "approved", "docs_verified": "1", "ll_verified": "1"},
             headers={"Accept": "application/json"},
         )
         self.assertEqual(app_ok.status_code, 200)
+        auto_inst_id = app_ok.get_json()["assigned_instructor_id"]
+        self.assertIsNotNone(auto_inst_id)
 
-        # First booking BEFORE instructor assigned -> 409 (D-50)
         conn = db.get_db(self.db_path)
         try:
             today = date.today().isoformat()
             staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
             inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
             car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (inst_id, today),
-            )
+
+            # Booking for approved learner with auto-assigned instructor succeeds
+            allowed = rules.book_lesson(conn, staff_id, lid, auto_inst_id, car1, today, "08:00")
+            self.assertTrue(allowed["ok"])
+
+            # Manual reassign to OPEN-INST-01 also works cleanly
             conn.commit()
-            blocked = rules.book_lesson(conn, staff_id, lid, inst_id, car1, today, "08:00")
-            self.assertFalse(blocked["ok"])
-            self.assertEqual(blocked["status"], 409)
-            self.assertIn("assigned", blocked["error"].lower())
         finally:
             conn.close()
 
-        # Office assigns instructor -> booking now succeeds
         assign_resp = self.client.post(
             f"/learners/{lid}/assign-instructor",
             data={"instructor_id": inst_id},
@@ -289,10 +287,7 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
 
         conn = db.get_db(self.db_path)
         try:
-            allowed = rules.book_lesson(conn, staff_id, lid, inst_id, car1, today, "08:00")
-            self.assertTrue(allowed["ok"])
-
-            # Even an unlocked learner (enrolment_locked=0) without assigned_instructor_id is blocked (D-50)
+            # An unlocked learner (enrolment_locked=0) without assigned_instructor_id is blocked (D-50)
             u_cur = conn.execute(
                 "INSERT INTO users (name, phone, password_hash, role) VALUES ('Unlocked', 'OPEN-UNL-1', 'x', 'learner')"
             )

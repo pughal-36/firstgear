@@ -1,4 +1,5 @@
 import base64
+import random
 import re
 import secrets
 import sqlite3
@@ -3223,6 +3224,73 @@ def assign_learner_instructor(conn, actor_id, learner_id, instructor_id, clock=N
     return {"ok": True, "status": 200, "learner_id": learner_id, "assigned_instructor_id": inst["id"]}
 
 
+def _is_instructor_on_approved_leave(conn, instructor_id, on_date):
+    """Return True when instructor has an approved leave covering on_date."""
+    row = conn.execute(
+        """
+        SELECT 1 FROM instructor_leaves
+        WHERE instructor_id = ? AND status = 'approved'
+          AND start_date <= ? AND end_date >= ?
+        """,
+        (instructor_id, on_date, on_date),
+    ).fetchone()
+    return row is not None
+
+
+def choose_balanced_instructor(conn, learner_id, on_date=None, seed=42, clock=None):
+    """Pick an active, qualified, non-on-leave instructor with lowest load (D-70), breaking ties with Random(seed)."""
+    learner = conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if learner is None:
+        return None, {"ok": False, "status": 404, "error": "Learner not found"}
+
+    check_date = on_date or today_ist(clock)
+    req_cats = _learner_required_categories(conn, learner)
+    rows = conn.execute(
+        """
+        SELECT u.id, u.name, u.gender
+        FROM users u
+        JOIN instructors i ON i.user_id = u.id
+        WHERE u.role = 'instructor' AND u.approval_status = 'approved' AND i.status = 'active'
+        ORDER BY u.id
+        """
+    ).fetchall()
+
+    candidates = []
+    for r in rows:
+        iid = r["id"]
+        if learner["prefer_female_instructor"] and r["gender"] != "female":
+            continue
+        if not any(_instructor_teaches_category(conn, iid, c) for c in req_cats):
+            continue
+        if _is_instructor_on_approved_leave(conn, iid, check_date):
+            continue
+        learner_load = conn.execute(
+            """
+            SELECT COUNT(*) FROM learners l
+            JOIN users u ON u.id = l.user_id
+            WHERE l.assigned_instructor_id = ? AND u.approval_status = 'approved'
+            """,
+            (iid,),
+        ).fetchone()[0]
+        lesson_load = conn.execute(
+            "SELECT COUNT(*) FROM lessons WHERE instructor_id = ? AND status = 'booked'",
+            (iid,),
+        ).fetchone()[0]
+        candidates.append({"id": iid, "name": r["name"], "gender": r["gender"], "load": int(learner_load) + int(lesson_load)})
+
+    if not candidates:
+        return None, {
+            "ok": False,
+            "status": 409,
+            "error": "No qualified active instructor is available for this learner's category and preferences",
+        }
+
+    min_load = min(c["load"] for c in candidates)
+    tied = sorted((c for c in candidates if c["load"] == min_load), key=lambda c: c["id"])
+    chosen = random.Random(seed).choice(tied)
+    return chosen, None
+
+
 def review_registration(
     conn,
     actor_id,
@@ -3231,9 +3299,10 @@ def review_registration(
     docs_verified=False,
     ll_verified=False,
     assigned_instructor_id=None,
+    seed=42,
     clock=None,
 ):
-    """Approve or reject a pending user registration (D-32, D-50, REQ-REG-02)."""
+    """Approve or reject a pending user registration (D-32, D-50, D-70, REQ-REG-02, REQ-ASG-01)."""
     if decision not in ("approved", "rejected"):
         return {"ok": False, "status": 409, "error": "Decision must be approved or rejected"}
     user = conn.execute("SELECT id, name, phone, role, approval_status FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -3250,6 +3319,7 @@ def review_registration(
     if decision == "approved" and learner is not None:
         if not docs_verified:
             return {"ok": False, "status": 409, "error": "Documents must be verified before approval"}
+        approval_date = today_ist(clock)
         if assigned_instructor_id not in (None, ""):
             inst, inst_err = _get_active_instructor(conn, int(assigned_instructor_id))
             if inst_err:
@@ -3259,7 +3329,14 @@ def review_registration(
             req_cats = _learner_required_categories(conn, learner)
             if not any(_instructor_teaches_category(conn, inst["id"], c) for c in req_cats):
                 return {"ok": False, "status": 409, "error": "Instructor does not teach the learner's vehicle category"}
+            if _is_instructor_on_approved_leave(conn, inst["id"], approval_date):
+                return {"ok": False, "status": 409, "error": "Selected instructor is on approved leave"}
             inst_id = inst["id"]
+        else:
+            chosen, assign_err = choose_balanced_instructor(conn, learner["id"], on_date=approval_date, seed=seed, clock=clock)
+            if assign_err:
+                return assign_err
+            inst_id = chosen["id"]
 
     action = "approve_registration" if decision == "approved" else "reject_registration"
     try:
@@ -3291,7 +3368,10 @@ def review_registration(
             (user_id,),
         ).fetchone()
     )
-    return {"ok": True, "status": 200, "user": updated}
+    res = {"ok": True, "status": 200, "user": updated}
+    if learner is not None and decision == "approved":
+        res["assigned_instructor_id"] = inst_id
+    return res
 
 
 def get_instructor_session_card(conn, instructor_id, clock=None):

@@ -592,3 +592,123 @@ class TestGstInclusiveD63D77(unittest.TestCase):
                 )
         finally:
             conn.close()
+
+
+class TestBalancedAssignmentD70(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_asg.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_asg_01_balanced_assignment_at_approval(self):
+        import random
+
+        sig = (
+            "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        )
+        conn = db.get_db(self.db_path)
+        try:
+            owner_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-OWNER-1'").fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            car_cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+            tw_cid = conn.execute("SELECT id FROM courses WHERE name = 'Two-Wheeler'").fetchone()["id"]
+
+            # Make only OPEN-INST-02 and OPEN-INST-03 (both female) teach bike_geared, others car-only
+            all_insts = conn.execute("SELECT id, phone FROM users WHERE role = 'instructor' ORDER BY id").fetchall()
+            inst_by_phone = {r["phone"]: r["id"] for r in all_insts}
+            for phone, iid in inst_by_phone.items():
+                if phone in ("OPEN-INST-02", "OPEN-INST-03"):
+                    rules.update_instructor_profile(conn, owner_id, iid, categories=["car", "bike_geared"])
+                else:
+                    rules.update_instructor_profile(conn, owner_id, iid, categories=["car"])
+
+            # Clear assigned_instructor_id on existing learners so load starts deterministic
+            conn.execute("UPDATE learners SET assigned_instructor_id = NULL")
+            # Put OPEN-INST-02 on a higher load by assigning existing OPEN-LEARNER-01 to her
+            l1 = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            conn.execute("UPDATE learners SET assigned_instructor_id = ? WHERE id = ?", (inst_by_phone["OPEN-INST-02"], l1))
+            conn.commit()
+
+            # Register a Two-Wheeler (bike_geared) learner with female preference
+            reg1 = rules.register_applicant(
+                conn,
+                name="Bike Female Pref",
+                phone="OPEN-ASG-01",
+                password="pw1",
+                role="learner",
+                gender="female",
+                course_id=tw_cid,
+                preferred_vehicle_type="bike_geared",
+                prefer_female_instructor=True,
+                signature_data=sig,
+                consent_accepted=True,
+            )
+            self.assertTrue(reg1["ok"], reg1)
+
+            # Approve without manual instructor -> picks OPEN-INST-03 (lowest load between 02 and 03)
+            rev1 = rules.review_registration(conn, staff_id, reg1["user"]["id"], "approved", docs_verified=True)
+            self.assertTrue(rev1["ok"], rev1)
+            self.assertEqual(rev1["assigned_instructor_id"], inst_by_phone["OPEN-INST-03"])
+
+            # Put OPEN-INST-02 on approved leave today and OPEN-INST-03 inactive -> nobody qualifies -> 409
+            today_str = rules.today_ist()
+            conn.execute(
+                "INSERT INTO instructor_leaves (instructor_id, start_date, end_date, reason, status, created_at) VALUES (?, ?, ?, 'Medical', 'approved', ?)",
+                (inst_by_phone["OPEN-INST-02"], today_str, today_str, today_str),
+            )
+            rules.update_instructor_profile(conn, owner_id, inst_by_phone["OPEN-INST-03"], status="inactive")
+            conn.commit()
+
+            reg2 = rules.register_applicant(
+                conn,
+                name="No Qualified",
+                phone="OPEN-ASG-02",
+                password="pw1",
+                role="learner",
+                gender="female",
+                course_id=tw_cid,
+                preferred_vehicle_type="bike_geared",
+                prefer_female_instructor=True,
+                signature_data=sig,
+                consent_accepted=True,
+            )
+            self.assertTrue(reg2["ok"])
+            rev2 = rules.review_registration(conn, staff_id, reg2["user"]["id"], "approved", docs_verified=True)
+            self.assertFalse(rev2["ok"])
+            self.assertEqual(rev2["status"], 409)
+
+            # Restore OPEN-INST-03 active and verify deterministic tie-break with random.Random(seed)
+            rules.update_instructor_profile(conn, owner_id, inst_by_phone["OPEN-INST-03"], status="active")
+            conn.execute("UPDATE instructors SET status = 'inactive' WHERE user_id != ?", (inst_by_phone["OPEN-INST-03"],))
+            conn.execute("UPDATE instructors SET status = 'active' WHERE user_id IN (?, ?)", (inst_by_phone["OPEN-INST-03"], inst_by_phone["OPEN-INST-04"]))
+            rules.update_instructor_profile(conn, owner_id, inst_by_phone["OPEN-INST-04"], categories=["car", "bike_geared"])
+            conn.execute("UPDATE learners SET assigned_instructor_id = NULL")
+            conn.commit()
+
+            # Both 03 and 04 are female, active, teach bike_geared, load 0, not on leave
+            tied_ids = sorted([inst_by_phone["OPEN-INST-03"], inst_by_phone["OPEN-INST-04"]])
+            expected_id = random.Random(7).choice(tied_ids)
+            reg3 = rules.register_applicant(
+                conn,
+                name="Tie Break",
+                phone="OPEN-ASG-03",
+                password="pw1",
+                role="learner",
+                gender="female",
+                course_id=tw_cid,
+                preferred_vehicle_type="bike_geared",
+                prefer_female_instructor=True,
+                signature_data=sig,
+                consent_accepted=True,
+            )
+            rev3 = rules.review_registration(conn, staff_id, reg3["user"]["id"], "approved", docs_verified=True, seed=7)
+            self.assertTrue(rev3["ok"], rev3)
+            self.assertEqual(rev3["assigned_instructor_id"], expected_id)
+        finally:
+            conn.close()
