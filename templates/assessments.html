@@ -34,6 +34,7 @@
             {% set ar_fd = form_data if active_form == ('assess_' ~ ar.id) else {} %}
             {% set ar_err = field_errors if active_form == ('assess_' ~ ar.id) else {} %}
             <form method="post" action="{{ url_for('instructor.close_assessment_route', request_id=ar.id) }}" class="d-flex gap-1 m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="text" name="office_note" value="{{ fh.val(ar_fd, 'office_note') }}" class="form-control form-control-sm{{ fh.invalid_cls(ar_err, 'office_note') }}" placeholder="Resolution note..." required>
               <button type="submit" class="btn btn-success btn-sm">Close</button>
             </form>

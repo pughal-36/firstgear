@@ -426,3 +426,47 @@ class TestStage3AHardening(unittest.TestCase):
             self.assertEqual(amt, 1999)
         finally:
             conn.close()
+
+    def test_item9_csrf_protection_cookie_flags_and_form_dict_strips_password(self):
+        import re
+
+        # 1. Cookie flags and form_dict password stripping
+        self.assertTrue(self.app.config.get("SESSION_COOKIE_HTTPONLY"))
+        self.assertEqual(self.app.config.get("SESSION_COOKIE_SAMESITE"), "Lax")
+        import utils
+        cleaned = utils.form_dict({"name": "Alice", "password": "my-secret-password"})
+        self.assertEqual(cleaned.get("name"), "Alice")
+        self.assertNotIn("password", cleaned)
+
+        # 2. Every <form method="post"> in templates/*.html includes csrf_token
+        tmpl_dir = Path(__file__).resolve().parent.parent / "templates"
+        for tmpl in sorted(tmpl_dir.glob("*.html")):
+            txt = tmpl.read_text(encoding="utf-8")
+            post_forms = re.findall(r'<form\b[^>]*method=["\']post["\'][^>]*>(.*?)</form>', txt, re.I | re.S)
+            for idx, body in enumerate(post_forms):
+                self.assertIn(
+                    "csrf_token",
+                    body,
+                    f"{tmpl.name} POST form #{idx + 1} is missing csrf_token",
+                )
+
+        # 3. Live CSRF enforcement when testing=False
+        live_app = create_app(db_path=self.db_path, testing=False)
+        live_client = live_app.test_client()
+        no_tok = live_client.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
+        self.assertEqual(no_tok.status_code, 403)
+
+        bad_tok = live_client.post(
+            "/login",
+            data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD, "csrf_token": "bogus"},
+        )
+        self.assertEqual(bad_tok.status_code, 403)
+
+        login_html = live_client.get("/login").get_data(as_text=True)
+        m = re.search(r'name="csrf_token"\s+value="([^"]+)"', login_html)
+        self.assertIsNotNone(m)
+        ok_resp = live_client.post(
+            "/login",
+            data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD, "csrf_token": m.group(1)},
+        )
+        self.assertEqual(ok_resp.status_code, 302)

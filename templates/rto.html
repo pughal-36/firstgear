@@ -34,6 +34,7 @@
             {% set st_err = field_errors if st_active else {} %}
             {% set sel_stg = fh.val(st_fd, 'stage') %}
             <form method="post" action="{{ url_for('staff.update_learner_stage_route', learner_id=l.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <select name="stage" class="form-select form-select-sm{{ fh.invalid_cls(st_err, 'stage') }}" style="width: 135px;">
                 {% for st in l.allowed_next %}
                 <option value="{{ st }}"{% if sel_stg == st %} selected{% endif %}>{{ st }}</option>
@@ -65,6 +66,7 @@
         {% set ch_fd = form_data if active_form == 'challan' else {} %}
         {% set ch_err = field_errors if active_form == 'challan' else {} %}
         <form method="post" action="{{ url_for('owner.record_challan_route') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-2">
             <label for="vehicle_id" class="form-label small mb-1">Vehicle</label>
             {% set sel_cv = fh.val(ch_fd, 'vehicle_id') %}

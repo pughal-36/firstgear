@@ -55,6 +55,7 @@
         {{ fh.form_alerts(error, file_notice) }}
 
         <form id="signature-form" method="post" action="{{ url_for('auth.register_page') }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="row g-2 mb-2">
             <div class="col-md-6">
               <label for="name" class="form-label small mb-1">Full Name</label>

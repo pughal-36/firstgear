@@ -90,6 +90,7 @@
         <div class="card-header fw-semibold">Mark Lunch Block (60 min)</div>
         <div class="card-body">
           <form method="post" action="{{ url_for('instructor.add_calendar_block_route') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="instructor_id" value="{{ selected_instructor.id }}">
             <input type="hidden" name="block_date" value="{{ fh.val(form_data, 'block_date', day_data.date) }}">
             <input type="hidden" name="block_type" value="lunch">
@@ -112,6 +113,7 @@
               <strong>{{ b.block_type|title }}</strong>: {{ b.start_time }}–{{ b.end_time }}
             </span>
             <form method="post" action="{{ url_for('instructor.delete_calendar_block_route', block_id=b.id) }}" class="m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
             </form>
           </li>

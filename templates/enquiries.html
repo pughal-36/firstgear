@@ -12,6 +12,7 @@
     {% set add_fd = form_data if active_form == 'enquiry_add' else {} %}
     {% set add_err = field_errors if active_form == 'enquiry_add' else {} %}
     <form method="post" action="{{ url_for('staff.enquiries_page') }}" class="row g-2 align-items-start">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="col-md-3">
         <label for="name" class="form-label small mb-1">Name</label>
         <input type="text" id="name" name="name" class="form-control form-control-sm{{ fh.invalid_cls(add_err, 'name') }}" value="{{ fh.val(add_fd, 'name') }}" required>
@@ -86,6 +87,7 @@
             {% set st_err = field_errors if st_active else {} %}
             {% set cur_st = fh.val(st_fd, 'status', e.status) %}
             <form method="post" action="{{ url_for('staff.update_enquiry_status_route', enquiry_id=e.id) }}" class="d-flex gap-1 m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <select name="status" class="form-select form-select-sm{{ fh.invalid_cls(st_err, 'status') }}" style="width: 120px;">
                 {% for st in statuses %}
                 <option value="{{ st }}"{% if st == cur_st %} selected{% endif %}>{{ st }}</option>
@@ -101,6 +103,7 @@
             {% set tr_fd = form_data if tr_active else {} %}
             {% set tr_err = field_errors if tr_active else {} %}
             <form method="post" action="{{ url_for('staff.book_enquiry_trial_route', enquiry_id=e.id) }}" class="d-flex flex-wrap gap-1 m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <select name="course_id" class="form-select form-select-sm{{ fh.invalid_cls(tr_err, 'course_id') }}" style="width: 115px;">
                 {% set tr_c = fh.val(tr_fd, 'course_id') %}
                 {% for c in courses %}

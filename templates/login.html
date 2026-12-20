@@ -14,6 +14,7 @@
         {{ fh.form_alerts(error, file_notice) }}
 
         <form method="post" action="{{ url_for('auth.login') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-3">
             <label for="phone" class="form-label">Phone</label>
             <input type="text" class="form-control{{ fh.invalid_cls(field_errors, 'phone') }}" id="phone" name="phone" value="{{ fh.val(form_data, 'phone') }}" required autofocus>
@@ -45,6 +46,7 @@
             } %}
             {% for role in demo_roles %}
             <form method="post" action="{{ url_for('auth.demo_login', role=role) }}" class="m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="btn btn-outline-secondary btn-sm w-100">
                 Sign in as {{ labels.get(role, role) }}
               </button>

@@ -78,6 +78,7 @@
       <div class="card-header fw-semibold">Request Assessment</div>
       <div class="card-body">
         <form method="post" action="{{ url_for('instructor.assessments_page') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-2">
             <label for="lesson_id" class="form-label small mb-1">Lesson (optional)</label>
             {% set sel_al = fh.val(form_data, 'lesson_id') %}

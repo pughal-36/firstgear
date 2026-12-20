@@ -12,6 +12,7 @@
       <div class="card-header fw-semibold">Record Receipt</div>
       <div class="card-body">
         <form method="post" action="{{ url_for('staff.record_payment_route') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-2">
             <label for="learner_id" class="form-label small mb-1">Learner</label>
             {% set sel_l = fh.val(form_data, 'learner_id') %}

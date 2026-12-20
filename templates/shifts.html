@@ -13,6 +13,7 @@
       <div class="card-header fw-semibold">Assign Shift</div>
       <div class="card-body">
         <form method="post" action="{{ url_for('instructor.shifts_page') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-2">
             <label for="instructor_id" class="form-label small mb-1">Instructor</label>
             {% set sel_si = fh.val(form_data, 'instructor_id') %}

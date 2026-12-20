@@ -40,6 +40,7 @@
           <td>
             {% set p_fd = form_data if active_form == ('papers_' ~ v.id) else {} %}
             <form method="post" action="{{ url_for('owner.update_vehicle_papers_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="date" name="insurance_expiry" value="{{ fh.val(p_fd, 'insurance_expiry', v.insurance_expiry or '') }}" class="form-control form-control-sm" style="width: 135px;" title="Insurance expiry">
               <input type="date" name="next_service_date" value="{{ fh.val(p_fd, 'next_service_date', v.next_service_date or '') }}" class="form-control form-control-sm" style="width: 135px;" title="Next service date">
               <button type="submit" class="btn btn-outline-primary btn-sm">Save</button>
@@ -56,6 +57,7 @@
             {% set b_err = field_errors if b_active else {} %}
             {% set sel_reason = fh.val(b_fd, 'reason', 'breakdown') %}
             <form method="post" action="{{ url_for('owner.vehicle_maintenance_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <select name="reason" class="form-select form-select-sm" style="width: 145px;">
                 {% for r_key, r_label in maintenance_reasons %}
                 <option value="{{ r_key }}"{% if sel_reason == r_key %} selected{% endif %}>{{ r_label }}</option>
@@ -69,6 +71,7 @@
             {{ fh.field_error(b_err, 'vehicle_id') }}
             {% else %}
             <form method="post" action="{{ url_for('owner.vehicle_activate_route', vehicle_id=v.id) }}" class="m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="btn btn-outline-success btn-sm">Set Active</button>
             </form>
             {% endif %}

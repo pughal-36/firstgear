@@ -17,10 +17,12 @@ _infer_error_field = utils.infer_error_field
 _render_form_error = utils.render_form_error
 
 
-def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_dir=None, uploads_dir=None, clock=None):
+def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_dir=None, uploads_dir=None, clock=None, csrf_enabled=None):
     """Create and configure the FirstGear Flask application."""
     app = Flask(__name__)
     app.config["SECRET_KEY"] = config.SECRET_KEY
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["ONLINE_PAYMENTS_ENABLED"] = config.ONLINE_PAYMENTS_ENABLED
     app.config["GST_RATE"] = config.GST_RATE
     app.config["DEMO_LOGINS_ENABLED"] = (
@@ -34,9 +36,27 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     app.config["DEMO_CLOCK_ISO"] = None
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_BYTES
     app.config["TESTING"] = testing
+    app.config["CSRF_ENABLED"] = (not testing) if csrf_enabled is None else bool(csrf_enabled)
 
     app.jinja_env.filters["rupees"] = rules.rupees
     app.jinja_env.globals["rupees"] = rules.rupees
+    app.jinja_env.globals["csrf_token"] = utils.get_csrf_token
+
+    @app.before_request
+    def verify_csrf():
+        if not app.config.get("CSRF_ENABLED"):
+            return None
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            submitted = (
+                request.form.get("csrf_token")
+                or request.headers.get("X-CSRF-Token")
+                or (request.get_json(silent=True).get("csrf_token") if request.is_json and isinstance(request.get_json(silent=True), dict) else None)
+            )
+            if not utils.validate_csrf_token(submitted):
+                if request.is_json:
+                    return jsonify({"ok": False, "error": "Invalid or missing CSRF token"}), 403
+                return render_template("error.html", code=403, message="Invalid or missing CSRF token."), 403
+        return None
 
     @app.context_processor
     def inject_nav():

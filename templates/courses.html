@@ -33,6 +33,7 @@
           <td>
             {% set c_fd = form_data if active_form == ('course_' ~ c.id) else {} %}
             <form method="post" action="{{ url_for('owner.courses_page') }}" class="d-flex gap-1 align-items-center m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="course_id" value="{{ c.id }}">
               <input type="number" step="0.01" min="0" name="fee_rupees" class="form-control form-control-sm" style="width: 110px;"
                      value="{{ fh.val(c_fd, 'fee_rupees', '%.2f'|format(c.fee_paise / 100)) }}" required>

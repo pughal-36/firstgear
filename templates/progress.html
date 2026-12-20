@@ -55,6 +55,7 @@
           <td>
             {% if les.status == 'booked' %}
             <form method="post" action="{{ url_for('instructor.complete_lesson_route', lesson_id=les.id) }}" class="m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="btn btn-outline-success btn-sm">Mark Completed</button>
             </form>
             {% elif les.status == 'completed' %}
@@ -62,6 +63,7 @@
             {% set nt_fd = form_data if nt_active else {} %}
             {% set nt_err = field_errors if nt_active else {} %}
             <form method="post" action="{{ url_for('instructor.save_skill_notes_route', lesson_id=les.id) }}" class="m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <div class="d-flex gap-1 mb-1">
                 <input type="text" name="skill_notes" class="form-control form-control-sm{{ fh.invalid_cls(nt_err, 'skill_notes') }}" value="{{ fh.val(nt_fd, 'skill_notes', les.skill_notes or '') }}" placeholder="Add skill notes...">
                 <button type="submit" class="btn btn-primary btn-sm">Save</button>

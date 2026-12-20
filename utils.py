@@ -1,4 +1,5 @@
 """Shared identifiers, password hashing, auth decorators, and SSR form helpers."""
+import hmac
 import secrets
 from datetime import date, datetime
 from functools import wraps
@@ -90,13 +91,33 @@ def get_payload():
     return request.form, None
 
 
+def get_csrf_token():
+    """Return the per-session CSRF token, creating one if absent."""
+    tok = session.get("_csrf_token")
+    if not tok:
+        tok = secrets.token_hex(32)
+        session["_csrf_token"] = tok
+    return tok
+
+
+def validate_csrf_token(submitted):
+    """Verify submitted CSRF token against session token in constant time."""
+    expected = session.get("_csrf_token")
+    if not expected or not submitted:
+        return False
+    return hmac.compare_digest(str(expected), str(submitted))
+
+
 def form_dict(data):
-    """Convert MultiDict/dict into a flat string dict for template re-rendering."""
+    """Convert MultiDict/dict into a flat string dict for template re-rendering (never echoing passwords)."""
     if data is None:
         return {}
-    if hasattr(data, "to_dict"):
-        return data.to_dict(flat=True)
-    return {k: ("" if v is None else str(v)) for k, v in data.items()}
+    raw = data.to_dict(flat=True) if hasattr(data, "to_dict") else dict(data.items())
+    return {
+        k: ("" if v is None else str(v))
+        for k, v in raw.items()
+        if k not in ("password", "csrf_token")
+    }
 
 
 def safe_int(data, key, label=None):
