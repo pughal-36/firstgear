@@ -38,13 +38,17 @@
             {% endif %}
           </td>
           <td>
-            {% set p_fd = form_data if active_form == ('papers_' ~ v.id) else {} %}
+            {% set p_active = (active_form == ('papers_' ~ v.id)) %}
+            {% set p_fd = form_data if p_active else {} %}
+            {% set p_err = field_errors if p_active else {} %}
             <form method="post" action="{{ url_for('owner.update_vehicle_papers_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="date" name="insurance_expiry" value="{{ fh.val(p_fd, 'insurance_expiry', v.insurance_expiry or '') }}" class="form-control form-control-sm" style="width: 135px;" title="Insurance expiry">
-              <input type="date" name="next_service_date" value="{{ fh.val(p_fd, 'next_service_date', v.next_service_date or '') }}" class="form-control form-control-sm" style="width: 135px;" title="Next service date">
+              <input type="date" name="insurance_expiry" value="{{ fh.val(p_fd, 'insurance_expiry', v.insurance_expiry or '') }}" class="form-control form-control-sm{{ fh.invalid_cls(p_err, 'insurance_expiry') }}" style="width: 135px;" title="Insurance expiry">
+              <input type="date" name="next_service_date" value="{{ fh.val(p_fd, 'next_service_date', v.next_service_date or '') }}" class="form-control form-control-sm{{ fh.invalid_cls(p_err, 'next_service_date') }}" style="width: 135px;" title="Next service date">
               <button type="submit" class="btn btn-outline-primary btn-sm">Save</button>
             </form>
+            {{ fh.field_error(p_err, 'insurance_expiry') }}
+            {{ fh.field_error(p_err, 'next_service_date') }}
             <div class="small text-muted">
               {% if v.insurance_days_left is not none %}Ins: {{ v.insurance_days_left }}d{% else %}Ins: OPEN{% endif %} ·
               {% if v.service_days_left is not none %}Svc: {{ v.service_days_left }}d{% else %}Svc: OPEN{% endif %}
@@ -58,17 +62,20 @@
             {% set sel_reason = fh.val(b_fd, 'reason', 'breakdown') %}
             <form method="post" action="{{ url_for('owner.vehicle_maintenance_route', vehicle_id=v.id) }}" class="d-flex flex-wrap gap-1 align-items-center m-0">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <select name="reason" class="form-select form-select-sm" style="width: 145px;">
+              <select name="reason" class="form-select form-select-sm{{ fh.invalid_cls(b_err, 'reason') }}" style="width: 145px;">
                 {% for r_key, r_label in maintenance_reasons %}
                 <option value="{{ r_key }}"{% if sel_reason == r_key %} selected{% endif %}>{{ r_label }}</option>
                 {% endfor %}
               </select>
-              <input type="date" name="incident_date" value="{{ fh.val(b_fd, 'incident_date', today) }}" class="form-control form-control-sm" style="width: 130px;" required>
-              <input type="time" name="incident_time" value="{{ fh.val(b_fd, 'incident_time', '07:00') }}" class="form-control form-control-sm" style="width: 90px;" required>
+              <input type="date" name="incident_date" value="{{ fh.val(b_fd, 'incident_date', today) }}" class="form-control form-control-sm{{ fh.invalid_cls(b_err, 'incident_date') }}" style="width: 130px;" required>
+              <input type="time" name="incident_time" value="{{ fh.val(b_fd, 'incident_time', '07:00') }}" class="form-control form-control-sm{{ fh.invalid_cls(b_err, 'incident_time') }}" style="width: 90px;" required>
               <input type="text" name="notes" placeholder="Notes" value="{{ fh.val(b_fd, 'notes') }}" class="form-control form-control-sm" style="width: 110px;">
               <button type="submit" class="btn btn-danger btn-sm">Set Maintenance</button>
             </form>
             {{ fh.field_error(b_err, 'vehicle_id') }}
+            {{ fh.field_error(b_err, 'reason') }}
+            {{ fh.field_error(b_err, 'incident_date') }}
+            {{ fh.field_error(b_err, 'incident_time') }}
             {% else %}
             <form method="post" action="{{ url_for('owner.vehicle_activate_route', vehicle_id=v.id) }}" class="m-0">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

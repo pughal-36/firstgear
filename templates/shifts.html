@@ -26,15 +26,17 @@
           </div>
           <div class="mb-2">
             <label for="shift_date" class="form-label small mb-1">Date</label>
-            <input type="date" id="shift_date" name="shift_date" value="{{ fh.val(form_data, 'shift_date', today) }}" class="form-control form-control-sm" required>
+            <input type="date" id="shift_date" name="shift_date" value="{{ fh.val(form_data, 'shift_date', today) }}" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'date') }}" required>
+            {{ fh.field_error(field_errors, 'date') }}
           </div>
           <div class="mb-3">
             <label for="shift" class="form-label small mb-1">Shift Window</label>
             {% set sel_sw = fh.val(form_data, 'shift', 'morning') %}
-            <select id="shift" name="shift" class="form-select form-select-sm">
+            <select id="shift" name="shift" class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'shift') }}">
               <option value="morning"{% if sel_sw == 'morning' %} selected{% endif %}>Morning (06:00–13:00)</option>
               <option value="evening"{% if sel_sw == 'evening' %} selected{% endif %}>Evening (13:00–20:00)</option>
             </select>
+            {{ fh.field_error(field_errors, 'shift') }}
           </div>
           <button type="submit" class="btn btn-primary btn-sm w-100">Assign Shift</button>
         </form>

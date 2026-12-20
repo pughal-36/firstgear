@@ -126,6 +126,11 @@
               <input type="time" name="start_time" value="{{ fh.val(tr_fd, 'start_time', '08:00') }}" step="900" class="form-control form-control-sm{{ fh.invalid_cls(tr_err, 'start_time') }}" style="width: 90px;" required>
               <button type="submit" class="btn btn-outline-primary btn-sm">Trial</button>
             </form>
+            {{ fh.field_error(tr_err, 'course_id') }}
+            {{ fh.field_error(tr_err, 'instructor_id') }}
+            {{ fh.field_error(tr_err, 'vehicle_id') }}
+            {{ fh.field_error(tr_err, 'date') }}
+            {{ fh.field_error(tr_err, 'start_time') }}
             {% else %}
             <span class="small text-muted">Enrolled</span>
             {% endif %}

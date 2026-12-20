@@ -2607,8 +2607,11 @@ def register_applicant(
 
         ll_num = (ll_number or "").strip() or None
         ll_date = (ll_issue_date or "").strip() or None
-        if has_ll_flag and (not ll_num or not ll_date):
-            return {"ok": False, "status": 400, "error": "LL number and issue date are required when you have an existing LL"}
+        if has_ll_flag:
+            if not ll_num:
+                return {"ok": False, "status": 400, "error": "LL number and issue date are required when you have an existing LL"}
+            if not ll_date:
+                return {"ok": False, "status": 400, "error": "LL issue date is required when you have an existing LL"}
 
         req_docs, req_sig, req_consent = required_registration_items(selected_course["name"])
         doc_labels = {"id_proof": "ID proof", "address_proof": "address proof", "photo": "photo"}

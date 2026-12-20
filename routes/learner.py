@@ -258,7 +258,9 @@ def learner_book_own_lesson():
     try:
         learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
         if learner_id is None:
-            return jsonify({"ok": False, "error": "Learner profile not found"}), 404
+            if utils.wants_json():
+                return jsonify({"ok": False, "error": "Learner profile not found"}), 404
+            return render_template("error.html", code=404, message="Learner profile not found."), 404
         try:
             instructor_id = utils.safe_int(data, "instructor_id", "instructor")
             vehicle_id = utils.safe_int(data, "vehicle_id", "vehicle")
@@ -348,6 +350,7 @@ def move_lesson_route(lesson_id):
                 res["error"],
                 error_field="start_time",
                 status=400,
+                active_form=f"move_{lesson_id}",
                 **bookings_context(conn),
             )
     finally:
@@ -369,9 +372,13 @@ def cancel_lesson_route(lesson_id):
         if g.current_user["role"] == "learner":
             lesson = conn.execute("SELECT learner_id FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
             if lesson is None:
-                return jsonify({"ok": False, "error": "Lesson not found"}), 404
+                if utils.wants_json():
+                    return jsonify({"ok": False, "error": "Lesson not found"}), 404
+                return render_template("error.html", code=404, message="Lesson not found."), 404
             if lesson["learner_id"] != own_id:
-                return jsonify({"ok": False, "error": "Forbidden"}), 403
+                if utils.wants_json():
+                    return jsonify({"ok": False, "error": "Forbidden"}), 403
+                return render_template("error.html", code=403, message="Forbidden."), 403
         res = rules.cancel_lesson(conn, actor_id=g.current_user["id"], lesson_id=lesson_id, clock=utils.get_clock())
         if not res["ok"]:
             if utils.wants_json():
@@ -389,6 +396,7 @@ def cancel_lesson_route(lesson_id):
                 request.form,
                 res["error"],
                 status=400,
+                active_form=f"cancel_{lesson_id}",
                 **bookings_context(conn),
             )
     finally:

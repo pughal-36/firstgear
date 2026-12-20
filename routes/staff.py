@@ -623,7 +623,7 @@ def link_guardian_route():
                 "enrol.html",
                 data,
                 res["error"],
-                error_field="parent_user_id",
+                error_field="learner_id" if "learner" in res["error"].lower() else "parent_user_id",
                 status=400,
                 active_form="guardian",
                 **enrol_context(conn),
@@ -678,8 +678,14 @@ def bookings_page():
                 data,
                 res["error"],
                 status=400,
-                active_form="manual_booking",
-                **bookings_context(conn, selected_date=data.get("lesson_date") or rules.today_ist(utils.get_clock())),
+                active_form=(f"quick_{data.get('slot_idx')}" if data.get("slot_idx") is not None else "manual_booking"),
+                **bookings_context(
+                    conn,
+                    selected_date=data.get("lesson_date") or rules.today_ist(utils.get_clock()),
+                    req_course=data.get("course_id"),
+                    female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes", "on"),
+                    req_vehicle_type=data.get("vehicle_type"),
+                ),
             )
 
         ctx = bookings_context(
@@ -710,7 +716,9 @@ def create_lesson():
             if g.current_user["role"] == "learner":
                 own_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
                 if learner_id != own_id:
-                    return jsonify({"ok": False, "error": "Forbidden"}), 403
+                    if utils.wants_json():
+                        return jsonify({"ok": False, "error": "Forbidden"}), 403
+                    return render_template("error.html", code=403, message="Forbidden."), 403
             instructor_id = utils.safe_int(data, "instructor_id", "instructor")
             vehicle_id = utils.safe_int(data, "vehicle_id", "vehicle")
         except ValueError as exc:
@@ -749,8 +757,14 @@ def create_lesson():
                 data,
                 res["error"],
                 status=400,
-                active_form="manual_booking",
-                **bookings_context(conn, selected_date=data.get("lesson_date") or rules.today_ist(utils.get_clock())),
+                active_form=(f"quick_{data.get('slot_idx')}" if data.get("slot_idx") is not None else "manual_booking"),
+                **bookings_context(
+                    conn,
+                    selected_date=data.get("lesson_date") or rules.today_ist(utils.get_clock()),
+                    req_course=data.get("course_id"),
+                    female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes", "on"),
+                    req_vehicle_type=data.get("vehicle_type"),
+                ),
             )
     finally:
         conn.close()
@@ -770,7 +784,7 @@ def record_payment_route():
             if payload_err is not None:
                 return payload_err
 
-            def _read_paise(paise_key, rupee_key, default_zero=True):
+            def _read_paise(paise_key, rupee_key, err_label, default_zero=True):
                 if paise_key in data and data.get(paise_key) not in (None, ""):
                     raw = data[paise_key]
                     if isinstance(raw, (bool, float)):
@@ -782,18 +796,28 @@ def record_payment_route():
                 if raw_r in (None, ""):
                     if default_zero:
                         return 0
-                    raise ValueError(f"{rupee_key} is required")
-                return rules.to_paise(raw_r)
+                    raise ValueError(f"Invalid {err_label} amount")
+                try:
+                    return rules.to_paise(raw_r)
+                except Exception as exc:
+                    raise ValueError(f"Invalid {err_label} amount") from exc
 
             try:
                 learner_id = utils.safe_int(data, "learner_id", "learner")
-                school_paise = _read_paise("school_fee_paise", "school_fee", default_zero=True)
-                govt_paise = _read_paise("govt_rto_fee_paise", "govt_rto_fee", default_zero=True)
-                paid_paise = _read_paise("amount_paid_paise", "amount_paid", default_zero=False)
+                school_paise = _read_paise("school_fee_paise", "school_fee", "school fee", default_zero=True)
+                govt_paise = _read_paise("govt_rto_fee_paise", "govt_rto_fee", "govt RTO fee", default_zero=True)
+                paid_paise = _read_paise("amount_paid_paise", "amount_paid", "amount paid", default_zero=False)
             except Exception as exc:
                 if utils.wants_json():
                     return jsonify({"ok": False, "status": 400, "error": str(exc)}), 400
-                return utils.render_form_error("payments_manage.html", data, str(exc), status=400, **payments_context(conn))
+                return utils.render_form_error(
+                    "payments_manage.html",
+                    data,
+                    str(exc),
+                    error_field=utils.infer_error_field(str(exc)) or "amount_paid",
+                    status=400,
+                    **payments_context(conn),
+                )
 
             res = rules.record_payment(
                 conn,
@@ -867,7 +891,7 @@ def update_learner_stage_route(learner_id):
                 "rto.html",
                 data,
                 res["error"],
-                error_field="stage",
+                error_field=utils.infer_error_field(res["error"]) or "stage",
                 status=400,
                 active_form=f"stage_{learner_id}",
                 **rto_context(conn),

@@ -587,3 +587,87 @@ class TestStage3AHardening(unittest.TestCase):
         self.assertEqual(bad_login.status_code, 401)
         good_login = helpers.login_as(self.client, "9000088776", password=gen_pw)
         self.assertEqual(good_login.status_code, 302)
+
+    def test_item12_form_error_fixes_p5_07_to_p5_09(self):
+        # P5-07: missing course_id for learner -> 400; has_existing_ll=yes keeps ll-fields visible and separates ll_issue_date error
+        r_no_course = self.client.post(
+            "/register",
+            data={"name": "No Course", "phone": "9000055111", "password": "pw", "role": "learner", "course_id": ""},
+        )
+        self.assertEqual(r_no_course.status_code, 400)
+        self.assertIn("Please select a course", r_no_course.get_data(as_text=True))
+
+        conn = db.get_db(self.db_path)
+        try:
+            car_cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+        finally:
+            conn.close()
+        r_ll = self.client.post(
+            "/register",
+            data={
+                "name": "LL Check",
+                "phone": "9000055112",
+                "password": "pw",
+                "role": "learner",
+                "course_id": str(car_cid),
+                "has_existing_ll": "yes",
+                "ll_number": "MH12-TEMP-01",
+                "ll_issue_date": "",
+            },
+        )
+        self.assertEqual(r_ll.status_code, 400)
+        ll_html = r_ll.get_data(as_text=True)
+        self.assertNotIn("ll-fields d-none", ll_html)
+        self.assertIn("MH12-TEMP-01", ll_html)
+        sig_js = (Path(__file__).resolve().parent.parent / "static" / "js" / "signature.js").read_text(encoding="utf-8")
+        self.assertIn("has_existing_ll", sig_js)
+
+        # P5-08: courses blank/bad decimal, payments bad decimal without ConversionSyntax, RTO duplicate LL error_field
+        helpers.login_as(self.client, "OPEN-OWNER-1")
+        bad_course = self.client.post(
+            "/courses",
+            data={"course_id": str(car_cid), "fee_rupees": "", "extra_rupees": "450"},
+        )
+        self.assertEqual(bad_course.status_code, 400)
+        self.assertNotIn("ConversionSyntax", bad_course.get_data(as_text=True))
+        self.assertIn("is-invalid", bad_course.get_data(as_text=True))
+
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        bad_pay = self.client.post(
+            "/payments",
+            data={
+                "learner_id": str(self.learner1_id),
+                "school_fee": "abc",
+                "govt_rto_fee": "0",
+                "amount_paid": "100",
+                "method": "cash",
+                "paid_date": "2026-12-19",
+            },
+        )
+        self.assertEqual(bad_pay.status_code, 400)
+        pay_html = bad_pay.get_data(as_text=True)
+        self.assertNotIn("ConversionSyntax", pay_html)
+        self.assertIn('name="school_fee"', pay_html)
+
+        # P5-09: HTML POST to /lessons for another learner returns HTML 403, not JSON
+        helpers.login_as(self.client, "OPEN-OWNER-1")
+        # Create a learner login via enrol to test learner HTML 403
+        self.client.post(
+            "/enrol",
+            data={"name": "HTML Forbidden Test", "phone": "9000055999", "course_id": str(car_cid), "password": "pw1"},
+        )
+        self.client.post("/logout")
+        helpers.login_as(self.client, "9000055999", password="pw1")
+        html_403 = self.client.post(
+            "/lessons",
+            data={
+                "learner_id": str(self.learner1_id),
+                "instructor_id": str(self.inst_id),
+                "vehicle_id": str(self.car1_id),
+                "lesson_date": "2026-12-26",
+                "start_time": "08:00",
+            },
+            headers={"Accept": "text/html"},
+        )
+        self.assertEqual(html_403.status_code, 403)
+        self.assertNotEqual(html_403.mimetype, "application/json")

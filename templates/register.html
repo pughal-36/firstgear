@@ -151,14 +151,16 @@
                 <option value="yes"{% if fh.val(form_data, 'has_existing_ll') == 'yes' %} selected{% endif %}>Yes</option>
               </select>
             </div>
-            <div class="col-md-4 ll-fields d-none">
+            {% set show_ll = (fh.val(form_data, 'has_existing_ll', 'no') == 'yes') %}
+            <div class="col-md-4 ll-fields{% if not show_ll %} d-none{% endif %}">
               <label for="ll_number" class="form-label small mb-1">LL Number</label>
               <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'll_number') }}" id="ll_number" name="ll_number" value="{{ fh.val(form_data, 'll_number') }}">
               {{ fh.field_error(field_errors, 'll_number') }}
             </div>
-            <div class="col-md-4 ll-fields d-none">
+            <div class="col-md-4 ll-fields{% if not show_ll %} d-none{% endif %}">
               <label for="ll_issue_date" class="form-label small mb-1">LL Issue Date</label>
-              <input type="date" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'll_number') }}" id="ll_issue_date" name="ll_issue_date" value="{{ fh.val(form_data, 'll_issue_date') }}">
+              <input type="date" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'll_issue_date') }}" id="ll_issue_date" name="ll_issue_date" value="{{ fh.val(form_data, 'll_issue_date') }}">
+              {{ fh.field_error(field_errors, 'll_issue_date') }}
             </div>
           </div>
 

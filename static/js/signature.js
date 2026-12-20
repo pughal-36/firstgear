@@ -1,6 +1,19 @@
 (function () {
   "use strict";
 
+  var llSelect = document.getElementById("has_existing_ll");
+  if (llSelect) {
+    function syncLlFields() {
+      var show = llSelect.value === "yes";
+      var fields = document.querySelectorAll(".ll-fields");
+      for (var i = 0; i < fields.length; i++) {
+        fields[i].classList.toggle("d-none", !show);
+      }
+    }
+    llSelect.addEventListener("change", syncLlFields);
+    syncLlFields();
+  }
+
   var canvas = document.getElementById("signature-canvas");
   if (!canvas) {
     return;

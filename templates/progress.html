@@ -74,7 +74,7 @@
                 {% set rkey = 'rating_' ~ (skill|replace(' ', '_')) %}
                 {% set saved_r = les.ratings.get(skill)|string if (les.ratings and les.ratings.get(skill) is not none) else '' %}
                 {% set cur_val = fh.val(nt_fd, rkey, saved_r) %}
-                <select name="{{ rkey }}" class="form-select form-select-sm" style="width: auto;" title="{{ skill }}">
+                <select name="{{ rkey }}" class="form-select form-select-sm{{ fh.invalid_cls(nt_err, 'ratings') }}" style="width: auto;" title="{{ skill }}">
                   <option value="">{{ skill }} (-)</option>
                   {% for n in range(1, 6) %}
                   <option value="{{ n }}"{% if cur_val == (n|string) %} selected{% endif %}>{{ skill }}: {{ n }}</option>
@@ -82,6 +82,7 @@
                 </select>
                 {% endfor %}
               </div>
+              {{ fh.field_error(nt_err, 'ratings') }}
             </form>
             {% else %}
             <span class="small text-muted">—</span>

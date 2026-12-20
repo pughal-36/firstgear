@@ -40,11 +40,14 @@
                 <option value="{{ st }}"{% if sel_stg == st %} selected{% endif %}>{{ st }}</option>
                 {% endfor %}
               </select>
-              <input type="text" name="ll_number" placeholder="LL No" value="{{ fh.val(st_fd, 'll_number', l.ll_number or '') }}" class="form-control form-control-sm" style="width: 100px;">
-              <input type="date" name="ll_issue_date" value="{{ fh.val(st_fd, 'll_issue_date', l.ll_issue_date or '') }}" class="form-control form-control-sm" style="width: 130px;">
+              <input type="text" name="ll_number" placeholder="LL No" value="{{ fh.val(st_fd, 'll_number', l.ll_number or '') }}" class="form-control form-control-sm{{ fh.invalid_cls(st_err, 'll_number') }}" style="width: 100px;">
+              <input type="date" name="ll_issue_date" value="{{ fh.val(st_fd, 'll_issue_date', l.ll_issue_date or '') }}" class="form-control form-control-sm{{ fh.invalid_cls(st_err, 'll_issue_date') }}" style="width: 130px;">
               <button type="submit" class="btn btn-primary btn-sm">Update</button>
             </form>
             {{ fh.field_error(st_err, 'stage') }}
+            {{ fh.field_error(st_err, 'll_number') }}
+            {{ fh.field_error(st_err, 'll_issue_date') }}
+            {{ fh.field_error(st_err, 'test_date') }}
             {% else %}
             <span class="small text-success">Complete</span>
             {% endif %}
@@ -80,11 +83,13 @@
           <div class="row g-2 mb-2">
             <div class="col-6">
               <label for="challan_date" class="form-label small mb-1">Date</label>
-              <input type="date" id="challan_date" name="challan_date" value="{{ fh.val(ch_fd, 'challan_date', today) }}" class="form-control form-control-sm" required>
+              <input type="date" id="challan_date" name="challan_date" value="{{ fh.val(ch_fd, 'challan_date', today) }}" class="form-control form-control-sm{{ fh.invalid_cls(ch_err, 'challan_date') }}" required>
+              {{ fh.field_error(ch_err, 'challan_date') }}
             </div>
             <div class="col-6">
               <label for="challan_time" class="form-label small mb-1">Time</label>
-              <input type="time" id="challan_time" name="challan_time" value="{{ fh.val(ch_fd, 'challan_time', '07:15') }}" class="form-control form-control-sm" required>
+              <input type="time" id="challan_time" name="challan_time" value="{{ fh.val(ch_fd, 'challan_time', '07:15') }}" class="form-control form-control-sm{{ fh.invalid_cls(ch_err, 'challan_time') }}" required>
+              {{ fh.field_error(ch_err, 'challan_time') }}
             </div>
           </div>
           <div class="mb-3">

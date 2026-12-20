@@ -74,6 +74,7 @@ def _handle_vehicle_maintenance(vehicle_id):
                 "vehicles.html",
                 data,
                 res["error"],
+                error_field=utils.infer_error_field(res["error"]) or "vehicle_id",
                 status=400,
                 active_form=f"maintenance_{vehicle_id}",
                 **vehicles_context(conn, rules.today_ist(utils.get_clock())),
@@ -175,12 +176,21 @@ def courses_page():
                 return payload_err
             try:
                 course_id = utils.safe_int(data, "course_id", "course")
-                fee_paise = rules.to_paise(data.get("fee_rupees"))
-                extra_paise = (
-                    rules.to_paise(data.get("extra_rupees"))
-                    if (data.get("extra_rupees") or "").strip()
-                    else None
-                )
+                raw_fee = (str(data.get("fee_rupees") or "")).strip()
+                if not raw_fee:
+                    raise ValueError("Course fee is required")
+                try:
+                    fee_paise = rules.to_paise(raw_fee)
+                except Exception as exc:
+                    raise ValueError("Invalid course fee") from exc
+                raw_extra = (str(data.get("extra_rupees") or "")).strip()
+                if raw_extra:
+                    try:
+                        extra_paise = rules.to_paise(raw_extra)
+                    except Exception as exc:
+                        raise ValueError("Invalid extra lesson fee") from exc
+                else:
+                    extra_paise = None
             except Exception as exc:
                 res = {"ok": False, "status": 400, "error": str(exc)}
             else:
@@ -202,6 +212,7 @@ def courses_page():
                 "courses.html",
                 data,
                 res["error"],
+                error_field=utils.infer_error_field(res["error"]) or "fee_rupees",
                 status=400,
                 active_form=f"course_{data.get('course_id', '')}",
                 user=g.current_user,
@@ -249,6 +260,7 @@ def update_vehicle_papers_route(vehicle_id):
                 "vehicles.html",
                 data,
                 res["error"],
+                error_field=utils.infer_error_field(res["error"]) or "insurance_expiry",
                 status=400,
                 active_form=f"papers_{vehicle_id}",
                 **vehicles_context(conn),

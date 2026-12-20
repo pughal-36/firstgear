@@ -156,8 +156,12 @@ def safe_query_month(raw_value, fallback):
 def infer_error_field(message):
     """Best-effort mapping from a validation error message to the offending field name."""
     msg = (message or "").lower()
-    if "ll number" in msg or "issue date" in msg:
+    if "ll number" in msg:
         return "ll_number"
+    if "issue date" in msg:
+        return "ll_issue_date"
+    if "test date" in msg:
+        return "test_date"
     if "phone" in msg:
         return "phone"
     if "password" in msg:
@@ -178,6 +182,10 @@ def infer_error_field(message):
         return "docs_verified"
     if "hourly rate" in msg:
         return "hourly_rate"
+    if "extra" in msg and ("fee" in msg or "rate" in msg):
+        return "extra_rupees"
+    if "course fee" in msg:
+        return "fee_rupees"
     if "course" in msg:
         return "course_id"
     if "source" in msg:
@@ -185,17 +193,37 @@ def infer_error_field(message):
     if "interest" in msg:
         return "interest"
     if "rating" in msg or "skill" in msg:
-        return "skill_notes"
+        return "ratings" if ("rating" in msg or "unknown skill" in msg) else "skill_notes"
     if "stage" in msg:
         return "stage"
+    if "school fee" in msg or "school_fee" in msg:
+        return "school_fee"
+    if "rto fee" in msg or "govt_rto_fee" in msg:
+        return "govt_rto_fee"
     if "amount" in msg or "paise" in msg or "fee" in msg:
         return "amount_paid"
     if "instructor" in msg:
         return "instructor_id"
+    if "reason" in msg:
+        return "reason"
     if "vehicle" in msg or "backup" in msg or "maintenance" in msg:
         return "vehicle_id"
-    if "06:00 to 20:00" in msg or "shift" in msg or "blocked" in msg or "booked" in msg or "start_time" in msg or "end_time" in msg:
+    if "06:00 to 20:00" in msg or "07:00 to 16:30" in msg or "blocked" in msg or "booked" in msg or "start_time" in msg or "end_time" in msg:
         return "start_time"
+    if "incident time" in msg:
+        return "incident_time"
+    if "incident date" in msg:
+        return "incident_date"
+    if "insurance expiry" in msg:
+        return "insurance_expiry"
+    if "next service" in msg:
+        return "next_service_date"
+    if "challan time" in msg:
+        return "challan_time"
+    if "challan date" in msg:
+        return "challan_date"
+    if "shift" in msg:
+        return "shift"
     if "file" in msg or "pdf" in msg:
         return "file"
     if "date" in msg or "time" in msg:

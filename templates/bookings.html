@@ -101,8 +101,8 @@
     <div class="card shadow-sm">
       <div class="card-header fw-semibold">Manual Booking</div>
       <div class="card-body">
-        {% set bk_fd = form_data if active_form in (None, 'manual_booking') else {} %}
-        {% set bk_err = field_errors if active_form in (None, 'manual_booking') else {} %}
+        {% set bk_fd = form_data if active_form == 'manual_booking' else {} %}
+        {% set bk_err = field_errors if active_form == 'manual_booking' else {} %}
         <form method="post" action="{{ url_for('staff.bookings_page') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-2">
@@ -182,19 +182,26 @@
               <td class="small">{{ s.instructor_name }} ({{ s.instructor_gender or '-' }})</td>
               <td class="small">{{ s.vehicle_label }}</td>
               <td>
+                {% set q_active = (active_form == ('quick_' ~ loop.index0)) %}
+                {% set q_fd = form_data if q_active else {} %}
+                {% set q_err = field_errors if q_active else {} %}
+                {% set sel_ql = fh.val(q_fd, 'learner_id') %}
                 <form method="post" action="{{ url_for('staff.bookings_page') }}" class="d-flex gap-1 m-0">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="slot_idx" value="{{ loop.index0 }}">
                   <input type="hidden" name="instructor_id" value="{{ s.instructor_id }}">
                   <input type="hidden" name="vehicle_id" value="{{ s.vehicle_id }}">
                   <input type="hidden" name="lesson_date" value="{{ s.lesson_date }}">
                   <input type="hidden" name="start_time" value="{{ s.start_time }}">
-                  <select name="learner_id" class="form-select form-select-sm" style="width: 130px;">
+                  <select name="learner_id" class="form-select form-select-sm{{ fh.invalid_cls(q_err, 'learner_id') }}" style="width: 130px;">
                     {% for l in learners %}
-                    <option value="{{ l.id }}">{{ l.name }}</option>
+                    <option value="{{ l.id }}"{% if sel_ql == (l.id|string) %} selected{% endif %}>{{ l.name }}</option>
                     {% endfor %}
                   </select>
                   <button type="submit" class="btn btn-outline-success btn-sm">Book</button>
                 </form>
+                {{ fh.field_error(q_err, 'learner_id') }}
+                {{ fh.field_error(q_err, 'start_time') }}
               </td>
             </tr>
             {% else %}

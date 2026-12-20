@@ -140,6 +140,14 @@ def register_page():
         def _truthy(val):
             return str(val or "").strip().lower() in ("1", "true", "yes", "on")
 
+        if role == "learner" and "course_id" in data and not (str(data.get("course_id") or "")).strip():
+            err = "Please select a course."
+            if utils.wants_json():
+                return jsonify({"ok": False, "status": 400, "error": err}), 400
+            return utils.render_form_error(
+                "register.html", data, err, error_field="course_id", status=400, has_files=True, courses=courses
+            )
+
         res = rules.register_applicant(
             conn,
             name=data.get("name"),

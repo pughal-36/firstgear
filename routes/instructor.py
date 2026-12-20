@@ -324,7 +324,11 @@ def save_skill_notes_route(lesson_id):
                 "progress.html",
                 data,
                 res["error"],
-                error_field="skill_notes",
+                error_field=(
+                    "ratings"
+                    if ("rating" in res["error"].lower() or "skill" in res["error"].lower())
+                    else "skill_notes"
+                ),
                 status=400,
                 active_form=f"notes_{lesson_id}",
                 **ctx,
@@ -350,7 +354,9 @@ def assessments_page():
         try:
             lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
             if lid is None:
-                return jsonify({"ok": False, "error": "Learner profile not found"}), 404
+                if utils.wants_json():
+                    return jsonify({"ok": False, "error": "Learner profile not found"}), 404
+                return render_template("error.html", code=404, message="Learner profile not found."), 404
             try:
                 raw_les = data.get("lesson_id")
                 lesson_id = utils.safe_int(data, "lesson_id", "lesson") if raw_les else None

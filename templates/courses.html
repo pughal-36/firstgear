@@ -32,15 +32,18 @@
           <td class="small text-end">{{ c.extra_lesson_rate_paise|rupees }}</td>
           <td>
             {% set c_fd = form_data if active_form == ('course_' ~ c.id) else {} %}
+            {% set c_err = field_errors if active_form == ('course_' ~ c.id) else {} %}
             <form method="post" action="{{ url_for('owner.courses_page') }}" class="d-flex gap-1 align-items-center m-0">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="course_id" value="{{ c.id }}">
-              <input type="number" step="0.01" min="0" name="fee_rupees" class="form-control form-control-sm" style="width: 110px;"
+              <input type="number" step="0.01" min="0" name="fee_rupees" class="form-control form-control-sm{{ fh.invalid_cls(c_err, 'fee_rupees') }}" style="width: 110px;"
                      value="{{ fh.val(c_fd, 'fee_rupees', '%.2f'|format(c.fee_paise / 100)) }}" required>
-              <input type="number" step="0.01" min="0" name="extra_rupees" class="form-control form-control-sm" style="width: 95px;"
+              <input type="number" step="0.01" min="0" name="extra_rupees" class="form-control form-control-sm{{ fh.invalid_cls(c_err, 'extra_rupees') }}" style="width: 95px;"
                      value="{{ fh.val(c_fd, 'extra_rupees', '%.2f'|format(c.extra_lesson_rate_paise / 100)) }}" required>
               <button type="submit" class="btn btn-outline-primary btn-sm">Save</button>
             </form>
+            {{ fh.field_error(c_err, 'fee_rupees') }}
+            {{ fh.field_error(c_err, 'extra_rupees') }}
           </td>
         </tr>
         {% endfor %}
