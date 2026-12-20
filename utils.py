@@ -37,6 +37,11 @@ def generate_learner_code(conn):
     raise RuntimeError("No available 4-digit learner_code values remain")
 
 
+def generate_access_code():
+    """Generate a 6-digit numeric string access_code using secrets."""
+    return f"{secrets.randbelow(1000000):06d}"
+
+
 def generate_application_no(conn, year=None):
     """Generate a unique application number like APP-2026-0001."""
     target_year = int(year) if year is not None else _today_year_ist()
@@ -292,7 +297,7 @@ def role_required(*allowed_roles):
                             "SELECT status FROM instructors WHERE user_id = ?",
                             (user_id,),
                         ).fetchone()
-                        inst_inactive = inst_row is None or inst_row["status"] != "active"
+                        inst_inactive = inst_row is not None and inst_row["status"] != "active"
             finally:
                 conn.close()
 

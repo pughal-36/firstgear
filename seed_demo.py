@@ -43,14 +43,15 @@ def _add_roster(conn, password_hash):
             conn.execute(
                 """
                 INSERT INTO learners (
-                    user_id, learner_code, application_no, course_id, stage, prefer_female_instructor,
+                    user_id, learner_code, access_code, application_no, course_id, stage, prefer_female_instructor,
                     total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
                     uid,
                     utils.generate_learner_code(conn),
+                    utils.generate_access_code(),
                     utils.generate_application_no(conn),
                     cid,
                     stage,
@@ -123,14 +124,15 @@ def seed_demo_db(db_path=None):
                 conn.execute(
                     """
                     INSERT INTO learners (
-                        user_id, learner_code, application_no, course_id, stage, prefer_female_instructor,
+                        user_id, learner_code, access_code, application_no, course_id, stage, prefer_female_instructor,
                         total_lessons, remaining_lessons, has_existing_ll, assigned_instructor_id
                     )
-                    VALUES (?, ?, ?, ?, 'enrolled', 0, ?, ?, 0, ?)
+                    VALUES (?, ?, ?, ?, ?, 'enrolled', 0, ?, ?, 0, ?)
                     """,
                     (
                         uid,
                         utils.generate_learner_code(conn),
+                        utils.generate_access_code(),
                         utils.generate_application_no(conn),
                         course_ids[c_name],
                         count,

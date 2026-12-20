@@ -729,13 +729,14 @@ def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_t
         match_status = "multiple"
         flagged = True
 
+    db_match_status = "unmatched" if match_status == "no match" else match_status
     try:
         cursor = conn.execute(
             """
-            INSERT INTO challans (vehicle_id, challan_date, challan_time, amount_paise, matched_lesson_id)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO challans (vehicle_id, challan_date, challan_time, amount_paise, matched_lesson_id, match_status)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (vehicle_id, challan_date, challan_time, amt_val, matched_lesson_id),
+            (vehicle_id, challan_date, challan_time, amt_val, matched_lesson_id, db_match_status),
         )
         challan_id = cursor.lastrowid
         log_activity(
@@ -1711,14 +1712,15 @@ def book_trial_from_enquiry(
                 l_cur = conn.execute(
                     """
                     INSERT INTO learners (
-                        user_id, learner_code, application_no, course_id, stage,
+                        user_id, learner_code, access_code, application_no, course_id, stage,
                         prefer_female_instructor, total_lessons, remaining_lessons
                     )
-                    VALUES (?, ?, ?, ?, 'enrolled', ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, ?)
                     """,
                     (
                         u_cur.lastrowid,
                         utils.generate_learner_code(conn),
+                        utils.generate_access_code(),
                         utils.generate_application_no(conn, year=today_ist(clock)[:4]),
                         course_id,
                         1 if prefer_female_only else 0,
@@ -1832,14 +1834,15 @@ def enrol_learner(
             l_cur = conn.execute(
                 """
                 INSERT INTO learners (
-                    user_id, learner_code, application_no, course_id, stage,
+                    user_id, learner_code, access_code, application_no, course_id, stage,
                     prefer_female_instructor, total_lessons, remaining_lessons
                 )
-                VALUES (?, ?, ?, ?, 'enrolled', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, ?)
                 """,
                 (
                     u_cur.lastrowid,
                     utils.generate_learner_code(conn),
+                    utils.generate_access_code(),
                     utils.generate_application_no(conn, year=today_ist(clock)[:4]),
                     course_id,
                     pref_flag,
@@ -2664,17 +2667,18 @@ def register_applicant(
             l_cur = conn.execute(
                 """
                 INSERT INTO learners (
-                    user_id, learner_code, application_no, course_id, stage, prefer_female_instructor,
+                    user_id, learner_code, access_code, application_no, course_id, stage, prefer_female_instructor,
                     total_lessons, remaining_lessons, ll_number, ll_issue_date,
                     pickup_address, guardian_name, guardian_phone,
                     preferred_vehicle_type, preferred_time_window, has_existing_ll,
                     consent_accepted, consent_accepted_at, enrolment_locked
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
                     utils.generate_learner_code(conn),
+                    utils.generate_access_code(),
                     utils.generate_application_no(conn, year=today_ist(clock)[:4]),
                     selected_course["id"],
                     stage,
