@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from pathlib import Path
 
 from werkzeug.security import generate_password_hash
@@ -146,14 +147,42 @@ def _seed_base_users(conn, password_hash):
     return user_by_phone
 
 
-def _seed_vehicles(conn):
+# Fictional demo fleet with confirmed Indian vehicle models and demo MH12 FG plates (D-68, D-75).
+DEMO_FLEET = [
+    # 12 cars
+    ("Maruti Suzuki Swift", "car", "MH12 FG 0001", 850000),
+    ("Maruti Suzuki Alto K10", "car", "MH12 FG 0002", 650000),
+    ("Maruti Suzuki WagonR", "car", "MH12 FG 0003", 700000),
+    ("Maruti Suzuki Baleno", "car", "MH12 FG 0004", 900000),
+    ("Maruti Suzuki Dzire", "car", "MH12 FG 0005", 880000),
+    ("Maruti Suzuki Celerio", "car", "MH12 FG 0006", 680000),
+    ("Hyundai Grand i10 Nios", "car", "MH12 FG 0007", 780000),
+    ("Hyundai i20", "car", "MH12 FG 0008", 920000),
+    ("Hyundai Aura", "car", "MH12 FG 0009", 820000),
+    ("Tata Tiago", "car", "MH12 FG 0010", 720000),
+    ("Tata Punch", "car", "MH12 FG 0011", 860000),
+    ("Tata Altroz", "car", "MH12 FG 0012", 950000),
+    # 2 gearless scooters
+    ("Honda Activa", "scooter_gearless", "MH12 FG 0013", 180000),
+    ("TVS Jupiter", "scooter_gearless", "MH12 FG 0014", 175000),
+    # 4 geared bikes under 150 cc
+    ("Hero Passion Pro", "bike_geared", "MH12 FG 0015", 160000),
+    ("Hero Splendor Plus", "bike_geared", "MH12 FG 0016", 150000),
+    ("Bajaj Platina", "bike_geared", "MH12 FG 0017", 155000),
+    ("TVS Star City Plus", "bike_geared", "MH12 FG 0018", 165000),
+]
+
+
+def _seed_vehicles(conn, owner_id):
+    demo_dt = date.fromisoformat(config.DEMO_DATE)
+    now_str = rules.now_ist().replace(microsecond=0).isoformat()
     vehicles = []
-    for i in range(1, 13):
-        vehicles.append((f"Car {i:02d}", "car", f"OPEN-CAR-{i:02d}", "active", None, None))
-    for i in range(1, 3):
-        vehicles.append((f"Scooter {i:02d}", "scooter_gearless", f"OPEN-SCOOTER-{i:02d}", "active", None, None))
-    for i in range(1, 5):
-        vehicles.append((f"Bike {i:02d}", "bike_geared", f"OPEN-BIKE-{i:02d}", "active", None, None))
+    for idx, (label, vtype, plate, _premium) in enumerate(DEMO_FLEET, start=1):
+        # Keep staggered annual renewal dates; mark vehicle #3 due soon for reminders demo
+        ins_start = (demo_dt - timedelta(days=355 if idx == 3 else 180 - (idx * 5))).isoformat()
+        ins_renewal = (date.fromisoformat(ins_start) + timedelta(days=365)).isoformat()
+        next_svc = (demo_dt + timedelta(days=7 if idx == 7 else 30 + (idx * 3))).isoformat()
+        vehicles.append((label, vtype, plate, "active", ins_renewal, next_svc))
 
     conn.executemany(
         """
@@ -161,6 +190,78 @@ def _seed_vehicles(conn):
         VALUES (?, ?, ?, ?, ?, ?)
         """,
         vehicles,
+    )
+
+    veh_rows = conn.execute("SELECT id, label, vehicle_type, reg_no, insurance_expiry FROM vehicles ORDER BY id").fetchall()
+    premium_by_plate = {plate: prem for _label, _vtype, plate, prem in DEMO_FLEET}
+    providers = ("Demo Bharatiya General", "Demo Sahyadri Assurance", "Demo Deccan Insurance")
+    expense_cats = ("Servicing", "Washing & Care", "Tyre & Brakes")
+
+    policies = []
+    fuel_logs = []
+    expenses = []
+    for idx, v in enumerate(veh_rows, start=1):
+        renewal_str = v["insurance_expiry"]
+        start_str = (date.fromisoformat(renewal_str) - timedelta(days=365)).isoformat()
+        policies.append(
+            (
+                v["id"],
+                providers[(idx - 1) % len(providers)],
+                f"DEMO-POL-FG-{idx:04d}",
+                start_str,
+                renewal_str,
+                premium_by_plate[v["reg_no"]],
+                owner_id,
+                now_str,
+            )
+        )
+        is_car = v["vehicle_type"] == "car"
+        base_odo = 12000 + idx * 1100 if is_car else 4500 + idx * 350
+        for f_off, litres, amt in ((21, "20.0" if is_car else "4.5", 210000 if is_car else 48000), (7, "18.5" if is_car else "4.0", 195000 if is_car else 42000)):
+            fuel_logs.append(
+                (
+                    v["id"],
+                    (demo_dt - timedelta(days=f_off)).isoformat(),
+                    litres,
+                    amt,
+                    base_odo + (300 if f_off == 7 else 0),
+                    owner_id,
+                    now_str,
+                )
+            )
+        expenses.append(
+            (
+                v["id"],
+                (demo_dt - timedelta(days=14 + idx)).isoformat(),
+                expense_cats[(idx - 1) % len(expense_cats)],
+                120000 if is_car else 45000,
+                "Routine demo maintenance entry",
+                owner_id,
+                now_str,
+            )
+        )
+
+    conn.executemany(
+        """
+        INSERT INTO insurance_policies (
+            vehicle_id, provider, policy_no, start_date, renewal_date, premium_paise, recorded_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        policies,
+    )
+    conn.executemany(
+        """
+        INSERT INTO vehicle_fuel_log (vehicle_id, log_date, litres, amount_paise, odometer, recorded_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        fuel_logs,
+    )
+    conn.executemany(
+        """
+        INSERT INTO vehicle_expenses (vehicle_id, expense_date, category, amount_paise, note, recorded_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        expenses,
     )
 
 
@@ -181,7 +282,7 @@ def seed_db(db_path=None):
         course_ids = _seed_courses(conn)
         _seed_lesson_plans(conn, course_ids)
         user_by_phone = _seed_base_users(conn, password_hash)
-        _seed_vehicles(conn)
+        _seed_vehicles(conn, user_by_phone[DEMO_OWNER[1]])
         conn.execute(
             "INSERT INTO activity_logs (actor_id, action, details, created_at) VALUES (?, ?, ?, ?)",
             (

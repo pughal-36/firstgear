@@ -153,6 +153,48 @@ class TestSetupAndSeed(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_req_veh_02_vehicle_types_and_fleet_composition(self):
+        import sqlite3
+
+        seed.seed_db(self.db_path)
+        conn = db.get_db(self.db_path)
+        try:
+            vehicles = conn.execute("SELECT * FROM vehicles ORDER BY id").fetchall()
+            self.assertEqual(len(vehicles), 18)
+
+            counts = {"car": 0, "scooter_gearless": 0, "bike_geared": 0}
+            plates = set()
+            expected_plates = {f"MH12 FG {i:04d}" for i in range(1, 19)}
+            for v in vehicles:
+                counts[v["vehicle_type"]] += 1
+                self.assertNotIn("OPEN", v["label"])
+                self.assertNotIn("OPEN", v["reg_no"])
+                plates.add(v["reg_no"])
+                pols = conn.execute(
+                    "SELECT * FROM insurance_policies WHERE vehicle_id = ?", (v["id"],)
+                ).fetchall()
+                self.assertGreaterEqual(len(pols), 1, f"Missing policy for {v['label']}")
+                self.assertGreater(pols[0]["renewal_date"], pols[0]["start_date"])
+                self.assertGreater(pols[0]["premium_paise"], 0)
+                fuel_cnt = conn.execute(
+                    "SELECT COUNT(*) FROM vehicle_fuel_log WHERE vehicle_id = ?", (v["id"],)
+                ).fetchone()[0]
+                exp_cnt = conn.execute(
+                    "SELECT COUNT(*) FROM vehicle_expenses WHERE vehicle_id = ?", (v["id"],)
+                ).fetchone()[0]
+                self.assertGreaterEqual(fuel_cnt, 1, f"Missing fuel log for {v['label']}")
+                self.assertGreaterEqual(exp_cnt, 1, f"Missing expense log for {v['label']}")
+
+            self.assertEqual(counts, {"car": 12, "scooter_gearless": 2, "bike_geared": 4})
+            self.assertEqual(plates, expected_plates)
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO vehicles (label, vehicle_type, reg_no, status) VALUES ('Bad', 'truck', 'MH12 FG 9999', 'active')"
+                )
+        finally:
+            conn.close()
+
     def _read_counts(self):
         conn = db.get_db(self.db_path)
         try:
