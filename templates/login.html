@@ -29,8 +29,29 @@
 
         <div class="text-center mt-3">
           <a href="{{ url_for('auth.register_page') }}" class="small text-decoration-none d-block mb-1">New learner or parent? Register here</a>
-          <a href="{{ url_for('parent.track_progress') }}" class="small text-decoration-none">Parent / Guardian: Track Your Progress</a>
         </div>
+
+        <hr class="my-4">
+        <section aria-label="Parent progress lookup">
+          <h2 class="h6 text-muted text-center mb-3">Parent / Guardian Progress Lookup</h2>
+          {% set pl_fd = form_data if active_form == 'parent_lookup' else {} %}
+          {% set pl_err = field_errors if active_form == 'parent_lookup' else {} %}
+          <form method="post" action="{{ url_for('parent.parent_lookup') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <label for="learner_code" class="form-label small mb-1">Learner Code (4 digits)</label>
+                <input type="text" class="form-control form-control-sm{{ fh.invalid_cls(pl_err, 'learner_code') }}" id="learner_code" name="learner_code" maxlength="4" pattern="[0-9]{4}" value="{{ fh.val(pl_fd, 'learner_code') }}" required>
+              </div>
+              <div class="col-6">
+                <label for="access_code" class="form-label small mb-1">Access Code (6 digits)</label>
+                <input type="password" class="form-control form-control-sm" id="access_code" name="access_code" maxlength="6" pattern="[0-9]{6}" required>
+              </div>
+            </div>
+            {{ fh.field_error(pl_err, 'learner_code') }}
+            <button type="submit" class="btn btn-outline-primary btn-sm w-100">View Progress</button>
+          </form>
+        </section>
 
         {% if demo_logins_enabled %}
         <hr class="my-4">

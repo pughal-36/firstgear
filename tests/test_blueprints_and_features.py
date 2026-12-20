@@ -32,19 +32,19 @@ class TestBlueprintsAndNewFeatures(unittest.TestCase):
             self.assertIn("src=", tag.lower())
         return html
 
-    def test_parent_public_track_progress_hides_pii_and_notes(self):
+    def test_parent_public_track_removed_and_lookup_requires_access_code(self):
         conn = db.get_db(self.db_path)
         try:
             row = conn.execute(
                 """
-                SELECT l.id, l.learner_code, l.application_no, u.phone
+                SELECT l.id, l.learner_code, l.access_code, l.application_no, u.phone
                 FROM learners l
                 JOIN users u ON u.id = l.user_id
                 WHERE u.phone = 'OPEN-LEARNER-01'
                 """
             ).fetchone()
             conn.execute(
-                "UPDATE learners SET pickup_address = 'SECRET PICKUP 999', test_date = '2027-01-20' WHERE id = ?",
+                "UPDATE learners SET pickup_address = 'SECRET PICKUP 999' WHERE id = ?",
                 (row["id"],),
             )
             les = conn.execute(
@@ -57,44 +57,34 @@ class TestBlueprintsAndNewFeatures(unittest.TestCase):
                 conn,
                 inst_id,
                 les["id"],
-                "INTERNAL SKILL NOTE SECRET",
+                "Practice clutch release",
                 ratings={"steering": 5, "brake": 4},
             )
         finally:
             conn.close()
 
-        # Public landing page (no login required)
-        landing = self.client.get("/track")
-        self.assertEqual(landing.status_code, 200)
-        self._assert_offline_and_no_inline_js(landing)
+        # Legacy /track route removed (404)
+        self.assertEqual(self.client.get("/track").status_code, 404)
 
-        # GET lookup with valid 4-digit code
-        resp = self.client.get(f"/track?learner_code={row['learner_code']}")
+        # Parent lookup with learner_code + access_code -> 200 read-only projection without PII
+        resp = self.client.post(
+            "/parent-lookup",
+            data={"learner_code": row["learner_code"], "access_code": row["access_code"]},
+        )
         self.assertEqual(resp.status_code, 200)
         html = self._assert_offline_and_no_inline_js(resp)
-        self.assertIn("Learner 01 (OPEN)", html)
-        self.assertIn(row["application_no"], html)
-        self.assertIn("2027-01-20", html)
+        self.assertIn("Learner", html)
+        self.assertIn("Car Learner", html)
+        self.assertIn("Practice clutch release", html)
         self.assertIn("steering: 5/5", html)
         self.assertIn("brake: 4/5", html)
-        # Sensitive fields MUST NOT be exposed on public tracker
         self.assertNotIn("OPEN-LEARNER-01", html)
         self.assertNotIn("SECRET PICKUP 999", html)
-        self.assertNotIn("INTERNAL SKILL NOTE SECRET", html)
 
-        # POST lookup also works
-        post_resp = self.client.post("/track", data={"learner_code": row["learner_code"]})
-        self.assertEqual(post_resp.status_code, 200)
-        self.assertIn(row["application_no"], post_resp.get_data(as_text=True))
-
-        # Invalid format -> 400 with sticky value
-        bad = self.client.get("/track?learner_code=12")
+        # Bad input returns generic error 400 with sticky learner_code
+        bad = self.client.post("/parent-lookup", data={"learner_code": "12", "access_code": "000000"})
         self.assertEqual(bad.status_code, 400)
         self.assertIn('value="12"', bad.get_data(as_text=True))
-
-        # Unknown 4-digit code -> 404
-        miss = self.client.post("/track", data={"learner_code": "0000"})
-        self.assertEqual(miss.status_code, 404)
 
     def test_booking_search_bar_matches_name_phone_code_and_application_no(self):
         conn = db.get_db(self.db_path)

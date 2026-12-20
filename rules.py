@@ -1,4 +1,5 @@
 import base64
+import hmac
 import random
 import re
 import secrets
@@ -3624,66 +3625,147 @@ def search_learners(conn, query=""):
     return [dict(r) for r in rows]
 
 
-def get_public_learner_progress(conn, learner_code, today=None):
-    """Return ONLY safe progress fields for a 4-digit learner_code (no phone, address, or internal notes)."""
-    code = (learner_code or "").strip()
-    if len(code) != 4 or not code.isdigit():
-        return {"ok": False, "status": 400, "error": "Please enter a valid 4-digit learner code."}
+PARENT_LOOKUP_GENERIC_ERROR = "We could not match those details. Please check your learner code and access code."
+PARENT_LOOKUP_MAX_FAILURES = 5
+PARENT_LOOKUP_LOCK_MINUTES = 15
 
-    row = conn.execute(
-        """
-        SELECT l.id, l.learner_code, l.application_no, l.stage,
-               l.total_lessons, l.remaining_lessons, l.test_date, l.ll_issue_date,
-               u.name AS learner_name, c.name AS course_name
-        FROM learners l
-        JOIN users u ON u.id = l.user_id
-        JOIN courses c ON c.id = l.course_id
-        WHERE l.learner_code = ? AND u.approval_status = 'approved'
-        """,
-        (code,),
-    ).fetchone()
-    if row is None:
-        return {"ok": False, "status": 404, "error": "No approved learner found for that 4-digit code."}
 
-    recent_rows = conn.execute(
+def lookup_parent_progress(conn, learner_code, access_code, clock=None):
+    """Read-only parent lookup by 4-digit learner_code + 6-digit access_code with 15-min lockout (D-66)."""
+    l_code = (learner_code or "").strip()
+    a_code = (access_code or "").strip()
+    now_dt = now_ist(clock)
+    now_iso = now_dt.replace(microsecond=0).isoformat()
+
+    is_4digit = bool(re.fullmatch(r"\d{4}", l_code))
+    is_6digit = bool(re.fullmatch(r"\d{6}", a_code))
+
+    attempt = None
+    if is_4digit:
+        attempt = conn.execute(
+            "SELECT learner_code, failed_count, locked_until FROM parent_lookup_attempts WHERE learner_code = ?",
+            (l_code,),
+        ).fetchone()
+        if attempt is not None and attempt["locked_until"]:
+            locked_dt = datetime.fromisoformat(attempt["locked_until"])
+            if locked_dt.tzinfo is None:
+                locked_dt = locked_dt.replace(tzinfo=IST)
+            if now_dt < locked_dt:
+                return {"ok": False, "status": 400, "locked": True, "error": PARENT_LOOKUP_GENERIC_ERROR}
+
+    row = None
+    if is_4digit and is_6digit:
+        row = conn.execute(
+            """
+            SELECT l.id, l.learner_code, l.access_code, l.course_id, l.stage,
+                   l.total_lessons, l.remaining_lessons,
+                   u.name AS learner_name, u.approval_status, c.name AS course_name
+            FROM learners l
+            JOIN users u ON u.id = l.user_id
+            JOIN courses c ON c.id = l.course_id
+            WHERE l.learner_code = ? AND u.approval_status = 'approved'
+            """,
+            (l_code,),
+        ).fetchone()
+
+    matched = (
+        is_4digit
+        and is_6digit
+        and row is not None
+        and row["access_code"] is not None
+        and hmac.compare_digest(row["access_code"], a_code)
+    )
+    if not matched:
+        if is_4digit:
+            prev_count = 0
+            if attempt is not None:
+                if attempt["locked_until"]:
+                    locked_dt = datetime.fromisoformat(attempt["locked_until"])
+                    if locked_dt.tzinfo is None:
+                        locked_dt = locked_dt.replace(tzinfo=IST)
+                    if now_dt < locked_dt:
+                        prev_count = attempt["failed_count"]
+                    else:
+                        prev_count = 0
+                else:
+                    prev_count = attempt["failed_count"]
+            new_count = prev_count + 1
+            locked_until = (
+                (now_dt + timedelta(minutes=PARENT_LOOKUP_LOCK_MINUTES)).replace(microsecond=0).isoformat()
+                if new_count >= PARENT_LOOKUP_MAX_FAILURES
+                else None
+            )
+            conn.execute(
+                """
+                INSERT INTO parent_lookup_attempts (learner_code, failed_count, locked_until, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(learner_code) DO UPDATE SET
+                    failed_count = excluded.failed_count,
+                    locked_until = excluded.locked_until,
+                    updated_at = excluded.updated_at
+                """,
+                (l_code, new_count, locked_until, now_iso),
+            )
+            conn.commit()
+        return {"ok": False, "status": 400, "error": PARENT_LOOKUP_GENERIC_ERROR}
+
+    if attempt is not None:
+        conn.execute("DELETE FROM parent_lookup_attempts WHERE learner_code = ?", (l_code,))
+        conn.commit()
+
+    timeline_data = get_learner_timeline(conn, row["id"]) or {"plans": []}
+    timeline = [
+        {
+            "lesson_no": p["lesson_no"],
+            "lesson_type": p["lesson_type"],
+            "title": p["title"],
+            "goals": p["goals"],
+            "timeline_state": p["timeline_state"],
+        }
+        for p in timeline_data["plans"]
+    ]
+
+    lesson_rows = conn.execute(
         """
-        SELECT id, lesson_date, start_time, end_time, lesson_type, status
+        SELECT id, lesson_date, start_time, end_time, lesson_type, status, skill_notes
         FROM lessons
         WHERE learner_id = ?
         ORDER BY lesson_date DESC, start_time DESC, id DESC
-        LIMIT 10
         """,
         (row["id"],),
     ).fetchall()
-    recent_lessons = []
-    for les in recent_rows:
-        item = dict(les)
-        item["ratings"] = get_lesson_ratings(conn, les["id"])
-        recent_lessons.append(item)
+    lessons = []
+    for les in lesson_rows:
+        lessons.append(
+            {
+                "lesson_date": les["lesson_date"],
+                "start_time": les["start_time"],
+                "end_time": les["end_time"],
+                "lesson_type": les["lesson_type"],
+                "status": les["status"],
+                "skill_notes": les["skill_notes"],
+                "ratings": get_lesson_ratings(conn, les["id"]),
+            }
+        )
 
     completed_count = conn.execute(
         "SELECT COUNT(*) FROM lessons WHERE learner_id = ? AND status = 'completed'",
         (row["id"],),
     ).fetchone()[0]
+    first_name = (row["learner_name"] or "").strip().split()[0] if (row["learner_name"] or "").strip() else ""
 
-    ref_today = today or today_ist()
-    eligible_date = ll_test_eligible_date(row["ll_issue_date"]) if row["ll_issue_date"] else None
     return {
         "ok": True,
         "status": 200,
-        "progress": {
-            "learner_name": row["learner_name"],
-            "learner_code": row["learner_code"],
-            "application_no": row["application_no"],
+        "projection": {
+            "first_name": first_name,
             "course_name": row["course_name"],
             "stage": row["stage"],
             "total_lessons": row["total_lessons"],
             "remaining_lessons": row["remaining_lessons"],
             "completed_count": completed_count,
-            "test_date": row["test_date"],
-            "ll_test_eligible_date": eligible_date,
-            "as_of_date": ref_today,
-            "recent_lessons": recent_lessons,
+            "timeline": timeline,
+            "lessons": lessons,
         },
     }
 

@@ -826,3 +826,110 @@ class TestInstructorLeaveD67(unittest.TestCase):
             self.assertEqual(rej["leave"]["status"], "rejected")
         finally:
             conn.close()
+
+
+class TestParentLookupD66(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_parent_lookup.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_par_01_parent_lookup_and_lockout(self):
+        from datetime import datetime, timedelta
+        from app import create_app
+
+        conn = db.get_db(self.db_path)
+        try:
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+            row = conn.execute(
+                """
+                SELECT l.id, l.learner_code, l.access_code, l.user_id
+                FROM learners l JOIN users u ON u.id = l.user_id
+                WHERE u.phone = 'OPEN-LEARNER-01'
+                """
+            ).fetchone()
+            conn.execute(
+                "UPDATE users SET name = 'Aarav Sharma' WHERE id = ?",
+                (row["user_id"],),
+            )
+            conn.execute(
+                "UPDATE learners SET pickup_address = '99 Secret Colony' WHERE id = ?",
+                (row["id"],),
+            )
+            conn.commit()
+            les = rules.book_lesson(conn, staff_id, row["id"], inst_id, car1, "2026-12-28", "08:00")["lesson"]["id"]
+            rules.complete_lesson(conn, inst_id, les)
+            rules.save_skill_notes(conn, inst_id, les, "Smooth clutch control", ratings={"steering": 5, "clutch": 4})
+            rules.record_payment(conn, staff_id, row["id"], 118000, 0, 118000, "cash", "2026-12-28")
+        finally:
+            conn.close()
+
+        app = create_app(db_path=self.db_path, testing=True)
+        client = app.test_client()
+
+        # Login page has parent lookup form with learner_code and access_code; /track is removed (404)
+        login_html = client.get("/login").get_data(as_text=True)
+        self.assertIn('name="learner_code"', login_html)
+        self.assertIn('name="access_code"', login_html)
+        self.assertEqual(client.get("/track").status_code, 404)
+
+        # Valid lookup returns 200 with first name, course, timeline, notes, ratings, and NO PII/payments
+        ok_resp = client.post(
+            "/parent-lookup",
+            data={"learner_code": row["learner_code"], "access_code": row["access_code"]},
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        ok_html = ok_resp.get_data(as_text=True)
+        self.assertIn("Aarav", ok_html)
+        self.assertNotIn("Aarav Sharma", ok_html)
+        self.assertIn("Car Learner", ok_html)
+        self.assertIn("Smooth clutch control", ok_html)
+        self.assertIn("steering: 5/5", ok_html)
+        self.assertNotIn("OPEN-LEARNER-01", ok_html)
+        self.assertNotIn("99 Secret Colony", ok_html)
+        self.assertNotIn("1180.00", ok_html)
+
+        # Wrong access code, unknown learner code, and locked code return exact same generic error
+        bad_code = client.post("/parent-lookup", data={"learner_code": "0000", "access_code": "123456"})
+        self.assertEqual(bad_code.status_code, 400)
+        err_unknown = bad_code.get_data(as_text=True)
+
+        # 5 wrong attempts at 10:00 lock the learner_code for 15 minutes using the clock helper
+        base_dt = datetime(2026, 12, 28, 10, 0, 0, tzinfo=rules.IST)
+        app.config["CLOCK"] = lambda: base_dt
+        errors = []
+        for _ in range(5):
+            r = client.post(
+                "/parent-lookup",
+                data={"learner_code": row["learner_code"], "access_code": "000000"},
+            )
+            self.assertEqual(r.status_code, 400)
+            errors.append(r.get_data(as_text=True))
+
+        # Generic error wording matches between unknown code and wrong access code
+        self.assertIn(rules.PARENT_LOOKUP_GENERIC_ERROR, err_unknown)
+        for h in errors:
+            self.assertIn(rules.PARENT_LOOKUP_GENERIC_ERROR, h)
+
+        # At 10:14 (14 min later), even the CORRECT access_code is rejected with the same generic error
+        app.config["CLOCK"] = lambda: base_dt + timedelta(minutes=14)
+        locked_resp = client.post(
+            "/parent-lookup",
+            data={"learner_code": row["learner_code"], "access_code": row["access_code"]},
+        )
+        self.assertEqual(locked_resp.status_code, 400)
+        self.assertIn(rules.PARENT_LOOKUP_GENERIC_ERROR, locked_resp.get_data(as_text=True))
+
+        # At 10:15 (15 min later), lock expires and correct access_code succeeds
+        app.config["CLOCK"] = lambda: base_dt + timedelta(minutes=15)
+        unlocked_resp = client.post(
+            "/parent-lookup",
+            data={"learner_code": row["learner_code"], "access_code": row["access_code"]},
+        )
+        self.assertEqual(unlocked_resp.status_code, 200)
+        self.assertIn("Aarav", unlocked_resp.get_data(as_text=True))

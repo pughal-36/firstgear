@@ -411,7 +411,6 @@ def get_nav_links(role, demo_clock_enabled=False):
     elif role == "parent":
         links.extend(
             [
-                {"label": "Track Progress", "url": url_for("parent.track_progress")},
                 {"label": "Timeline", "url": url_for("learner.timeline_page")},
                 {"label": "Lessons", "url": url_for("learner.my_lessons_page")},
                 {"label": "Progress", "url": url_for("learner.progress_page")},

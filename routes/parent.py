@@ -1,4 +1,4 @@
-from flask import Blueprint, g, render_template, request
+from flask import Blueprint, current_app, g, jsonify, render_template, request
 
 import rules
 import utils
@@ -6,43 +6,35 @@ import utils
 parent_bp = Blueprint("parent", __name__)
 
 
-@parent_bp.route("/track", methods=["GET", "POST"])
-def track_progress():
-    """Public/parent 'Track Your Progress' lookup by 4-digit learner_code (no phone/address/notes)."""
-    code = ""
-    if request.method == "POST":
-        code = (request.form.get("learner_code") or "").strip()
-    elif "learner_code" in request.args:
-        code = (request.args.get("learner_code") or "").strip()
-
-    if not code and request.method == "GET":
-        return render_template("track.html", user=g.get("current_user"), code="", progress=None), 200
+@parent_bp.route("/parent-lookup", methods=["POST"])
+def parent_lookup():
+    """Read-only parent lookup on login page via learner_code + access_code (D-66, REQ-PAR-01)."""
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
+    l_code = (data.get("learner_code") or "").strip()
+    a_code = (data.get("access_code") or "").strip()
 
     conn = utils.get_conn()
     try:
-        res = rules.get_public_learner_progress(
-            conn,
-            code,
-            today=rules.today_ist(utils.get_clock()),
-        )
+        res = rules.lookup_parent_progress(conn, l_code, a_code, clock=utils.get_clock())
     finally:
         conn.close()
 
     if not res["ok"]:
+        if utils.wants_json():
+            return jsonify({"ok": False, "status": res["status"], "error": res["error"]}), res["status"]
         return utils.render_form_error(
-            "track.html",
-            {"learner_code": code},
+            "login.html",
+            {"learner_code": l_code},
             res["error"],
             error_field="learner_code",
-            status=400 if res["status"] == 400 else 404,
-            user=g.get("current_user"),
-            code=code,
-            progress=None,
+            status=400,
+            active_form="parent_lookup",
+            demo_logins_enabled=current_app.config["DEMO_LOGINS_ENABLED"],
+            demo_roles=list(current_app.config["DEMO_ACCOUNTS"].keys()),
         )
 
-    return render_template(
-        "track.html",
-        user=g.get("current_user"),
-        code=code,
-        progress=res["progress"],
-    ), 200
+    if utils.wants_json():
+        return jsonify(res), 200
+    return render_template("parent_lookup.html", user=g.get("current_user"), data=res["projection"]), 200
