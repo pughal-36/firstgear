@@ -80,6 +80,16 @@ def wants_json():
     return request.is_json or request.accept_mimetypes.best == "application/json"
 
 
+def get_payload():
+    """Return (payload, None) for form or JSON object bodies, or (None, 400 JSON response) on invalid JSON."""
+    if request.is_json:
+        parsed = request.get_json(silent=True)
+        if not isinstance(parsed, dict):
+            return None, (jsonify({"ok": False, "status": 400, "error": "Invalid JSON object payload"}), 400)
+        return parsed, None
+    return request.form, None
+
+
 def form_dict(data):
     """Convert MultiDict/dict into a flat string dict for template re-rendering."""
     if data is None:

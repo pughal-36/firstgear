@@ -249,7 +249,9 @@ def learner_lessons_page(learner_id):
 @learner_bp.route("/my/lessons/book", methods=["POST"])
 @utils.role_required("learner")
 def learner_book_own_lesson():
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         learner_id = rules.get_primary_learner_id_for_user(conn, g.current_user)
@@ -296,7 +298,9 @@ def learner_book_own_lesson():
 def move_lesson_route(lesson_id):
     from routes.staff import bookings_context
 
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         learner_limit = (
@@ -479,7 +483,9 @@ def download_document_file(doc_id):
 @learner_bp.route("/learners/<int:learner_id>/signature", methods=["POST"])
 @utils.role_required("owner", "office_staff", "learner")
 def save_signature_route(learner_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         if not rules.can_access_learner(conn, g.current_user, learner_id, allow_staff=True, allow_instructor=False):

@@ -48,7 +48,9 @@ def vehicles_context(conn, today_str=None):
 
 
 def _handle_vehicle_maintenance(vehicle_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         incident_date = (data.get("incident_date") or "").strip()
@@ -135,7 +137,9 @@ def staff_page():
     conn = utils.get_conn()
     try:
         if request.method == "POST":
-            data = request.get_json(silent=True) if request.is_json else request.form
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
             res = rules.create_staff_account(
                 conn,
                 actor_id=g.current_user["id"],
@@ -166,7 +170,9 @@ def courses_page():
     conn = utils.get_conn()
     try:
         if request.method == "POST":
-            data = request.get_json(silent=True) if request.is_json else request.form
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
             try:
                 course_id = utils.safe_int(data, "course_id", "course")
                 fee_paise = rules.to_paise(data.get("fee_rupees"))
@@ -223,7 +229,9 @@ def vehicles_page():
 @owner_bp.route("/vehicles/<int:vehicle_id>/papers", methods=["POST"])
 @utils.role_required("owner", "office_staff")
 def update_vehicle_papers_route(vehicle_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         res = rules.update_vehicle_papers(
@@ -292,7 +300,9 @@ def vehicle_activate_route(vehicle_id):
 @owner_bp.route("/challans", methods=["POST"])
 @utils.role_required("owner", "office_staff")
 def record_challan_route():
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         try:

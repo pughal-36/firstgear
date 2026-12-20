@@ -113,7 +113,9 @@ def calendar_page():
 @instructor_bp.route("/calendar/blocks", methods=["POST"])
 @utils.role_required("office_staff", "instructor")
 def add_calendar_block_route():
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     try:
         instructor_id = (
             utils.safe_int(data, "instructor_id", "instructor")
@@ -220,7 +222,9 @@ def shifts_page():
         if request.method == "POST":
             if g.current_user["role"] == "instructor":
                 return render_template("error.html", code=403, message="Only office staff or owner can assign shifts."), 403
-            data = request.get_json(silent=True) if request.is_json else request.form
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
             try:
                 instructor_id = utils.safe_int(data, "instructor_id", "instructor")
             except ValueError as exc:
@@ -285,7 +289,9 @@ def complete_lesson_route(lesson_id):
 @instructor_bp.route("/lessons/<int:lesson_id>/notes", methods=["POST"])
 @utils.role_required("owner", "office_staff", "instructor")
 def save_skill_notes_route(lesson_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     ratings = data.get("ratings") if isinstance(data, dict) and "ratings" in data else None
     if ratings is None:
         ratings = {}
@@ -337,7 +343,9 @@ def assessments_page():
     if request.method == "POST":
         if g.current_user["role"] != "learner":
             return render_template("error.html", code=403, message="Only learners request assessments."), 403
-        data = request.get_json(silent=True) if request.is_json else request.form
+        data, payload_err = utils.get_payload()
+        if payload_err is not None:
+            return payload_err
         conn = utils.get_conn()
         try:
             lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
@@ -391,7 +399,9 @@ def assessments_page():
 @instructor_bp.route("/assessments/<int:request_id>/close", methods=["POST"])
 @utils.role_required("office_staff")
 def close_assessment_route(request_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         res = rules.close_assessment_request(

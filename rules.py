@@ -2031,7 +2031,9 @@ def save_skill_notes(conn, actor_id, lesson_id, skill_notes, instructor_id_limit
         return {"ok": False, "status": 409, "error": "Skill notes can be added only after a lesson is completed"}
 
     validated_ratings = {}
-    if ratings:
+    if ratings is not None:
+        if not isinstance(ratings, dict):
+            return {"ok": False, "status": 400, "error": "Ratings must be an object"}
         for skill, val in ratings.items():
             if val in (None, ""):
                 continue

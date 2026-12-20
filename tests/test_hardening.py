@@ -328,3 +328,38 @@ class TestStage3AHardening(unittest.TestCase):
         helpers.login_as(self.client, "OPEN-OWNER-1")
         rto_html = self.client.get("/rto").get_data(as_text=True)
         self.assertIn("Multiple matches", rto_html)
+
+    def test_item6_get_payload_invalid_json_and_ratings_type_check(self):
+        # Empty / malformed / non-dict JSON on POST routes must return 400 JSON, never 500
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        r_empty = self.client.post("/lessons", data="", content_type="application/json")
+        self.assertEqual(r_empty.status_code, 400)
+        r_list = self.client.post("/lessons", json=["not", "a", "dict"])
+        self.assertEqual(r_list.status_code, 400)
+        r_login_list = self.client.post("/login", json=[1, 2, 3])
+        self.assertEqual(r_login_list.status_code, 400)
+
+        # Non-dict ratings in save_skill_notes must return 400, never AttributeError 500
+        conn = db.get_db(self.db_path)
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-25', 'morning')",
+                (self.inst_id,),
+            )
+            lid = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-25", "08:00"
+            )["lesson"]["id"]
+            rules.complete_lesson(conn, self.staff_id, lid)
+            bad_ratings = rules.save_skill_notes(
+                conn, self.staff_id, lid, "Good", ratings=["bad"]
+            )
+            self.assertFalse(bad_ratings["ok"])
+            self.assertEqual(bad_ratings["status"], 400)
+        finally:
+            conn.close()
+
+        r_bad_rat = self.client.post(
+            f"/lessons/{lid}/notes",
+            json={"skill_notes": "Good", "ratings": ["bad"]},
+        )
+        self.assertEqual(r_bad_rat.status_code, 400)

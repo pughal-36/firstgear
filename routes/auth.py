@@ -46,7 +46,9 @@ def login():
             200,
         )
 
-    payload = request.get_json(silent=True) if request.is_json else request.form
+    payload, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     phone = (payload.get("phone") or "").strip()
     password = payload.get("password") or ""
 
@@ -105,7 +107,9 @@ def register_page():
         if request.method == "GET":
             return render_template("register.html", error=None, courses=courses), 200
 
-        data = request.get_json(silent=True) if request.is_json else request.form
+        data, payload_err = utils.get_payload()
+        if payload_err is not None:
+            return payload_err
         role = (data.get("role") or "").strip()
         doc_labels = {"id_proof": "ID proof", "address_proof": "address proof", "photo": "photo"}
         uploaded_docs = {}

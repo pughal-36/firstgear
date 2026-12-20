@@ -330,7 +330,9 @@ def registrations_page():
 @staff_bp.route("/registrations/<int:user_id>/review", methods=["POST"])
 @utils.role_required("office_staff")
 def review_registration_route(user_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
 
     def _truthy(val):
         return str(val or "").strip().lower() in ("1", "true", "yes", "on")
@@ -377,7 +379,9 @@ def review_registration_route(user_id):
 @staff_bp.route("/learners/<int:learner_id>/assign-instructor", methods=["POST"])
 @utils.role_required("office_staff", "owner")
 def assign_instructor_route(learner_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         try:
@@ -427,7 +431,9 @@ def enquiries_page():
     conn = utils.get_conn()
     try:
         if request.method == "POST":
-            data = request.get_json(silent=True) if request.is_json else request.form
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
             res = rules.create_enquiry(
                 conn,
                 actor_id=g.current_user["id"],
@@ -459,7 +465,9 @@ def enquiries_page():
 @staff_bp.route("/enquiries/<int:enquiry_id>/status", methods=["POST"])
 @utils.role_required("owner", "office_staff")
 def update_enquiry_status_route(enquiry_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         res = rules.update_enquiry_status(
@@ -492,7 +500,9 @@ def update_enquiry_status_route(enquiry_id):
 @staff_bp.route("/enquiries/<int:enquiry_id>/trial", methods=["POST"])
 @utils.role_required("owner", "office_staff")
 def book_enquiry_trial_route(enquiry_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         try:
@@ -539,7 +549,9 @@ def enrol_page():
     conn = utils.get_conn()
     try:
         if request.method == "POST":
-            data = request.get_json(silent=True) if request.is_json else request.form
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
             try:
                 course_id = utils.safe_int(data, "course_id", "course")
                 raw_enq = (str(data.get("enquiry_id") or "")).strip()
@@ -580,7 +592,9 @@ def enrol_page():
 @staff_bp.route("/guardians", methods=["POST"])
 @utils.role_required("owner", "office_staff")
 def link_guardian_route():
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         try:
@@ -622,7 +636,9 @@ def bookings_page():
     conn = utils.get_conn()
     try:
         if request.method == "POST":
-            data = request.get_json(silent=True) if request.is_json else request.form
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
             try:
                 learner_id = utils.safe_int(data, "learner_id", "learner")
                 instructor_id = utils.safe_int(data, "instructor_id", "instructor")
@@ -678,7 +694,9 @@ def bookings_page():
 def create_lesson():
     from routes.learner import learner_lessons_context
 
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         try:
@@ -742,7 +760,9 @@ def record_payment_route():
     conn = utils.get_conn()
     try:
         if request.method == "POST":
-            data = request.get_json(silent=True) if request.is_json else request.form
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
 
             def _read_paise(paise_key, rupee_key, default_zero=True):
                 if paise_key in data and data.get(paise_key) not in (None, ""):
@@ -819,7 +839,9 @@ def rto_page():
 @staff_bp.route("/learners/<int:learner_id>/stage", methods=["POST"])
 @utils.role_required("owner", "office_staff")
 def update_learner_stage_route(learner_id):
-    data = request.get_json(silent=True) if request.is_json else request.form
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
     conn = utils.get_conn()
     try:
         res = rules.advance_rto_stage(
@@ -870,7 +892,9 @@ def demo_clock_page():
     if not current_app.config["DEMO_LOGINS_ENABLED"]:
         return render_template("error.html", code=404, message="Demo clock is disabled."), 404
     if request.method == "POST":
-        data = request.get_json(silent=True) if request.is_json else request.form
+        data, payload_err = utils.get_payload()
+        if payload_err is not None:
+            return payload_err
         d_str = (data.get("date") or "").strip()
         t_str = (data.get("time") or "").strip()
         try:
