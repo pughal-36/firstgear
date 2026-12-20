@@ -4013,3 +4013,194 @@ def review_instructor_leave(conn, actor_id, leave_id, decision, clock=None):
         "needs_reschedule": needs_reschedule,
     }
 
+
+def get_office_income_report(conn, date_from=None, date_to=None, method=None):
+    """Read-only office income report with date range, payment method, and daily cash register summary (D-73)."""
+    clean_from = None
+    if date_from not in (None, ""):
+        clean_from, f_err = _validate_iso_date(date_from, "from date")
+        if f_err:
+            return {"ok": False, "status": 400, "error": f_err}
+    clean_to = None
+    if date_to not in (None, ""):
+        clean_to, t_err = _validate_iso_date(date_to, "to date")
+        if t_err:
+            return {"ok": False, "status": 400, "error": t_err}
+    if clean_from and clean_to and clean_to < clean_from:
+        return {"ok": False, "status": 400, "error": "To date cannot be before from date"}
+
+    clean_method = (method or "").strip().lower() or None
+    if clean_method == "all":
+        clean_method = None
+    if clean_method is not None and clean_method not in METHOD_LABELS:
+        return {"ok": False, "status": 400, "error": "Invalid payment method filter"}
+
+    rows = conn.execute(
+        """
+        SELECT p.*, l.learner_code, u.name AS learner_name, c.name AS course_name, ru.name AS recorded_by_name
+        FROM payments p
+        JOIN learners l ON l.id = p.learner_id
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        JOIN users ru ON ru.id = p.recorded_by
+        WHERE (? IS NULL OR p.paid_at >= ?)
+          AND (? IS NULL OR p.paid_at <= ?)
+          AND (? IS NULL OR p.method = ?)
+        ORDER BY p.paid_at DESC, p.id DESC
+        """,
+        (clean_from, clean_from, clean_to, clean_to, clean_method, clean_method),
+    ).fetchall()
+
+    payments = []
+    daily_cash_map = {}
+    total_school = 0
+    total_gst = 0
+    total_govt = 0
+    total_paid = 0
+    cash_count = 0
+    cash_total = 0
+
+    for row in rows:
+        item = dict(row)
+        item["method_label"] = METHOD_LABELS.get(item["method"], item["method"])
+        payments.append(item)
+        total_school += int(item["school_fee_paise"])
+        total_gst += int(item["gst_amount_paise"])
+        total_govt += int(item["govt_rto_fee_paise"])
+        total_paid += int(item["amount_paid_paise"])
+        if item["method"] == "cash":
+            cash_count += 1
+            cash_total += int(item["amount_paid_paise"])
+            day = item["paid_at"]
+            entry = daily_cash_map.setdefault(day, {"paid_at": day, "count": 0, "total_paise": 0})
+            entry["count"] += 1
+            entry["total_paise"] += int(item["amount_paid_paise"])
+
+    daily_cash = sorted(daily_cash_map.values(), key=lambda d: d["paid_at"], reverse=True)
+    return {
+        "ok": True,
+        "status": 200,
+        "filters": {"date_from": clean_from or "", "date_to": clean_to or "", "method": clean_method or ""},
+        "payments": payments,
+        "daily_cash": daily_cash,
+        "summary": {
+            "receipt_count": len(payments),
+            "total_school_paise": total_school,
+            "total_gst_paise": total_gst,
+            "total_govt_paise": total_govt,
+            "total_paid_paise": total_paid,
+            "cash_count": cash_count,
+            "cash_total_paise": cash_total,
+        },
+    }
+
+
+def list_needs_reschedule_lessons(conn):
+    """Return lessons with status 'needs_reschedule' for the office reschedule queue (D-67)."""
+    rows = conn.execute(
+        """
+        SELECT les.*, lu.name AS learner_name, l.learner_code, l.prefer_female_instructor,
+               l.preferred_vehicle_type, c.name AS course_name, c.lesson_minutes,
+               c.vehicle_type AS course_vehicle_type,
+               iu.name AS instructor_name, v.label AS vehicle_label, v.vehicle_type AS vehicle_type
+        FROM lessons les
+        JOIN learners l ON l.id = les.learner_id
+        JOIN users lu ON lu.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        JOIN users iu ON iu.id = les.instructor_id
+        JOIN vehicles v ON v.id = les.vehicle_id
+        WHERE les.status = 'needs_reschedule'
+        ORDER BY les.lesson_date, les.start_time, les.id
+        """
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def rebook_reschedule_lesson(conn, actor_id, lesson_id, instructor_id, vehicle_id, lesson_date, start_time, clock=None):
+    """Rebook a 'needs_reschedule' lesson using all standard booking rules (D-67)."""
+    clean_date, date_err = _validate_iso_date(lesson_date, "lesson date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+
+    lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+    if lesson is None:
+        return {"ok": False, "status": 404, "error": "Lesson not found"}
+    if lesson["status"] != "needs_reschedule":
+        return {"ok": False, "status": 409, "error": "Only needs_reschedule lessons can be rebooked from this queue"}
+
+    learner = conn.execute(
+        """
+        SELECT l.*, c.lesson_minutes, c.vehicle_type AS course_vehicle_type, c.name AS course_name
+        FROM learners l
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.id = ?
+        """,
+        (lesson["learner_id"],),
+    ).fetchone()
+    instructor, inst_err = _get_active_instructor(conn, instructor_id)
+    if inst_err:
+        return inst_err
+    if learner["prefer_female_instructor"] and instructor["gender"] != "female":
+        return {"ok": False, "status": 409, "error": "Female instructor required for this learner"}
+
+    vehicle = conn.execute("SELECT id, vehicle_type, status FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None or vehicle["status"] != "active":
+        return {"ok": False, "status": 409, "error": "Vehicle is not available"}
+    allowed_types = _allowed_vehicle_types_for_learner(
+        learner["course_name"], learner["course_vehicle_type"], learner["preferred_vehicle_type"]
+    )
+    if vehicle["vehicle_type"] not in allowed_types:
+        return {"ok": False, "status": 409, "error": "Vehicle type does not match course or chosen category"}
+    if not _instructor_teaches_category(conn, instructor_id, vehicle["vehicle_type"]):
+        return {"ok": False, "status": 409, "error": "Instructor does not teach this vehicle category"}
+
+    end_time, time_err = _validate_time_range(start_time, learner["lesson_minutes"])
+    if time_err:
+        return {"ok": False, "status": 400, "error": time_err}
+    if not _check_operating_hours(start_time, end_time):
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson must be within {config.OPERATING_START} to {config.OPERATING_END}",
+        }
+    if _overlaps_fixed_lunch(start_time, end_time):
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson cannot overlap lunch break ({config.LUNCH_START} to {config.LUNCH_END})",
+        }
+    if _is_instructor_on_approved_leave(conn, instructor_id, clean_date):
+        return {"ok": False, "status": 409, "error": "Instructor is on approved leave on this date"}
+    if _has_block_overlap(conn, instructor_id, clean_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Instructor is blocked in this slot"}
+    if _has_overlap(conn, "instructor_id", instructor_id, clean_date, start_time, end_time, exclude_lesson_id=lesson_id):
+        return {"ok": False, "status": 409, "error": "Instructor already booked in this slot"}
+    if _has_overlap(conn, "vehicle_id", vehicle_id, clean_date, start_time, end_time, exclude_lesson_id=lesson_id):
+        return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
+    if _has_overlap(conn, "learner_id", lesson["learner_id"], clean_date, start_time, end_time, exclude_lesson_id=lesson_id):
+        return {"ok": False, "status": 409, "error": "Learner already booked in this slot"}
+
+    try:
+        conn.execute(
+            """
+            UPDATE lessons
+            SET instructor_id = ?, vehicle_id = ?, lesson_date = ?, start_time = ?, end_time = ?, status = 'booked'
+            WHERE id = ?
+            """,
+            (instructor_id, vehicle_id, clean_date, start_time, end_time, lesson_id),
+        )
+        log_activity(
+            conn,
+            actor_id,
+            "rebook_reschedule",
+            f"lesson_id={lesson_id} instructor_id={instructor_id} vehicle_id={vehicle_id} {clean_date} {start_time}-{end_time}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
+    return {"ok": True, "status": 200, "lesson": updated}
+

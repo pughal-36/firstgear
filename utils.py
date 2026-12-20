@@ -387,6 +387,8 @@ def get_nav_links(role, demo_clock_enabled=False):
                 {"label": "Enrolment", "url": url_for("staff.enrol_page")},
                 {"label": "Progress", "url": url_for("learner.progress_page")},
                 {"label": "Payments", "url": url_for("staff.record_payment_route")},
+                {"label": "Income Reports", "url": url_for("staff.income_reports_page")},
+                {"label": "Reschedule Queue", "url": url_for("staff.reschedule_queue_page")},
                 {"label": "Vehicles", "url": url_for("owner.vehicles_page")},
                 {"label": "Reminders", "url": url_for("staff.reminders_page")},
                 {"label": "RTO", "url": url_for("staff.rto_page")},

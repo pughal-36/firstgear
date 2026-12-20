@@ -845,6 +845,104 @@ def record_payment_route():
     return render_template("payments_manage.html", **ctx), 200
 
 
+def _reschedule_queue_context(conn):
+    return {
+        "user": g.current_user,
+        "queue": rules.list_needs_reschedule_lessons(conn),
+        "instructors": rules.list_available_instructors(conn),
+        "vehicles": [dict(r) for r in conn.execute("SELECT * FROM vehicles WHERE status = 'active' ORDER BY id").fetchall()],
+        "today": rules.today_ist(utils.get_clock()),
+    }
+
+
+@staff_bp.route("/income-reports")
+@utils.role_required("office_staff")
+def income_reports_page():
+    d_from = request.args.get("date_from", "")
+    d_to = request.args.get("date_to", "")
+    method = request.args.get("method", "")
+    conn = utils.get_conn()
+    try:
+        res = rules.get_office_income_report(conn, date_from=d_from, date_to=d_to, method=method)
+    finally:
+        conn.close()
+    if not res["ok"]:
+        return utils.render_form_error(
+            "income_reports.html",
+            {"date_from": d_from, "date_to": d_to, "method": method},
+            res["error"],
+            error_field="date_from" if "from" in res["error"].lower() else ("date_to" if "to date" in res["error"].lower() else "method"),
+            status=400,
+            user=g.current_user,
+            report=None,
+            methods=rules.METHOD_LABELS,
+        )
+    return (
+        render_template(
+            "income_reports.html",
+            user=g.current_user,
+            report=res,
+            form_data=res["filters"],
+            methods=rules.METHOD_LABELS,
+        ),
+        200,
+    )
+
+
+@staff_bp.route("/reschedule-queue")
+@utils.role_required("office_staff")
+def reschedule_queue_page():
+    conn = utils.get_conn()
+    try:
+        ctx = _reschedule_queue_context(conn)
+    finally:
+        conn.close()
+    return render_template("reschedule_queue.html", **ctx), 200
+
+
+@staff_bp.route("/reschedule-queue/<int:lesson_id>/rebook", methods=["POST"])
+@utils.role_required("office_staff")
+def rebook_reschedule_route(lesson_id):
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
+    conn = utils.get_conn()
+    try:
+        try:
+            instructor_id = utils.safe_int(data, "instructor_id", "instructor")
+            vehicle_id = utils.safe_int(data, "vehicle_id", "vehicle")
+        except ValueError as exc:
+            res = {"ok": False, "status": 400, "error": str(exc)}
+        else:
+            res = rules.rebook_reschedule_lesson(
+                conn,
+                actor_id=g.current_user["id"],
+                lesson_id=lesson_id,
+                instructor_id=instructor_id,
+                vehicle_id=vehicle_id,
+                lesson_date=(data.get("lesson_date") or "").strip(),
+                start_time=(data.get("start_time") or "").strip(),
+                clock=utils.get_clock(),
+            )
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            return utils.render_form_error(
+                "reschedule_queue.html",
+                data,
+                res["error"],
+                status=400,
+                active_form=f"rebook_{lesson_id}",
+                **_reschedule_queue_context(conn),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash("Lesson rebooked cleanly.", "success")
+    return redirect(url_for("staff.reschedule_queue_page"))
+
+
 @staff_bp.route("/reminders")
 @utils.role_required("office_staff")
 def reminders_page():

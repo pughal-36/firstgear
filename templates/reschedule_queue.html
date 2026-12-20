@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
+{% block title %}Reschedule Queue — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Reschedule Queue (Needs Reschedule)</h1>
+
+{{ fh.form_alerts(error, file_notice) }}
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Lessons Requiring Rebooking ({{ queue|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Learner</th>
+          <th>Original Slot</th>
+          <th>Course / Pref</th>
+          <th>Rebook</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for les in queue %}
+        {% set q_fd = form_data if active_form == ('rebook_' ~ les.id) else {} %}
+        {% set q_err = field_errors if active_form == ('rebook_' ~ les.id) else {} %}
+        <tr>
+          <td class="small">
+            <div class="fw-semibold">{{ les.learner_name }} ({{ les.learner_code }})</div>
+            <div class="text-muted">{{ les.course_name }} · {{ les.lesson_minutes }} min</div>
+          </td>
+          <td class="small">
+            <div>{{ les.lesson_date }} {{ les.start_time }}–{{ les.end_time }}</div>
+            <div class="text-muted">{{ les.instructor_name }} · {{ les.vehicle_label }}</div>
+          </td>
+          <td class="small">
+            {% if les.prefer_female_instructor %}<span class="badge bg-info text-dark">Female inst pref</span>{% endif %}
+            <div>Category: {{ les.preferred_vehicle_type or les.vehicle_type }}</div>
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('staff.rebook_reschedule_route', lesson_id=les.id) }}" class="row g-1 align-items-center m-0">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <div class="col-auto">
+                <input type="date" name="lesson_date" class="form-control form-control-sm{{ fh.invalid_cls(q_err, 'date') }}" value="{{ fh.val(q_fd, 'lesson_date', les.lesson_date) }}" required>
+              </div>
+              <div class="col-auto">
+                <input type="time" name="start_time" class="form-control form-control-sm{{ fh.invalid_cls(q_err, 'start_time') }}" value="{{ fh.val(q_fd, 'start_time', les.start_time) }}" step="900" required>
+              </div>
+              <div class="col-auto">
+                {% set sel_i = fh.val(q_fd, 'instructor_id', les.instructor_id|string) %}
+                <select name="instructor_id" class="form-select form-select-sm{{ fh.invalid_cls(q_err, 'instructor_id') }}">
+                  {% for i in instructors %}
+                  <option value="{{ i.id }}"{% if sel_i == (i.id|string) %} selected{% endif %}>{{ i.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-auto">
+                {% set sel_v = fh.val(q_fd, 'vehicle_id', les.vehicle_id|string) %}
+                <select name="vehicle_id" class="form-select form-select-sm{{ fh.invalid_cls(q_err, 'vehicle_id') }}">
+                  {% for v in vehicles %}
+                  <option value="{{ v.id }}"{% if sel_v == (v.id|string) %} selected{% endif %}>{{ v.label }} ({{ v.vehicle_type }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-auto">
+                <button type="submit" class="btn btn-primary btn-sm">Rebook</button>
+              </div>
+            </form>
+            {{ fh.field_error(q_err, 'start_time') }}
+            {{ fh.field_error(q_err, 'instructor_id') }}
+            {{ fh.field_error(q_err, 'vehicle_id') }}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-muted text-center small">No lessons in the reschedule queue.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -190,5 +190,148 @@ class TestStage4OwnerScreens(unittest.TestCase):
             conn.close()
 
 
+class TestStage4OfficeScreens(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_s4_office.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+        self.app = create_app(db_path=self.db_path, testing=True, demo_logins_enabled=True)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _assert_screen_ok(self, resp):
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
+        self.assertIn("bootstrap.min.css", html)
+        for form_tag in re.finditer(r"<form\b[^>]*method=[\"']post[\"'][^>]*>.*?</form>", html, re.IGNORECASE | re.DOTALL):
+            self.assertIn('name="csrf_token"', form_tag.group(0))
+        return html
+
+    def test_req_inc_01_office_income_reports(self):
+        conn = db.get_db(self.db_path)
+        try:
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            l1 = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            p1 = rules.record_payment(conn, staff_id, l1, 100000, 10000, 110000, "cash", "2026-12-18")["payment"]
+            p2 = rules.record_payment(conn, staff_id, l1, 50000, 0, 50000, "cash", "2026-12-18")["payment"]
+            p3 = rules.record_payment(conn, staff_id, l1, 200000, 0, 200000, "upi", "2026-12-19")["payment"]
+        finally:
+            conn.close()
+
+        # Logged out -> 401
+        self.assertEqual(self.client.get("/income-reports").status_code, 401)
+
+        # Wrong roles -> 403
+        for phone in ("OPEN-OWNER-1", "OPEN-INST-01", "OPEN-LEARNER-01"):
+            helpers.login_as(self.client, phone)
+            self.assertEqual(self.client.get("/income-reports").status_code, 403)
+            self.client.post("/logout")
+
+        # Office staff GET -> 200, read-only, receipt links on every row, daily cash register
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        nav_html = self.client.get("/dashboard").get_data(as_text=True)
+        self.assertIn('href="/income-reports"', nav_html)
+        self.assertIn('href="/reschedule-queue"', nav_html)
+
+        resp = self.client.get("/income-reports?date_from=2026-12-18&date_to=2026-12-19")
+        html = self._assert_screen_ok(resp)
+        self.assertIn(p1["receipt_no"], html)
+        self.assertIn(p2["receipt_no"], html)
+        self.assertIn(p3["receipt_no"], html)
+        self.assertIn(f"/payments/{p1['id']}/bill", html)
+        self.assertIn(f"/payments/{p3['id']}/bill", html)
+        # Daily cash register on 2026-12-18 has count=2, total=₹1600.00
+        self.assertIn("₹1600.00", html)
+
+        # Method filter = upi shows p3 and hides cash receipts
+        upi_html = self._assert_screen_ok(self.client.get("/income-reports?method=upi"))
+        self.assertIn(p3["receipt_no"], upi_html)
+        self.assertNotIn(p1["receipt_no"], upi_html)
+
+        # Invalid filter date -> 400 keeping submitted value
+        bad = self.client.get("/income-reports?date_from=bad-date&date_to=2026-12-19")
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('value="bad-date"', bad.get_data(as_text=True))
+
+    def test_4_2_reschedule_queue_screen(self):
+        conn = db.get_db(self.db_path)
+        try:
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst1_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            inst2_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-02'").fetchone()["id"]
+            l1 = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            car1 = helpers.get_first_vehicle_id(conn, "car")
+            les = rules.book_lesson(conn, staff_id, l1, inst1_id, car1, "2026-12-28", "08:00")["lesson"]
+            conn.execute("UPDATE lessons SET status = 'needs_reschedule' WHERE id = ?", (les["id"],))
+            conn.commit()
+        finally:
+            conn.close()
+
+        # Logged out -> 401
+        self.assertEqual(self.client.get("/reschedule-queue").status_code, 401)
+        self.assertEqual(self.client.post(f"/reschedule-queue/{les['id']}/rebook", data={}).status_code, 401)
+
+        # Wrong roles -> 403
+        for phone in ("OPEN-OWNER-1", "OPEN-INST-01", "OPEN-LEARNER-01"):
+            helpers.login_as(self.client, phone)
+            self.assertEqual(self.client.get("/reschedule-queue").status_code, 403)
+            self.assertEqual(self.client.post(f"/reschedule-queue/{les['id']}/rebook", data={}).status_code, 403)
+            self.client.post("/logout")
+
+        # Office GET -> 200 showing lesson and CSRF form
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        q_resp = self.client.get("/reschedule-queue")
+        q_html = self._assert_screen_ok(q_resp)
+        self.assertIn("2026-12-28", q_html)
+
+        # Invalid rebook overlapping fixed lunch 12:00-13:00 -> 400 keeping submitted time/date
+        bad = self.client.post(
+            f"/reschedule-queue/{les['id']}/rebook",
+            data={
+                "instructor_id": str(inst2_id),
+                "vehicle_id": str(car1),
+                "lesson_date": "2026-12-30",
+                "start_time": "12:00",
+            },
+        )
+        self.assertEqual(bad.status_code, 400)
+        bad_html = bad.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", bad_html, re.IGNORECASE))
+        self.assertIn('value="2026-12-30"', bad_html)
+        self.assertIn('value="12:00"', bad_html)
+
+        # Valid rebook -> status becomes booked, activity_logs written
+        ok = self.client.post(
+            f"/reschedule-queue/{les['id']}/rebook",
+            data={
+                "instructor_id": str(inst2_id),
+                "vehicle_id": str(car1),
+                "lesson_date": "2026-12-30",
+                "start_time": "09:00",
+            },
+            follow_redirects=True,
+        )
+        self._assert_screen_ok(ok)
+        conn = db.get_db(self.db_path)
+        try:
+            row = conn.execute("SELECT status, lesson_date, instructor_id FROM lessons WHERE id = ?", (les["id"],)).fetchone()
+            self.assertEqual(row["status"], "booked")
+            self.assertEqual(row["lesson_date"], "2026-12-30")
+            self.assertEqual(row["instructor_id"], inst2_id)
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM activity_logs WHERE action = 'rebook_reschedule'").fetchone()[0],
+                1,
+            )
+        finally:
+            conn.close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
+{% block title %}Income Reports — FirstGear{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h4 mb-0">Office Income Reports &amp; Daily Cash Register</h1>
+</div>
+
+{{ fh.form_alerts(error, file_notice) }}
+
+<div class="card shadow-sm mb-4">
+  <div class="card-body">
+    <form method="get" action="{{ url_for('staff.income_reports_page') }}" class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label for="date_from" class="form-label small mb-1">From Date</label>
+        <input type="date" id="date_from" name="date_from" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'date_from') }}" value="{{ fh.val(form_data, 'date_from') }}">
+        {{ fh.field_error(field_errors, 'date_from') }}
+      </div>
+      <div class="col-md-3">
+        <label for="date_to" class="form-label small mb-1">To Date</label>
+        <input type="date" id="date_to" name="date_to" class="form-control form-control-sm{{ fh.invalid_cls(field_errors, 'date_to') }}" value="{{ fh.val(form_data, 'date_to') }}">
+        {{ fh.field_error(field_errors, 'date_to') }}
+      </div>
+      <div class="col-md-3">
+        <label for="method" class="form-label small mb-1">Payment Method</label>
+        {% set sel_m = fh.val(form_data, 'method') %}
+        <select id="method" name="method" class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'method') }}">
+          <option value=""{% if sel_m == '' %} selected{% endif %}>All methods</option>
+          {% for k, label in methods.items() %}
+          <option value="{{ k }}"{% if sel_m == k %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ fh.field_error(field_errors, 'method') }}
+      </div>
+      <div class="col-md-3 d-flex gap-2">
+        <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+        <a href="{{ url_for('staff.income_reports_page') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if report %}
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">Receipts</div>
+      <div class="fs-5 fw-semibold">{{ report.summary.receipt_count }}</div>
+    </div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">Total Collected</div>
+      <div class="fs-5 fw-semibold">{{ report.summary.total_paid_paise|rupees }}</div>
+    </div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">Cash Register Count</div>
+      <div class="fs-5 fw-semibold">{{ report.summary.cash_count }}</div>
+    </div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm"><div class="card-body">
+      <div class="text-muted small">Cash Register Total</div>
+      <div class="fs-5 fw-semibold">{{ report.summary.cash_total_paise|rupees }}</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Daily Cash Register</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+          <thead><tr><th>Date</th><th class="text-end">Count</th><th class="text-end">Total</th></tr></thead>
+          <tbody>
+            {% for d in report.daily_cash %}
+            <tr>
+              <td class="small">{{ d.paid_at }}</td>
+              <td class="small text-end">{{ d.count }}</td>
+              <td class="small text-end fw-semibold">{{ d.total_paise|rupees }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-muted text-center small">No cash receipts in range.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Receipts ({{ report.payments|length }})</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0 align-middle">
+          <thead>
+            <tr>
+              <th>Receipt</th>
+              <th>Date</th>
+              <th>Learner</th>
+              <th>Method</th>
+              <th class="text-end">Paid</th>
+              <th>Bill</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in report.payments %}
+            <tr>
+              <td class="small"><code>{{ p.receipt_no }}</code></td>
+              <td class="small">{{ p.paid_at }}</td>
+              <td class="small">{{ p.learner_name }} ({{ p.learner_code }})</td>
+              <td class="small">{{ p.method_label }}</td>
+              <td class="small text-end fw-semibold">{{ p.amount_paid_paise|rupees }}</td>
+              <td><a href="{{ url_for('learner.payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Receipt</a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-muted text-center small">No receipts match these filters.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
