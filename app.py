@@ -52,6 +52,7 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
             submitted = (
                 request.form.get("csrf_token")
                 or request.headers.get("X-CSRF-Token")
+                or request.headers.get("X-CSRFToken")
                 or (request.get_json(silent=True).get("csrf_token") if request.is_json and isinstance(request.get_json(silent=True), dict) else None)
             )
             if not utils.validate_csrf_token(submitted):

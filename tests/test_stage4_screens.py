@@ -795,5 +795,87 @@ class TestStage4VehicleCostScreens(unittest.TestCase):
         self.assertIn("Bike 01", rem_html)
 
 
+def _find_unprotected_js_post_calls(js_source):
+    """Return matches for POST fetch() or XMLHttpRequest calls lacking a CSRF header or field."""
+    violations = []
+    # Match fetch(..., { ... method: 'POST' ... }) calls
+    for m in re.finditer(r"fetch\s*\(", js_source):
+        snippet = js_source[m.start() : m.start() + 600]
+        is_post = bool(re.search(r"method\s*:\s*['\"]post['\"]", snippet, re.IGNORECASE))
+        has_csrf = bool(re.search(r"X-CSRF-?Token|csrf_token", snippet, re.IGNORECASE))
+        if is_post and not has_csrf:
+            violations.append(f"fetch() POST without CSRF token near: {snippet[:80]!r}")
+    # Match XMLHttpRequest .open('POST', ...) calls
+    for m in re.finditer(r"\.open\s*\(\s*['\"]post['\"]", js_source, re.IGNORECASE):
+        snippet = js_source[m.start() : m.start() + 600]
+        has_csrf = bool(re.search(r"X-CSRF-?Token|csrf_token", snippet, re.IGNORECASE))
+        if not has_csrf:
+            violations.append(f"XHR POST without CSRF token near: {snippet[:80]!r}")
+    return violations
+
+
+class TestStage4JsCsrf(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(__file__).resolve().parent.parent
+
+    def test_4_6_detector_catches_unprotected_post_fetch_and_xhr(self):
+        bad_fetch = "fetch('/api/test', { method: 'POST', body: JSON.stringify({ a: 1 }) });"
+        self.assertTrue(_find_unprotected_js_post_calls(bad_fetch))
+
+        bad_xhr = "var x = new XMLHttpRequest(); x.open('POST', '/api/test'); x.send('a=1');"
+        self.assertTrue(_find_unprotected_js_post_calls(bad_xhr))
+
+        good_fetch = (
+            "fetch('/api/test', { method: 'POST', headers: { 'X-CSRF-Token': tok }, body: '{}' });"
+        )
+        self.assertEqual(_find_unprotected_js_post_calls(good_fetch), [])
+
+    def test_4_6_all_static_js_and_inline_scripts_send_csrf(self):
+        base_html = (self.root / "templates" / "base.html").read_text(encoding="utf-8")
+        self.assertIn('<meta name="csrf-token" content="{{ csrf_token() }}">', base_html)
+
+        js_dir = self.root / "static" / "js"
+        for js_file in sorted(js_dir.glob("*.js")):
+            if js_file.name == "bootstrap.bundle.min.js":
+                continue
+            src = js_file.read_text(encoding="utf-8")
+            self.assertEqual(_find_unprotected_js_post_calls(src), [], msg=f"In {js_file.name}")
+
+        for tpl_file in sorted((self.root / "templates").glob("*.html")):
+            html = tpl_file.read_text(encoding="utf-8")
+            for idx, m in enumerate(re.finditer(r"<script\b[^>]*>(.*?)</script>", html, re.IGNORECASE | re.DOTALL)):
+                body = m.group(1)
+                if body.strip():
+                    self.assertEqual(
+                        _find_unprotected_js_post_calls(body),
+                        [],
+                        msg=f"In {tpl_file.name} inline script #{idx + 1}",
+                    )
+
+    def test_4_6_live_csrf_header_accepted_on_post(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "test_s4_jscsrf.db"
+            seed_demo.seed_multi_actor_db(db_path)
+            app = create_app(db_path=db_path, testing=False, demo_logins_enabled=True, csrf_enabled=True)
+            client = app.test_client()
+            login_html = client.get("/login").get_data(as_text=True)
+            m = re.search(r'<meta name="csrf-token" content="([^"]+)"', login_html)
+            self.assertIsNotNone(m)
+            tok = m.group(1)
+
+            # Demo login with JSON + X-CSRFToken header must succeed after staff login
+            # Missing token on POST JSON returns 403
+            res_missing = client.post("/login", json={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
+            self.assertEqual(res_missing.status_code, 403)
+
+            res_ok = client.post(
+                "/login",
+                data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD},
+                headers={"X-CSRFToken": tok},
+                follow_redirects=False,
+            )
+            self.assertEqual(res_ok.status_code, 302)
+
+
 if __name__ == "__main__":
     unittest.main()
