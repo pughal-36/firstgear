@@ -139,6 +139,18 @@ def _has_block_overlap(conn, instructor_id, block_date, start_time, end_time):
     return len(rows) > 0
 
 
+def _validate_iso_date(value, label="date"):
+    """Validate YYYY-MM-DD date string; return (clean_str, error_msg)."""
+    clean = (value or "").strip() if isinstance(value, str) else ""
+    if not clean:
+        return None, f"Invalid {label} (expected YYYY-MM-DD)"
+    try:
+        date.fromisoformat(clean)
+    except ValueError:
+        return None, f"Invalid {label} (expected YYYY-MM-DD)"
+    return clean, None
+
+
 def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exclude_lesson_id=None):
     # Only 'cancelled' frees the slot; 'cancelled_late', 'booked', 'completed', 'reassigned' block it.
     params = (entity_id, lesson_date, exclude_lesson_id, exclude_lesson_id, end_time, start_time)
@@ -156,6 +168,15 @@ def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exc
             """
             SELECT id FROM lessons
             WHERE vehicle_id = ? AND lesson_date = ? AND status != 'cancelled'
+              AND (? IS NULL OR id != ?) AND start_time < ? AND end_time > ?
+            """,
+            params,
+        ).fetchall()
+    elif column == "learner_id":
+        rows = conn.execute(
+            """
+            SELECT id FROM lessons
+            WHERE learner_id = ? AND lesson_date = ? AND status != 'cancelled'
               AND (? IS NULL OR id != ?) AND start_time < ? AND end_time > ?
             """,
             params,
@@ -178,9 +199,15 @@ def book_lesson(
     clock=None,
 ):
     """Book a single lesson in one transaction with hour, shift, gender, and overlap checks."""
+    clean_date, date_err = _validate_iso_date(lesson_date, "lesson date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    lesson_date = clean_date
+
     learner = conn.execute(
         """
         SELECT l.*, c.lesson_minutes, c.vehicle_type AS course_vehicle_type,
+               c.total_lessons AS course_total_lessons,
                c.extra_lesson_rate_paise, c.name AS course_name
         FROM learners l
         JOIN courses c ON c.id = l.course_id
@@ -190,6 +217,20 @@ def book_lesson(
     ).fetchone()
     if learner is None:
         return {"ok": False, "status": 404, "error": "Learner not found"}
+
+    raw_lt = (lesson_type or "").strip().lower() if isinstance(lesson_type, str) else ""
+    if not raw_lt:
+        lesson_type = "refresher" if learner["course_total_lessons"] is None else "driving"
+    elif raw_lt not in ("trial", "driving", "simulator", "refresher", "extra"):
+        return {"ok": False, "status": 400, "error": "Invalid lesson type"}
+    elif raw_lt == "trial":
+        return {"ok": False, "status": 400, "error": "Trial lessons must be booked from enquiries"}
+    elif learner["course_total_lessons"] is None and raw_lt not in ("refresher", "extra"):
+        return {"ok": False, "status": 400, "error": "Refresher learners can book only refresher or extra lessons"}
+    elif learner["course_total_lessons"] is not None and raw_lt == "refresher":
+        return {"ok": False, "status": 400, "error": "Refresher lesson type is allowed only for Refresher courses"}
+    else:
+        lesson_type = raw_lt
 
     if learner["assigned_instructor_id"] is None:
         return {
@@ -234,6 +275,8 @@ def book_lesson(
             return {"ok": False, "status": 409, "error": "Instructor already booked in this slot"}
         if _has_overlap(conn, "vehicle_id", vehicle_id, lesson_date, start_time, end_time):
             return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
+        if _has_overlap(conn, "learner_id", learner_id, lesson_date, start_time, end_time):
+            return {"ok": False, "status": 409, "error": "Learner already booked in this slot"}
 
         is_extra = 0
         extra_fee_paise = 0
@@ -1400,6 +1443,11 @@ def move_lesson(
     clock=None,
 ):
     """Move an existing booked lesson to a new date/time/instructor/vehicle with all booking checks."""
+    clean_date, date_err = _validate_iso_date(new_date, "lesson date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    new_date = clean_date
+
     lesson = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
     if lesson is None:
         return {"ok": False, "status": 404, "error": "Lesson not found"}
@@ -1448,6 +1496,8 @@ def move_lesson(
         return {"ok": False, "status": 409, "error": "Instructor already booked in this slot"}
     if _has_overlap(conn, "vehicle_id", target_veh_id, new_date, new_start_time, new_end_time, exclude_lesson_id=lesson_id):
         return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
+    if _has_overlap(conn, "learner_id", lesson["learner_id"], new_date, new_start_time, new_end_time, exclude_lesson_id=lesson_id):
+        return {"ok": False, "status": 409, "error": "Learner already booked in this slot"}
 
     try:
         conn.execute(
@@ -1549,6 +1599,11 @@ def book_trial_from_enquiry(
     clock=None,
 ):
     """Book a trial lesson for an enquiry with full overlap, shift, and lunch block checks."""
+    clean_date, date_err = _validate_iso_date(lesson_date, "lesson date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    lesson_date = clean_date
+
     enq = conn.execute("SELECT * FROM enquiries WHERE id = ?", (enquiry_id,)).fetchone()
     if enq is None:
         return {"ok": False, "status": 404, "error": "Enquiry not found"}
@@ -1585,6 +1640,8 @@ def book_trial_from_enquiry(
         return {"ok": False, "status": 409, "error": "Instructor already booked in this slot"}
     if _has_overlap(conn, "vehicle_id", vehicle_id, lesson_date, start_time, end_time):
         return {"ok": False, "status": 409, "error": "Vehicle already booked in this slot"}
+    if enq["learner_id"] is not None and _has_overlap(conn, "learner_id", enq["learner_id"], lesson_date, start_time, end_time):
+        return {"ok": False, "status": 409, "error": "Learner already booked in this slot"}
 
     try:
         learner_id = enq["learner_id"]

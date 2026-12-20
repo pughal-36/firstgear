@@ -163,3 +163,82 @@ class TestStage3AHardening(unittest.TestCase):
         html = resp.get_data(as_text=True)
         self.assertIn("Bad Enquiry Learner", html)
         self.assertIn("Invalid enquiry", html)
+
+    def test_item4_booking_date_lesson_type_restriction_and_learner_self_overlap(self):
+        conn = db.get_db(self.db_path)
+        try:
+            other_inst = conn.execute(
+                "SELECT id FROM users WHERE role = 'instructor' AND id != ? ORDER BY id LIMIT 1",
+                (self.inst_id,),
+            ).fetchone()["id"]
+            car2_id = conn.execute(
+                "SELECT id FROM vehicles WHERE vehicle_type = 'car' AND id != ? ORDER BY id LIMIT 1",
+                (self.car1_id,),
+            ).fetchone()["id"]
+            for iid in (self.inst_id, other_inst):
+                conn.execute(
+                    "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-23', 'morning')",
+                    (iid,),
+                )
+            conn.commit()
+
+            # Bad date -> 400 (book_lesson, move_lesson, book_trial_from_enquiry)
+            bad_date = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-99-99", "08:00"
+            )
+            self.assertFalse(bad_date["ok"])
+            self.assertEqual(bad_date["status"], 400)
+
+            # Invalid lesson_type -> 400
+            bad_type = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-23", "08:00",
+                lesson_type="invalid_type",
+            )
+            self.assertFalse(bad_type["ok"])
+            self.assertEqual(bad_type["status"], 400)
+
+            # Refresher lesson_type on counted Car Learner -> 400/409 rejected
+            wrong_type = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-23", "08:00",
+                lesson_type="refresher",
+            )
+            self.assertFalse(wrong_type["ok"])
+            self.assertIn(wrong_type["status"], (400, 409))
+
+            # Learner self-overlap: book slot 08:00 with inst1/car1, then try same learner at 08:15 with other_inst/car2 -> 409
+            ok_book = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-23", "08:00"
+            )
+            self.assertTrue(ok_book["ok"])
+            self_overlap = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, other_inst, car2_id, "2026-12-23", "08:15"
+            )
+            self.assertFalse(self_overlap["ok"])
+            self.assertEqual(self_overlap["status"], 409)
+
+            # Book second lesson for same learner at 10:00, then try moving it onto 08:15 -> 409 self-overlap; bad move date -> 400
+            ok_book2 = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, other_inst, car2_id, "2026-12-23", "10:00"
+            )
+            self.assertTrue(ok_book2["ok"])
+            bad_move_date = rules.move_lesson(
+                conn, self.staff_id, ok_book2["lesson"]["id"], "bad-date", "09:00"
+            )
+            self.assertFalse(bad_move_date["ok"])
+            self.assertEqual(bad_move_date["status"], 400)
+            move_overlap = rules.move_lesson(
+                conn, self.staff_id, ok_book2["lesson"]["id"], "2026-12-23", "08:15"
+            )
+            self.assertFalse(move_overlap["ok"])
+            self.assertEqual(move_overlap["status"], 409)
+
+            # Trial booking bad date -> 400
+            enq = rules.create_enquiry(conn, self.staff_id, "Trial Date Check", "9000012345", "call", "Car Learner")["enquiry"]
+            car_course_id = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+            bad_trial = rules.book_trial_from_enquiry(
+                conn, self.staff_id, enq["id"], car_course_id, other_inst, car2_id, "not-a-date", "09:00"
+            )
+            self.assertFalse(bad_trial["ok"])
+            self.assertEqual(bad_trial["status"], 400)
+        finally:
+            conn.close()

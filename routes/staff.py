@@ -620,7 +620,7 @@ def bookings_page():
                     vehicle_id=vehicle_id,
                     lesson_date=(data.get("lesson_date") or "").strip(),
                     start_time=(data.get("start_time") or "").strip(),
-                    lesson_type=data.get("lesson_type", "driving"),
+                    lesson_type=(data.get("lesson_type") or "").strip() or None,
                     prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
                     clock=utils.get_clock(),
                 )
@@ -687,7 +687,7 @@ def create_lesson():
                 vehicle_id=vehicle_id,
                 lesson_date=(data.get("lesson_date") or "").strip(),
                 start_time=(data.get("start_time") or "").strip(),
-                lesson_type=data.get("lesson_type", "driving"),
+                lesson_type=(data.get("lesson_type") or "").strip() or None,
                 prefer_female_only=str(data.get("prefer_female_only", "")).lower() in ("1", "true", "yes"),
                 clock=utils.get_clock(),
             )
