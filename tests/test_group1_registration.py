@@ -226,7 +226,7 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
         uid = reg.get_json()["user"]["id"]
         lid = reg.get_json()["learner_id"]
 
-        self._login("OPEN-STAFF-1")
+        self._login(config.DEMO_ACCOUNTS["office_staff"])
         q = self.client.get("/registrations")
         self.assertEqual(q.status_code, 200)
         q_html = q.get_data(as_text=True)
@@ -258,9 +258,9 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             today = date.today().isoformat()
-            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
-            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
-            car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = ?", (config.DEMO_ACCOUNTS["office_staff"],)).fetchone()["id"]
+            inst_id = conn.execute("SELECT id FROM users WHERE phone = ?", (config.DEMO_ACCOUNTS["instructor"],)).fetchone()["id"]
+            car1 = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'car' ORDER BY id LIMIT 1").fetchone()["id"]
 
             # Booking for approved learner with auto-assigned instructor succeeds
             allowed = rules.book_lesson(conn, staff_id, lid, auto_inst_id, car1, today, "08:00")

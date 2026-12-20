@@ -88,7 +88,7 @@ class TestDemoSeed(unittest.TestCase):
         app = create_app(db_path=self.db_path, testing=True)
         client = app.test_client()
 
-        client.post("/demo-login/parent")
+        client.post("/login", data={"phone": "OPEN-PARENT-1", "password": config.DEMO_PASSWORD})
         self.assertEqual(client.get("/my/lessons").status_code, 200)
         self.assertEqual(client.get("/progress").status_code, 200)
         # Unlinked parent sees 200 empty state on /my/payments until staff link a learner (D-56)
@@ -98,12 +98,12 @@ class TestDemoSeed(unittest.TestCase):
         self.assertEqual(client.get("/my/rto").status_code, 200)
         client.post("/logout")
 
-        client.post("/demo-login/owner")
+        client.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
         self.assertEqual(client.get(f"/owner?month={config.DEMO_DATE[:7]}").status_code, 200)
         self.assertEqual(client.get(f"/reminders?today={config.DEMO_DATE}").status_code, 403)
         client.post("/logout")
 
-        client.post("/demo-login/office_staff")
+        client.post("/login", data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
         self.assertEqual(client.get(f"/reminders?today={config.DEMO_DATE}").status_code, 200)
 
 

@@ -26,7 +26,7 @@ class TestAuthAndRoles(unittest.TestCase):
     def test_req_auth_01_wrong_password_returns_401(self):
         resp = self.client.post(
             "/login",
-            data={"phone": "OPEN-OWNER-1", "password": "wrong-password"},
+            data={"phone": config.DEMO_ACCOUNTS["owner"], "password": "wrong-password"},
         )
         self.assertEqual(resp.status_code, 401)
         with self.client.session_transaction() as sess:
@@ -42,7 +42,7 @@ class TestAuthAndRoles(unittest.TestCase):
     def test_req_auth_01_valid_login_sets_session_user_id(self):
         resp = self.client.post(
             "/login",
-            data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD},
+            data={"phone": config.DEMO_ACCOUNTS["owner"], "password": config.DEMO_PASSWORD},
         )
         self.assertIn(resp.status_code, (200, 302))
         with self.client.session_transaction() as sess:
@@ -52,7 +52,7 @@ class TestAuthAndRoles(unittest.TestCase):
     def test_req_auth_01_logout_clears_session(self):
         self.client.post(
             "/login",
-            data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD},
+            data={"phone": config.DEMO_ACCOUNTS["owner"], "password": config.DEMO_PASSWORD},
         )
         resp = self.client.post("/logout")
         self.assertEqual(resp.status_code, 302)
@@ -68,7 +68,7 @@ class TestAuthAndRoles(unittest.TestCase):
     def test_req_auth_02_instructor_opening_owner_page_returns_403(self):
         self.client.post(
             "/login",
-            data={"phone": "OPEN-INST-01", "password": config.DEMO_PASSWORD},
+            data={"phone": config.DEMO_ACCOUNTS["instructor"], "password": config.DEMO_PASSWORD},
         )
         resp = self.client.get("/owner")
         self.assertEqual(resp.status_code, 403)
@@ -76,7 +76,7 @@ class TestAuthAndRoles(unittest.TestCase):
     def test_req_auth_02_owner_can_open_owner_page(self):
         self.client.post(
             "/login",
-            data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD},
+            data={"phone": config.DEMO_ACCOUNTS["owner"], "password": config.DEMO_PASSWORD},
         )
         resp = self.client.get("/owner")
         self.assertEqual(resp.status_code, 200)

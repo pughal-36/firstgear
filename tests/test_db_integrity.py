@@ -29,8 +29,8 @@ class TestDbIntegrity(unittest.TestCase):
 
     def _base_ids(self, conn):
         course = conn.execute("SELECT id FROM courses WHERE name = 'Two-Wheeler'").fetchone()
-        inst = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()
-        staff = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()
+        inst = conn.execute("SELECT id FROM users WHERE phone = ?", (config.DEMO_ACCOUNTS["instructor"],)).fetchone()
+        staff = conn.execute("SELECT id FROM users WHERE phone = ?", (config.DEMO_ACCOUNTS["office_staff"],)).fetchone()
         veh = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter_gearless' ORDER BY id LIMIT 1").fetchone()
         return course["id"], inst["id"], staff["id"], veh["id"]
 
@@ -192,7 +192,14 @@ class TestDbIntegrity(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             tw_id = conn.execute("SELECT id FROM courses WHERE name = 'Two-Wheeler'").fetchone()["id"]
-            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            inst_id = conn.execute(
+                """
+                SELECT u.id FROM users u
+                JOIN instructor_categories ic ON ic.instructor_id = u.id
+                WHERE u.role = 'instructor' AND ic.vehicle_type = 'scooter_gearless'
+                ORDER BY u.id LIMIT 1
+                """
+            ).fetchone()["id"]
             veh_id = conn.execute("SELECT id FROM vehicles WHERE vehicle_type = 'scooter_gearless' ORDER BY id LIMIT 1").fetchone()["id"]
         finally:
             conn.close()
@@ -265,7 +272,7 @@ class TestDbIntegrity(unittest.TestCase):
         self.assertEqual(bad_ll.status_code, 400)
 
         # Negative payment and bad time order -> 400
-        client.post("/login", data={"phone": "OPEN-STAFF-1", "password": config.DEMO_PASSWORD})
+        client.post("/login", data={"phone": config.DEMO_ACCOUNTS["office_staff"], "password": config.DEMO_PASSWORD})
         conn = db.get_db(self.db_path)
         try:
             lid = conn.execute("SELECT id FROM learners LIMIT 1").fetchone()["id"]

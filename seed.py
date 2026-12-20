@@ -52,8 +52,30 @@ REFRESHER_TOPICS = [
 ]
 
 
+# Fictional demo staff and instructors (D-65, D-75). All names, phones, and licence numbers are demo data.
+DEMO_OWNER = ("Rajesh Kulkarni", "9000000001", "male")
+DEMO_STAFF = ("Sneha Joshi", "9000000002", "female")
+DEMO_PARENT = ("Meenakshi Deshmukh", "9300000001", "female")
+
+DEMO_INSTRUCTORS = [
+    # 6 car-only instructors
+    ("Kavita Nair", "9100000001", "female", "DEMO-MH12-INST-01", 42000, ("car",)),
+    ("Arjun Deshpande", "9100000002", "male", "DEMO-MH12-INST-02", 40000, ("car",)),
+    ("Sandeep Verma", "9100000003", "male", "DEMO-MH12-INST-03", 40000, ("car",)),
+    ("Mahesh Patwardhan", "9100000004", "male", "DEMO-MH12-INST-04", 38000, ("car",)),
+    ("Deepak Chavan", "9100000005", "male", "DEMO-MH12-INST-05", 40000, ("car",)),
+    ("Nitin Gawande", "9100000006", "male", "DEMO-MH12-INST-06", 38000, ("car",)),
+    # 2 two-wheeler-only instructors
+    ("Priya Sharma", "9100000007", "female", "DEMO-MH12-INST-07", 35000, ("scooter_gearless", "bike_geared")),
+    ("Ramesh Jadhav", "9100000008", "male", "DEMO-MH12-INST-08", 35000, ("scooter_gearless", "bike_geared")),
+    # 2 all-category instructors
+    ("Anjali Mehta", "9100000009", "female", "DEMO-MH12-INST-09", 45000, ("car", "scooter_gearless", "bike_geared")),
+    ("Vikram Salunkhe", "9100000010", "male", "DEMO-MH12-INST-10", 45000, ("car", "scooter_gearless", "bike_geared")),
+]
+
+
 def _seed_courses(conn):
-    # D-48 / D-52: fixed course fees in integer paise (GST exclusive at 18%, D-15 still to confirm).
+    # D-48 / D-52 / D-63: fixed course fees in integer paise (GST-inclusive at 18%).
     courses = [
         ("Car Learner", 750000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
         ("Car + Licence", 1050000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
@@ -90,13 +112,14 @@ def _seed_lesson_plans(conn, course_ids):
 
 
 def _seed_base_users(conn, password_hash):
-    # D-35: Demo learner login removed; owner, office_staff, instructor, parent remain.
+    # D-35 / D-75: Fictional Indian demo staff, parent, and 10 instructors (no learner logins in base seed).
     users = [
-        ("Owner (OPEN)", "OPEN-OWNER-1", password_hash, "owner", None, "approved"),
-        ("Office Staff (OPEN)", "OPEN-STAFF-1", password_hash, "office_staff", None, "approved"),
-        ("Instructor 01 (OPEN)", "OPEN-INST-01", password_hash, "instructor", "female", "approved"),
-        ("Parent (OPEN)", "OPEN-PARENT-1", password_hash, "parent", None, "approved"),
+        (DEMO_OWNER[0], DEMO_OWNER[1], password_hash, "owner", DEMO_OWNER[2], "approved"),
+        (DEMO_STAFF[0], DEMO_STAFF[1], password_hash, "office_staff", DEMO_STAFF[2], "approved"),
+        (DEMO_PARENT[0], DEMO_PARENT[1], password_hash, "parent", DEMO_PARENT[2], "approved"),
     ]
+    for name, phone, gender, _lic, _rate, _cats in DEMO_INSTRUCTORS:
+        users.append((name, phone, password_hash, "instructor", gender, "approved"))
     conn.executemany(
         """
         INSERT INTO users (name, phone, password_hash, role, gender, approval_status)
@@ -106,18 +129,20 @@ def _seed_base_users(conn, password_hash):
     )
     rows = conn.execute("SELECT id, phone FROM users").fetchall()
     user_by_phone = {row["phone"]: row["id"] for row in rows}
-    inst_id = user_by_phone["OPEN-INST-01"]
-    conn.execute(
-        """
-        INSERT OR IGNORE INTO instructors (user_id, licence_no, joined_on, status, hourly_rate_paise)
-        VALUES (?, 'OPEN-LIC-01', ?, 'active', NULL)
-        """,
-        (inst_id, rules.today_ist()),
-    )
-    conn.executemany(
-        "INSERT OR IGNORE INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
-        [(inst_id, "car"), (inst_id, "scooter_gearless"), (inst_id, "bike_geared")],
-    )
+    joined_on = rules.today_ist()
+    for _name, phone, _gender, lic_no, rate_paise, cats in DEMO_INSTRUCTORS:
+        inst_id = user_by_phone[phone]
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO instructors (user_id, licence_no, joined_on, status, hourly_rate_paise)
+            VALUES (?, ?, ?, 'active', ?)
+            """,
+            (inst_id, lic_no, joined_on, rate_paise),
+        )
+        conn.executemany(
+            "INSERT OR IGNORE INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
+            [(inst_id, cat) for cat in cats],
+        )
     return user_by_phone
 
 
@@ -160,9 +185,9 @@ def seed_db(db_path=None):
         conn.execute(
             "INSERT INTO activity_logs (actor_id, action, details, created_at) VALUES (?, ?, ?, ?)",
             (
-                user_by_phone["OPEN-OWNER-1"],
+                user_by_phone[DEMO_OWNER[1]],
                 "seed_database",
-                "Rebuilt base database (4 courses, 55 draft plans, 4 demo logins, 18 vehicles, 0 learners)",
+                "Rebuilt base database (4 courses, 55 draft plans, 10 named instructors, 18 vehicles, 0 learners)",
                 rules.now_ist().replace(microsecond=0).isoformat(),
             ),
         )

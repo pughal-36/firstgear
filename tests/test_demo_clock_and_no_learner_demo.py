@@ -69,7 +69,7 @@ class TestDemoClockAndLearnerRemoval(unittest.TestCase):
         # Flag off -> 404
         app_off = create_app(db_path=self.db_path, testing=True, demo_logins_enabled=False)
         c_off = app_off.test_client()
-        c_off.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
+        c_off.post("/login", data={"phone": config.DEMO_ACCOUNTS["owner"], "password": config.DEMO_PASSWORD})
         self.assertEqual(c_off.get("/demo-clock").status_code, 404)
         self.assertEqual(c_off.post("/demo-clock", data={"date": "2026-12-19", "time": "08:15"}).status_code, 404)
 
@@ -78,11 +78,11 @@ class TestDemoClockAndLearnerRemoval(unittest.TestCase):
         client = app_on.test_client()
         self.assertEqual(client.get("/demo-clock").status_code, 401)
 
-        client.post("/login", data={"phone": "OPEN-INST-01", "password": config.DEMO_PASSWORD})
+        client.post("/login", data={"phone": config.DEMO_ACCOUNTS["instructor"], "password": config.DEMO_PASSWORD})
         self.assertEqual(client.get("/demo-clock").status_code, 403)
         client.post("/logout")
 
-        client.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
+        client.post("/login", data={"phone": config.DEMO_ACCOUNTS["owner"], "password": config.DEMO_PASSWORD})
         page = client.get("/demo-clock")
         self.assertEqual(page.status_code, 200)
         self.assertIsNone(re.search(r"https?://", page.get_data(as_text=True), re.IGNORECASE))

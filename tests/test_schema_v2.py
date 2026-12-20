@@ -209,7 +209,7 @@ class TestSchemaV2Contract(unittest.TestCase):
         seed.seed_db(self.db_path)
         conn = db.get_db(self.db_path)
         try:
-            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = ?", (config.DEMO_ACCOUNTS["office_staff"],)).fetchone()["id"]
             cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
             res = rules.enrol_learner(conn, staff_id, "Access Test", "9000030001", cid, password="pw1")
             self.assertTrue(res["ok"])

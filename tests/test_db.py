@@ -54,11 +54,11 @@ class TestSetupAndSeed(unittest.TestCase):
         seed.seed_db(self.db_path)
         first_counts = self._read_counts()
 
-        # D-30 / D-35 / REQ-SEED-04: base seed has 4 courses, 4 demo logins, 18 vehicles, 0 learners/lessons/payments
+        # D-30 / D-35 / D-65 / D-75: base seed has 4 courses, 10 named instructors, 18 vehicles, 0 learners/lessons/payments
         self.assertEqual(first_counts["courses"], 4)
         self.assertEqual(first_counts["cars"], 12)
         self.assertEqual(first_counts["scooters"], 6)
-        self.assertEqual(first_counts["instructors"], 1)
+        self.assertEqual(first_counts["instructors"], 10)
         self.assertEqual(first_counts["roles"], 4)
         self.assertEqual(first_counts["learners"], 0)
         self.assertEqual(first_counts["lessons"], 0)
@@ -69,14 +69,69 @@ class TestSetupAndSeed(unittest.TestCase):
         second_counts = self._read_counts()
         self.assertEqual(first_counts, second_counts)
 
-    def test_req_set_02_seed_uses_open_placeholders_and_hashed_passwords(self):
+    def test_req_set_02_seed_uses_fictional_indian_data_and_hashed_passwords(self):
         seed.seed_db(self.db_path)
         conn = db.get_db(self.db_path)
         try:
-            user = conn.execute("SELECT * FROM users WHERE role = 'owner'").fetchone()
-            self.assertIsNotNone(user)
-            self.assertNotEqual(user["password_hash"], config.DEMO_PASSWORD)
-            self.assertIn("OPEN", user["name"])
+            owner = conn.execute("SELECT * FROM users WHERE role = 'owner'").fetchone()
+            self.assertIsNotNone(owner)
+            self.assertNotEqual(owner["password_hash"], config.DEMO_PASSWORD)
+            self.assertEqual(owner["phone"], "9000000001")
+            staff = conn.execute("SELECT * FROM users WHERE role = 'office_staff'").fetchone()
+            self.assertEqual(staff["phone"], "9000000002")
+            parent = conn.execute("SELECT * FROM users WHERE role = 'parent'").fetchone()
+            self.assertEqual(parent["phone"], "9300000001")
+
+            all_users = conn.execute("SELECT name, phone, role, gender FROM users").fetchall()
+            for u in all_users:
+                self.assertNotIn("OPEN", u["name"])
+                self.assertNotIn("Instructor 01", u["name"])
+                self.assertNotIn("OPEN", u["phone"])
+
+            insts = conn.execute(
+                """
+                SELECT u.id, u.name, u.gender, i.licence_no, i.hourly_rate_paise, i.status
+                FROM instructors i
+                JOIN users u ON u.id = i.user_id
+                """
+            ).fetchall()
+            self.assertEqual(len(insts), 10)
+            car_only = 0
+            two_w_only = 0
+            all_three = 0
+            women_car = 0
+            women_tw = 0
+            women_total = 0
+            for inst in insts:
+                self.assertEqual(inst["status"], "active")
+                self.assertIsInstance(inst["hourly_rate_paise"], int)
+                self.assertGreater(inst["hourly_rate_paise"], 0)
+                self.assertNotIn("OPEN", inst["licence_no"])
+                cats = {
+                    r["vehicle_type"]
+                    for r in conn.execute(
+                        "SELECT vehicle_type FROM instructor_categories WHERE instructor_id = ?",
+                        (inst["id"],),
+                    ).fetchall()
+                }
+                if cats == {"car"}:
+                    car_only += 1
+                elif cats == {"scooter_gearless", "bike_geared"}:
+                    two_w_only += 1
+                elif cats == {"car", "scooter_gearless", "bike_geared"}:
+                    all_three += 1
+                if inst["gender"] == "female":
+                    women_total += 1
+                    if "car" in cats:
+                        women_car += 1
+                    if "scooter_gearless" in cats or "bike_geared" in cats:
+                        women_tw += 1
+            self.assertEqual(car_only, 6)
+            self.assertEqual(two_w_only, 2)
+            self.assertEqual(all_three, 2)
+            self.assertGreaterEqual(women_total, 3)
+            self.assertGreaterEqual(women_car, 1)
+            self.assertGreaterEqual(women_tw, 1)
 
             courses = {
                 row["name"]: row for row in conn.execute("SELECT * FROM courses").fetchall()
@@ -88,6 +143,7 @@ class TestSetupAndSeed(unittest.TestCase):
             self.assertEqual(courses["Two-Wheeler"]["fee_paise"], 350000)
             self.assertEqual(courses["Car Learner"]["fee_paise"], 750000)
             self.assertEqual(courses["Car + Licence"]["fee_paise"], 1050000)
+            self.assertEqual(courses["Refresher"]["fee_paise"], 70000)
             self.assertEqual(courses["Refresher"]["lesson_minutes"], 60)
             self.assertIsNone(courses["Refresher"]["total_lessons"])
             self.assertIsNone(courses["Refresher"]["vehicle_type"])

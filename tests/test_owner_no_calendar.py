@@ -19,7 +19,7 @@ class TestOwnerNoCalendar(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_req_own_03_owner_has_no_calendar_link_or_route(self):
-        self.client.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
+        self.client.post("/login", data={"phone": config.DEMO_ACCOUNTS["owner"], "password": config.DEMO_PASSWORD})
         for path in ("/dashboard", "/owner", "/owner/reports", "/staff", "/vehicles", "/backups"):
             resp = self.client.get(path)
             self.assertEqual(resp.status_code, 200, path)

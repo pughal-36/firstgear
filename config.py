@@ -17,13 +17,13 @@ DEMO_LOGINS_ENABLED = os.environ.get("FIRSTGEAR_DEMO_LOGINS", "1").strip().lower
     "off",
 )
 
-# Maps allowed demo roles to seeded placeholder phones (no passwords stored here).
-# D-35: Demo learner login removed; learners register or are enrolled by office staff.
+# Maps allowed demo roles to seeded fictional demo phones (no passwords stored here).
+# D-35 / D-75: Demo learner login removed; learners register or are enrolled by office staff.
 DEMO_ACCOUNTS = {
-    "owner": "OPEN-OWNER-1",
-    "office_staff": "OPEN-STAFF-1",
-    "instructor": "OPEN-INST-01",
-    "parent": "OPEN-PARENT-1",
+    "owner": "9000000001",
+    "office_staff": "9000000002",
+    "instructor": "9100000001",
+    "parent": "9300000001",
 }
 
 # GST percentage applied to school_fee_paise only (never govt_rto_fee_paise). See REQ-PAY-07, D-15, D-31.
@@ -52,7 +52,7 @@ LUNCH_BLOCK_MINUTES = 60
 REMINDER_WINDOW_DAYS = 14
 
 # Fixed demo date for reproducible Round 2 walkthrough (D-29, REQ-SEED-03).
-DEMO_DATE = os.environ.get("FIRSTGEAR_DEMO_DATE", "2026-12-19")
+DEMO_DATE = os.environ.get("FIRSTGEAR_DEMO_DATE", "2026-12-21")
 
 # Document and signature uploads (REQ-DOC-01, REQ-DOC-02, D-24).
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024

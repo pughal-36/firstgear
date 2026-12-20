@@ -175,7 +175,7 @@ class TestGroup2ClockAndCleanups(unittest.TestCase):
         seed.seed_db(base_db)
         app = create_app(db_path=base_db, testing=True)
         client = app.test_client()
-        client.post("/login", data={"phone": "OPEN-PARENT-1", "password": config.DEMO_PASSWORD})
+        client.post("/login", data={"phone": config.DEMO_ACCOUNTS["parent"], "password": config.DEMO_PASSWORD})
 
         resp = client.get("/my/payments")
         self.assertEqual(resp.status_code, 200)

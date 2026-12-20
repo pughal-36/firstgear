@@ -78,13 +78,77 @@ def _add_roster(conn, password_hash):
                 ),
             )
 
+def _seed_legacy_base(conn, password_hash):
+    """Self-contained legacy OPEN-* base fixtures for existing unit tests."""
+    courses = [
+        ("Car Learner", 750000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
+        ("Car + Licence", 1050000, 20, 45, "car", config.EXTRA_LESSON_RATE_PAISE),
+        ("Two-Wheeler", 350000, 10, 30, None, config.EXTRA_LESSON_RATE_PAISE),
+        ("Refresher", 70000, None, 60, None, config.EXTRA_LESSON_RATE_PAISE),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO courses (name, fee_paise, total_lessons, lesson_minutes, vehicle_type, extra_lesson_rate_paise)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        courses,
+    )
+    course_ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM courses").fetchall()}
+    seed._seed_lesson_plans(conn, course_ids)
+
+    base_users = [
+        ("Owner (OPEN)", "OPEN-OWNER-1", password_hash, "owner", None, "approved"),
+        ("Office Staff (OPEN)", "OPEN-STAFF-1", password_hash, "office_staff", None, "approved"),
+        ("Instructor 01 (OPEN)", "OPEN-INST-01", password_hash, "instructor", "female", "approved"),
+        ("Parent (OPEN)", "OPEN-PARENT-1", password_hash, "parent", None, "approved"),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO users (name, phone, password_hash, role, gender, approval_status)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        base_users,
+    )
+    inst1_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO instructors (user_id, licence_no, joined_on, status, hourly_rate_paise)
+        VALUES (?, 'OPEN-LIC-01', ?, 'active', NULL)
+        """,
+        (inst1_id, rules.today_ist()),
+    )
+    conn.executemany(
+        "INSERT OR IGNORE INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, ?)",
+        [(inst1_id, "car"), (inst1_id, "scooter_gearless"), (inst1_id, "bike_geared")],
+    )
+
+    vehicles = []
+    for i in range(1, 13):
+        vehicles.append((f"Car {i:02d}", "car", f"OPEN-CAR-{i:02d}", "active", None, None))
+    for i in range(1, 3):
+        vehicles.append((f"Scooter {i:02d}", "scooter_gearless", f"OPEN-SCOOTER-{i:02d}", "active", None, None))
+    for i in range(1, 5):
+        vehicles.append((f"Bike {i:02d}", "bike_geared", f"OPEN-BIKE-{i:02d}", "active", None, None))
+    conn.executemany(
+        """
+        INSERT INTO vehicles (label, vehicle_type, reg_no, status, insurance_expiry, next_service_date)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        vehicles,
+    )
+
+
 def seed_multi_actor_db(db_path=None):
-    """Build base seed + full 10-instructor / 4-learner roster with NO demo lessons/payments."""
+    """Build legacy OPEN-* 10-instructor / 4-learner roster with NO demo lessons/payments for unit tests."""
     target = Path(db_path) if db_path is not None else db.DATABASE
-    seed.seed_db(target)
+    if target.exists():
+        target.unlink()
+    db.init_db(target)
     conn = db.get_db(target)
     try:
-        _add_roster(conn, generate_password_hash(config.DEMO_PASSWORD))
+        pw_hash = generate_password_hash(config.DEMO_PASSWORD)
+        _seed_legacy_base(conn, pw_hash)
+        _add_roster(conn, pw_hash)
         conn.commit()
     except Exception:
         conn.rollback()
