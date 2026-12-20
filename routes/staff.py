@@ -539,7 +539,10 @@ def book_enquiry_trial_route(enquiry_id):
         conn.close()
     if utils.wants_json():
         return jsonify(res), res["status"]
-    flash("Trial lesson booked.", "success")
+    if res.get("generated_password"):
+        flash(f"Trial lesson booked. Temporary password (shown once): {res['generated_password']}", "success")
+    else:
+        flash("Trial lesson booked.", "success")
     return redirect(url_for("staff.enquiries_page"))
 
 
@@ -573,7 +576,10 @@ def enrol_page():
             if utils.wants_json():
                 return jsonify(res), res["status"]
             if res["ok"]:
-                flash("Learner enrolled successfully.", "success")
+                if res.get("generated_password"):
+                    flash(f"Learner enrolled successfully. Temporary password (shown once): {res['generated_password']}", "success")
+                else:
+                    flash("Learner enrolled successfully.", "success")
                 return redirect(url_for("learner.learner_documents_page", learner_id=res["learner"]["id"]))
             return utils.render_form_error(
                 "enrol.html",

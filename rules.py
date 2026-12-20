@@ -1,5 +1,6 @@
 import base64
 import re
+import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -1689,6 +1690,7 @@ def book_trial_from_enquiry(
 
     try:
         learner_id = enq["learner_id"]
+        generated_pw = None
         if learner_id is None:
             existing_user = conn.execute("SELECT id, role FROM users WHERE phone = ?", (enq["phone"],)).fetchone()
             if existing_user is not None:
@@ -1700,7 +1702,8 @@ def book_trial_from_enquiry(
                 else:
                     return {"ok": False, "status": 409, "error": "Phone already belongs to a non-learner account"}
             else:
-                pw_hash = generate_password_hash(config.DEMO_PASSWORD)
+                generated_pw = secrets.token_urlsafe(10)
+                pw_hash = generate_password_hash(generated_pw)
                 u_cur = conn.execute(
                     "INSERT INTO users (name, phone, password_hash, role) VALUES (?, ?, ?, 'learner')",
                     (enq["name"], enq["phone"], pw_hash),
@@ -1753,7 +1756,10 @@ def book_trial_from_enquiry(
         raise
 
     lesson = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
-    return {"ok": True, "status": 200, "lesson": lesson, "learner_id": learner_id}
+    res = {"ok": True, "status": 200, "lesson": lesson, "learner_id": learner_id}
+    if generated_pw:
+        res["generated_password"] = generated_pw
+    return res
 
 
 def enrol_learner(
@@ -1789,7 +1795,12 @@ def enrol_learner(
         if enq_check is None:
             return {"ok": False, "status": 404, "error": "Enquiry not found"}
 
-    pw = password or config.DEMO_PASSWORD
+    generated_pw = None
+    if password:
+        pw = password
+    else:
+        generated_pw = secrets.token_urlsafe(10)
+        pw = generated_pw
     pref_flag = 1 if prefer_female_instructor else 0
 
     try:
@@ -1860,7 +1871,12 @@ def enrol_learner(
         raise
 
     learner = dict(conn.execute("SELECT * FROM learners WHERE id = ?", (learner_id,)).fetchone())
-    return {"ok": True, "status": 200, "learner": learner}
+    res = {"ok": True, "status": 200, "learner": learner}
+    if generated_pw and learner["user_id"]:
+        # Only expose generated_pw when a brand-new user account was created (not existing enquiry learner)
+        if enq_id_val is None or (enq_check is not None and enq_check["learner_id"] is None):
+            res["generated_password"] = generated_pw
+    return res
 
 
 def link_guardian(conn, actor_id, parent_user_id, learner_id, clock=None):

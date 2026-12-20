@@ -24,7 +24,10 @@ def index():
     if user_id:
         conn = utils.get_conn()
         try:
-            row = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+            row = conn.execute(
+                "SELECT role FROM users WHERE id = ? AND approval_status = 'approved'",
+                (user_id,),
+            ).fetchone()
         finally:
             conn.close()
         if row is not None:
@@ -184,7 +187,7 @@ def demo_login(role):
     conn = utils.get_conn()
     try:
         user = conn.execute(
-            "SELECT id, role FROM users WHERE phone = ? AND role = ?",
+            "SELECT id, role FROM users WHERE phone = ? AND role = ? AND approval_status = 'approved'",
             (phone, role),
         ).fetchone()
         if user is None:

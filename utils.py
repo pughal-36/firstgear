@@ -251,9 +251,20 @@ def role_required(*allowed_roles):
             conn = get_conn()
             try:
                 user = conn.execute(
-                    "SELECT id, name, phone, role, gender, hourly_rate FROM users WHERE id = ?",
+                    "SELECT id, name, phone, role, gender, hourly_rate, approval_status FROM users WHERE id = ?",
                     (user_id,),
                 ).fetchone()
+                inst_inactive = False
+                if user is not None and user["role"] == "instructor":
+                    has_inst = conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'instructors'"
+                    ).fetchone()
+                    if has_inst is not None:
+                        inst_row = conn.execute(
+                            "SELECT status FROM instructors WHERE user_id = ?",
+                            (user_id,),
+                        ).fetchone()
+                        inst_inactive = inst_row is None or inst_row["status"] != "active"
             finally:
                 conn.close()
 
@@ -262,6 +273,12 @@ def role_required(*allowed_roles):
                 if request.is_json:
                     return jsonify({"error": "Authentication required"}), 401
                 return render_template("error.html", code=401, message="Please log in to continue."), 401
+
+            if user["approval_status"] != "approved" or inst_inactive:
+                session.clear()
+                if request.is_json:
+                    return jsonify({"error": "Account is not active or approved"}), 403
+                return render_template("error.html", code=403, message="Your account is not active or approved."), 403
 
             if allowed_roles and user["role"] not in allowed_roles:
                 if request.is_json:

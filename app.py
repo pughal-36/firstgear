@@ -37,6 +37,8 @@ def create_app(db_path=None, testing=False, demo_logins_enabled=None, backups_di
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_BYTES
     app.config["TESTING"] = testing
     app.config["CSRF_ENABLED"] = (not testing) if csrf_enabled is None else bool(csrf_enabled)
+    if app.config["DEMO_LOGINS_ENABLED"] and not testing:
+        app.logger.warning("DEMO_LOGINS_ENABLED is ON (set FIRSTGEAR_DEMO_LOGINS=0 to disable).")
 
     app.jinja_env.filters["rupees"] = rules.rupees
     app.jinja_env.globals["rupees"] = rules.rupees

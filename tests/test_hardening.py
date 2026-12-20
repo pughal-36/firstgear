@@ -530,3 +530,60 @@ class TestStage3AHardening(unittest.TestCase):
             conn.close()
         trav_resp = self.client.get(f"/documents/{trav_id}/file")
         self.assertEqual(trav_resp.status_code, 403)
+
+    def test_item11_role_required_checks_approval_startup_warning_and_random_enrol_password(self):
+        # 1. Startup warning when DEMO_LOGINS_ENABLED is on and testing=False
+        with self.assertLogs("app", level="WARNING") as cm:
+            create_app(db_path=self.db_path, testing=False, demo_logins_enabled=True)
+        self.assertTrue(any("DEMO_LOGINS_ENABLED" in msg for msg in cm.output))
+
+        # 2. role_required blocks user whose approval_status becomes rejected/pending after login
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        self.assertEqual(self.client.get("/enrol").status_code, 200)
+        conn = db.get_db(self.db_path)
+        try:
+            conn.execute("UPDATE users SET approval_status = 'rejected' WHERE id = ?", (self.staff_id,))
+            conn.commit()
+        finally:
+            conn.close()
+        blocked = self.client.get("/enrol")
+        self.assertEqual(blocked.status_code, 403)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn("user_id", sess)
+
+        # Restore staff approval for next check
+        conn = db.get_db(self.db_path)
+        try:
+            conn.execute("UPDATE users SET approval_status = 'approved' WHERE id = ?", (self.staff_id,))
+            course_id = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+            conn.commit()
+        finally:
+            conn.close()
+
+        # 3. Blank password on /enrol generates random password shown once (not DEMO_PASSWORD)
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        enrol_resp = self.client.post(
+            "/enrol",
+            data={
+                "name": "Temp Pass Learner",
+                "phone": "9000088776",
+                "course_id": str(course_id),
+                "password": "",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(enrol_resp.status_code, 200)
+        enrol_html = enrol_resp.get_data(as_text=True)
+        self.assertIn("Temporary password (shown once):", enrol_html)
+        import re
+        m = re.search(r"Temporary password \(shown once\):\s*([^\s<]+)", enrol_html)
+        self.assertIsNotNone(m)
+        gen_pw = m.group(1)
+        self.assertNotEqual(gen_pw, config.DEMO_PASSWORD)
+
+        # New learner can log in with generated password, not DEMO_PASSWORD
+        self.client.post("/logout")
+        bad_login = helpers.login_as(self.client, "9000088776", password=config.DEMO_PASSWORD)
+        self.assertEqual(bad_login.status_code, 401)
+        good_login = helpers.login_as(self.client, "9000088776", password=gen_pw)
+        self.assertEqual(good_login.status_code, 302)
