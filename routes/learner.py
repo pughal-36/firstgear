@@ -425,7 +425,7 @@ def learner_documents_page(learner_id):
             return render_template("error.html", code=403, message="Forbidden."), 403
 
         if request.method == "POST":
-            doc_type = request.form.get("doc_type") or "Document"
+            doc_type = request.form.get("doc_type") or ""
             uploaded = request.files.get("file")
             if uploaded is None or not uploaded.filename:
                 res = {"ok": False, "status": 409, "error": "Please select a file"}
@@ -476,10 +476,15 @@ def download_document_file(doc_id):
     finally:
         conn.close()
 
-    full_path = Path(current_app.config["UPLOADS_DIR"]).resolve() / doc["file_path"]
+    uploads_root = Path(current_app.config["UPLOADS_DIR"]).resolve()
+    full_path = (uploads_root / doc["file_path"]).resolve()
+    if not full_path.is_relative_to(uploads_root):
+        return render_template("error.html", code=403, message="Forbidden."), 403
     if not full_path.exists():
         return render_template("error.html", code=404, message="File missing on disk."), 404
-    return send_file(full_path)
+    resp = send_file(full_path, as_attachment=full_path.suffix.lower() == ".pdf")
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @learner_bp.route("/learners/<int:learner_id>/signature", methods=["POST"])
@@ -537,10 +542,15 @@ def get_signature_file(learner_id):
         conn.close()
     if row is None or not row["signature_path"]:
         return render_template("error.html", code=404, message="No signature found."), 404
-    full_path = Path(current_app.config["UPLOADS_DIR"]).resolve() / row["signature_path"]
+    uploads_root = Path(current_app.config["UPLOADS_DIR"]).resolve()
+    full_path = (uploads_root / row["signature_path"]).resolve()
+    if not full_path.is_relative_to(uploads_root):
+        return render_template("error.html", code=403, message="Forbidden."), 403
     if not full_path.exists():
         return render_template("error.html", code=404, message="Signature file missing."), 404
-    return send_file(full_path, mimetype="image/png")
+    resp = send_file(full_path, mimetype="image/png")
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @learner_bp.route("/progress")

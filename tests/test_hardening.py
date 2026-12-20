@@ -29,7 +29,11 @@ class TestStage3AHardening(unittest.TestCase):
             self.learner2_id = learners[1]["id"]
             self.inst_id = learners[0]["assigned_instructor_id"] or helpers.get_first_instructor_id(conn)
             self.car1_id = helpers.get_first_vehicle_id(conn, "car")
-            self.app = create_app(db_path=self.db_path, testing=True)
+            self.app = create_app(
+                db_path=self.db_path,
+                testing=True,
+                uploads_dir=Path(self.tmpdir.name) / "uploads",
+            )
             self.client = self.app.test_client()
         finally:
             conn.close()
@@ -470,3 +474,59 @@ class TestStage3AHardening(unittest.TestCase):
             data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD, "csrf_token": m.group(1)},
         )
         self.assertEqual(ok_resp.status_code, 302)
+
+    def test_item10_upload_magic_bytes_doc_type_nosniff_and_path_containment(self):
+        import base64
+        import io
+
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        )
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+
+        # 1. Invalid doc_type -> 400
+        bad_dt = self.client.post(
+            f"/learners/{self.learner1_id}/documents",
+            data={"doc_type": "Executable", "file": (io.BytesIO(tiny_png), "id.png")},
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(bad_dt.status_code, 400)
+
+        # 2. Disguised HTML with .png extension (invalid magic bytes) -> 400
+        bad_magic = self.client.post(
+            f"/learners/{self.learner1_id}/documents",
+            data={"doc_type": "ID Proof", "file": (io.BytesIO(b"<script>alert(1)</script>"), "fake.png")},
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(bad_magic.status_code, 400)
+
+        # 3. Valid PDF magic bytes -> 200, download has nosniff & attachment
+        ok_pdf = self.client.post(
+            f"/learners/{self.learner1_id}/documents",
+            data={"doc_type": "ID Proof", "file": (io.BytesIO(b"%PDF-1.4\n%fake"), "id.pdf")},
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(ok_pdf.status_code, 200)
+        doc_id = ok_pdf.get_json()["document"]["id"]
+        dl = self.client.get(f"/documents/{doc_id}/file")
+        self.assertEqual(dl.status_code, 200)
+        self.assertEqual(dl.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertIn("attachment", dl.headers.get("Content-Disposition", ""))
+        dl.close()
+
+        # 4. Path traversal in DB file_path must be blocked with 403
+        conn = db.get_db(self.db_path)
+        try:
+            conn.execute(
+                "INSERT INTO learner_documents (learner_id, doc_type, file_path, uploaded_at) VALUES (?, 'ID Proof', '../../app.py', '2026-12-19T10:00:00')",
+                (self.learner1_id,),
+            )
+            trav_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            conn.commit()
+        finally:
+            conn.close()
+        trav_resp = self.client.get(f"/documents/{trav_id}/file")
+        self.assertEqual(trav_resp.status_code, 403)

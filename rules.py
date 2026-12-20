@@ -1894,6 +1894,26 @@ def link_guardian(conn, actor_id, parent_user_id, learner_id, clock=None):
     return {"ok": True, "status": 200, "parent_user_id": parent_user_id, "learner_id": learner_id}
 
 
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+PDF_MAGIC = b"%PDF-"
+JPG_MAGIC = b"\xff\xd8\xff"
+ALLOWED_DOC_TYPES = ("ID Proof", "Address Proof", "Photo", "Learner Licence")
+
+
+def _valid_upload_magic(ext, file_bytes):
+    """Verify file magic bytes match the allowed extension."""
+    if not file_bytes:
+        return False
+    ext_low = (ext or "").lower()
+    if ext_low == "pdf":
+        return file_bytes.startswith(PDF_MAGIC)
+    if ext_low == "png":
+        return file_bytes.startswith(PNG_MAGIC)
+    if ext_low in ("jpg", "jpeg"):
+        return file_bytes.startswith(JPG_MAGIC)
+    return False
+
+
 def _safe_filename(original_name):
     base = Path(original_name or "").name
     ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
@@ -1905,7 +1925,9 @@ def _safe_filename(original_name):
 
 def save_learner_document(conn, actor_id, learner_id, doc_type, filename, file_bytes, uploads_dir=None, clock=None):
     """Validate and save a learner document under uploads/<learner_id>/ (REQ-DOC-01)."""
-    doc_type = (doc_type or "").strip() or "Document"
+    doc_type = (doc_type or "").strip()
+    if doc_type not in ALLOWED_DOC_TYPES:
+        return {"ok": False, "status": 400, "error": "Invalid document type"}
     learner = conn.execute("SELECT id FROM learners WHERE id = ?", (learner_id,)).fetchone()
     if learner is None:
         return {"ok": False, "status": 404, "error": "Learner not found"}
@@ -1914,9 +1936,11 @@ def save_learner_document(conn, actor_id, learner_id, doc_type, filename, file_b
     if len(file_bytes) > config.MAX_UPLOAD_BYTES:
         return {"ok": False, "status": 409, "error": "File exceeds 5 MB limit"}
 
-    safe_name, _ = _safe_filename(filename)
+    safe_name, ext = _safe_filename(filename)
     if safe_name is None:
         return {"ok": False, "status": 409, "error": "Only PDF, JPG, and PNG files are allowed"}
+    if not _valid_upload_magic(ext, file_bytes):
+        return {"ok": False, "status": 400, "error": "File contents do not match PDF, JPG, or PNG format"}
 
     root = Path(uploads_dir) if uploads_dir is not None else Path(config.UPLOADS_DIR)
     folder = root / str(learner_id)
@@ -1944,9 +1968,6 @@ def save_learner_document(conn, actor_id, learner_id, doc_type, filename, file_b
 
     doc = dict(conn.execute("SELECT * FROM learner_documents WHERE id = ?", (doc_id,)).fetchone())
     return {"ok": True, "status": 200, "document": doc}
-
-
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def save_learner_signature(conn, actor_id, learner_id, data_url, uploads_dir=None, clock=None):
@@ -2593,6 +2614,10 @@ def register_applicant(
             }
         if sig_str and not sig_str.startswith("data:image/png;base64,"):
             return {"ok": False, "status": 409, "error": "Invalid PNG signature data"}
+        for field_key, (label, fname, fbytes) in docs_map.items():
+            safe_chk, ext_chk = _safe_filename(fname)
+            if safe_chk is None or not _valid_upload_magic(ext_chk, fbytes):
+                return {"ok": False, "status": 400, "error": f"{label} must be a valid PDF, JPG, or PNG file"}
 
     now_str = now_ist(clock).replace(microsecond=0).isoformat()
     learner_id = None
