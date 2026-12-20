@@ -120,16 +120,20 @@ class TestBookingRules(unittest.TestCase):
         self.assertTrue(res["ok"])
 
     def test_req_book_02_outside_operating_hours_returns_409(self):
-        early = self._book(self.car_learner, self.female_inst, self.car1, "05:30")
-        late = self._book(self.car_learner, self.female_inst, self.car1, "19:30")
+        early = self._book(self.car_learner, self.female_inst, self.car1, "06:45")
+        late = self._book(self.car_learner, self.female_inst, self.car1, "16:00")
         self.assertEqual(early["status"], 409)
         self.assertEqual(late["status"], 409)
 
-    def test_req_book_02_outside_instructor_shift_returns_409(self):
-        # female_inst is on morning shift (06:00-13:00), so 14:00 must be rejected
+    def test_req_book_02_fixed_lunch_returns_409_and_afternoon_allowed(self):
+        # 11:30-12:15 overlaps fixed 12:00-13:00 lunch -> 409
+        lunch_overlap = self._book(self.car_learner, self.female_inst, self.car1, "11:30")
+        self.assertFalse(lunch_overlap["ok"])
+        self.assertEqual(lunch_overlap["status"], 409)
+        # Afternoon within 07:00-16:30 works for every instructor without shifts
         res = self._book(self.car_learner, self.female_inst, self.car1, "14:00")
-        self.assertFalse(res["ok"])
-        self.assertEqual(res["status"], 409)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["status"], 200)
 
     def test_req_book_03_female_instructor_filter(self):
         conn = db.get_db(self.db_path)

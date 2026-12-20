@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import config
 import db
 import rules
 import seed
@@ -147,3 +148,85 @@ class TestSchemaV2Expand(unittest.TestCase):
             self.assertRegex(res["learner"]["access_code"], r"^[0-9]{6}$")
         finally:
             conn.close()
+
+
+class TestFixedHoursD64(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_hrs.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+        conn = db.get_db(self.db_path)
+        try:
+            self.staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            self.inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            self.learner_id = conn.execute(
+                "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Car Learner'"
+            ).fetchone()["id"]
+            self.car_course_id = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
+            self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
+        finally:
+            conn.close()
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_req_hrs_01_fixed_hours_and_lunch(self):
+        from app import create_app
+
+        self.assertEqual(config.OPERATING_START, "07:00")
+        self.assertEqual(config.OPERATING_END, "16:30")
+        self.assertEqual(config.LUNCH_START, "12:00")
+        self.assertEqual(config.LUNCH_END, "13:00")
+        self.assertFalse(hasattr(config, "SHIFT_WINDOWS"))
+
+        conn = db.get_db(self.db_path)
+        try:
+            # 06:45 (before 07:00) and 16:00 (ends 16:45 > 16:30) rejected with config hours
+            early = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "06:45")
+            self.assertEqual(early["status"], 409)
+            self.assertIn("07:00 to 16:30", early["error"])
+
+            late = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "16:00")
+            self.assertEqual(late["status"], 409)
+            self.assertIn("07:00 to 16:30", late["error"])
+
+            # Lunch overlap (11:30-12:15 and 12:15-13:00) rejected
+            lunch1 = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "11:30")
+            self.assertEqual(lunch1["status"], 409)
+            lunch2 = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "12:15")
+            self.assertEqual(lunch2["status"], 409)
+
+            # 13:00-13:45 and 15:45-16:30 succeed WITHOUT any instructor_shifts row
+            conn.execute("DELETE FROM instructor_shifts")
+            conn.commit()
+            ok1 = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "13:00")
+            self.assertTrue(ok1["ok"])
+            ok2 = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "15:45")
+            self.assertTrue(ok2["ok"])
+
+            # Moving onto lunch rejected; moving to 07:00 succeeds
+            mv_lunch = rules.move_lesson(conn, self.staff_id, ok1["lesson"]["id"], "2026-12-28", "11:45")
+            self.assertEqual(mv_lunch["status"], 409)
+
+            # needs_reschedule lesson does NOT block its slot
+            conn.execute("UPDATE lessons SET status = 'needs_reschedule' WHERE id = ?", (ok2["lesson"]["id"],))
+            conn.commit()
+            rebook = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "15:45")
+            self.assertTrue(rebook["ok"])
+
+            # Free-slot finder excludes 12:00-13:00 lunch and works without instructor_shifts
+            slots = rules.find_free_slots(conn, "2026-12-29", self.car_course_id, limit=200)
+            self.assertTrue(len(slots) > 0)
+            for s in slots:
+                self.assertGreaterEqual(s["start_time"], "07:00")
+                self.assertLessEqual(s["end_time"], "16:30")
+                self.assertFalse(rules.slots_overlap(s["start_time"], s["end_time"], "12:00", "13:00"))
+        finally:
+            conn.close()
+
+        # /shifts route is removed (404)
+        app = create_app(db_path=self.db_path, testing=True)
+        client = app.test_client()
+        client.post("/login", data={"phone": "OPEN-OWNER-1", "password": config.DEMO_PASSWORD})
+        self.assertEqual(client.get("/shifts").status_code, 404)
+        self.assertNotIn("/shifts", client.get("/owner").get_data(as_text=True))

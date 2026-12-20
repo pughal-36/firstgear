@@ -56,9 +56,11 @@ class TestInstructorCalendar(unittest.TestCase):
         day_resp = self.client.get(f"/calendar?view=day&date={self.today}")
         self.assertEqual(day_resp.status_code, 200)
         day_html = day_resp.get_data(as_text=True)
-        self.assertIn("06:00", day_html)
-        self.assertIn("06:15", day_html)
-        self.assertIn("06:30", day_html)
+        self.assertIn("07:00", day_html)
+        self.assertIn("07:15", day_html)
+        self.assertIn("12:00–12:15", day_html)
+        self.assertIn("Lunch Break", day_html)
+        self.assertNotIn("06:00", day_html)
         self.assertIsNone(re.search(r"https?://", day_html, re.IGNORECASE))
 
         week_resp = self.client.get(f"/calendar?view=week&date={self.today}")
@@ -70,8 +72,8 @@ class TestInstructorCalendar(unittest.TestCase):
     def test_req_cal_02_lunch_block_rules_and_booking_rejection(self):
         conn = db.get_db(self.db_path)
         try:
-            # Lunch block outside morning shift (06:00-13:00) -> 409
-            bad = rules.add_instructor_block(conn, self.staff_id, self.inst_id, self.today, "14:00", "lunch")
+            # Block extending past 16:30 operating hours -> 409
+            bad = rules.add_instructor_block(conn, self.staff_id, self.inst_id, self.today, "16:00", "lunch")
             self.assertFalse(bad["ok"])
             self.assertEqual(bad["status"], 409)
 

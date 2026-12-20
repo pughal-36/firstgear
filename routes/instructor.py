@@ -41,40 +41,6 @@ def calendar_context(conn, view="day", day_str=None, req_id=None):
     }
 
 
-def _shifts_context(conn, ref_date=None):
-    ref_date = utils.safe_query_date(ref_date, rules.today_ist(utils.get_clock()))
-    instructors = rules.list_available_instructors(conn)
-    if g.current_user["role"] == "instructor":
-        rows = conn.execute(
-            """
-            SELECT s.*, u.name AS instructor_name
-            FROM instructor_shifts s
-            JOIN users u ON u.id = s.instructor_id
-            WHERE s.instructor_id = ? AND s.shift_date >= ?
-            ORDER BY s.shift_date, s.shift
-            """,
-            (g.current_user["id"], ref_date),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            """
-            SELECT s.*, u.name AS instructor_name
-            FROM instructor_shifts s
-            JOIN users u ON u.id = s.instructor_id
-            WHERE s.shift_date >= ?
-            ORDER BY s.shift_date, u.name, s.shift
-            LIMIT 100
-            """,
-            (ref_date,),
-        ).fetchall()
-    return {
-        "user": g.current_user,
-        "shifts": [dict(r) for r in rows],
-        "instructors": instructors,
-        "today": ref_date,
-    }
-
-
 def assessments_context(conn):
     requests_list = [
         dict(r)
@@ -212,48 +178,6 @@ def delete_calendar_block_route(block_id):
             url_for("instructor.calendar_page", view="day", date=block["block_date"], instructor_id=block["instructor_id"])
         )
     return redirect(url_for("instructor.calendar_page"))
-
-
-@instructor_bp.route("/shifts", methods=["GET", "POST"])
-@utils.role_required("owner", "office_staff", "instructor")
-def shifts_page():
-    conn = utils.get_conn()
-    try:
-        if request.method == "POST":
-            if g.current_user["role"] == "instructor":
-                return render_template("error.html", code=403, message="Only office staff or owner can assign shifts."), 403
-            data, payload_err = utils.get_payload()
-            if payload_err is not None:
-                return payload_err
-            try:
-                instructor_id = utils.safe_int(data, "instructor_id", "instructor")
-            except ValueError as exc:
-                res = {"ok": False, "status": 400, "error": str(exc)}
-            else:
-                res = rules.add_instructor_shift(
-                    conn,
-                    actor_id=g.current_user["id"],
-                    instructor_id=instructor_id,
-                    shift_date=data.get("shift_date"),
-                    shift=data.get("shift"),
-                    clock=utils.get_clock(),
-                )
-            if utils.wants_json():
-                return jsonify(res), res["status"]
-            if res["ok"]:
-                flash("Shift assigned.", "success")
-                return redirect(url_for("instructor.shifts_page"))
-            return utils.render_form_error(
-                "shifts.html",
-                data,
-                res["error"],
-                status=400,
-                **_shifts_context(conn),
-            )
-        ctx = _shifts_context(conn, ref_date=request.args.get("date"))
-    finally:
-        conn.close()
-    return render_template("shifts.html", **ctx), 200
 
 
 @instructor_bp.route("/lessons/<int:lesson_id>/complete", methods=["POST"])

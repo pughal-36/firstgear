@@ -7,6 +7,7 @@ from functools import wraps
 from flask import current_app, g, jsonify, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import config
 import db
 
 
@@ -213,7 +214,16 @@ def infer_error_field(message):
         return "reason"
     if "vehicle" in msg or "backup" in msg or "maintenance" in msg:
         return "vehicle_id"
-    if "06:00 to 20:00" in msg or "07:00 to 16:30" in msg or "blocked" in msg or "booked" in msg or "start_time" in msg or "end_time" in msg:
+    if (
+        "06:00 to 20:00" in msg
+        or "07:00 to 16:30" in msg
+        or config.OPERATING_START in msg
+        or "lunch" in msg
+        or "blocked" in msg
+        or "booked" in msg
+        or "start_time" in msg
+        or "end_time" in msg
+    ):
         return "start_time"
     if "incident time" in msg:
         return "incident_time"
@@ -375,7 +385,6 @@ def get_nav_links(role, demo_clock_enabled=False):
                 {"label": "Assessments", "url": url_for("instructor.assessments_page")},
                 {"label": "Bookings", "url": url_for("staff.bookings_page")},
                 {"label": "Calendar", "url": url_for("instructor.calendar_page")},
-                {"label": "Shifts", "url": url_for("instructor.shifts_page")},
                 {"label": "Enquiries", "url": url_for("staff.enquiries_page")},
                 {"label": "Enrolment", "url": url_for("staff.enrol_page")},
                 {"label": "Progress", "url": url_for("learner.progress_page")},
@@ -391,7 +400,6 @@ def get_nav_links(role, demo_clock_enabled=False):
         links.extend(
             [
                 {"label": "Calendar", "url": url_for("instructor.calendar_page")},
-                {"label": "Shifts", "url": url_for("instructor.shifts_page")},
                 {"label": "Timeline", "url": url_for("learner.timeline_page")},
                 {"label": "Progress", "url": url_for("learner.progress_page")},
             ]

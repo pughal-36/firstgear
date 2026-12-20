@@ -38,11 +38,10 @@
 </form>
 
 <div class="d-flex flex-wrap gap-2 mb-3 small">
-  <span class="badge text-bg-success">Free (in shift)</span>
+  <span class="badge text-bg-success">Free (07:00–16:30)</span>
   <span class="badge text-bg-primary">Booked lesson</span>
-  <span class="badge text-bg-warning">Lunch block</span>
+  <span class="badge text-bg-warning">Lunch break (12:00–13:00)</span>
   <span class="badge text-bg-danger">Unavailable</span>
-  <span class="badge text-bg-secondary">Off shift</span>
 </div>
 
 {% if selected_instructor %}
@@ -52,9 +51,7 @@
       <div class="card shadow-sm">
         <div class="card-header d-flex justify-content-between align-items-center">
           <span class="fw-semibold">{{ selected_instructor.name }} — {{ day_data.date }}</span>
-          <span class="small text-muted">
-            Shifts: {{ day_data.shifts|join(', ') if day_data.shifts else 'None scheduled' }}
-          </span>
+          <span class="small text-muted">Working hours: 07:00–16:30 (Lunch 12:00–13:00)</span>
         </div>
         <div class="table-responsive">
           <table class="table table-sm table-bordered mb-0 align-middle">
@@ -133,7 +130,7 @@
           <a href="{{ url_for('instructor.calendar_page', view='day', date=day.date, instructor_id=selected_instructor.id) }}" class="fw-semibold text-decoration-none">
             {{ day.weekday }} {{ day.date }}
           </a>
-          <span class="badge text-bg-light">{{ day.shifts|join(', ') if day.shifts else 'Off' }}</span>
+          <span class="badge text-bg-light">07:00–16:30</span>
         </div>
         <div class="card-body p-2">
           <div class="small mb-2">

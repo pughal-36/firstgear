@@ -58,9 +58,12 @@ class TestBookingScreens(unittest.TestCase):
             rules.add_instructor_block(conn, self.staff_id, self.inst_f, self.future_date, "09:00", "lunch")
             slots_f = rules.find_free_slots(conn, self.future_date, self.car_course_id, female_only=True, limit=200)
             self.assertTrue(len(slots_f) > 0)
+            inst_f_slots = [s for s in slots_f if s["instructor_id"] == self.inst_f]
+            self.assertTrue(len(inst_f_slots) > 0)
             for s in slots_f:
                 self.assertEqual(s["instructor_gender"], "female")
-                self.assertFalse(rules.slots_overlap(s["start_time"], s["end_time"], "09:00", "10:00"))
+                if s["instructor_id"] == self.inst_f:
+                    self.assertFalse(rules.slots_overlap(s["start_time"], s["end_time"], "09:00", "10:00"))
         finally:
             conn.close()
 

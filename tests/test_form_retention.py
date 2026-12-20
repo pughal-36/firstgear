@@ -281,7 +281,7 @@ class TestFormRetention(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         html = self._assert_offline_html(resp)
         self.assertIn('value="05:00"', html)
-        self.assertIn("06:00 to 20:00", html)
+        self.assertIn("07:00 to 16:30", html)
         self.client.post("/logout")
 
         self._login("OPEN-LEARNER-01")
@@ -297,7 +297,7 @@ class TestFormRetention(unittest.TestCase):
         )
         self.assertEqual(l_resp.status_code, 400)
         l_html = self._assert_offline_html(l_resp)
-        self.assertIn("06:00 to 20:00", l_html)
+        self.assertIn("07:00 to 16:30", l_html)
 
     def test_calendar_lunch_block_retention_on_error(self):
         self._login("OPEN-INST-01")
@@ -319,7 +319,7 @@ class TestFormRetention(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         html = self._assert_offline_html(resp)
         self.assertIn('value="19:30"', html)
-        self.assertIn("shift", html.lower())
+        self.assertIn("07:00 to 16:30", html)
 
     def test_payments_retention_on_error(self):
         self._login("OPEN-STAFF-1")

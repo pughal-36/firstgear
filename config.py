@@ -34,14 +34,11 @@ GST_RATE = GST_PERCENT / 100
 EXTRA_LESSON_RATE_PAISE = 45000
 EXTRA_LESSON_RATE = 450
 
-# Morning and evening instructor shift time windows (24-hour HH:MM).
-SHIFT_WINDOWS = {
-    "morning": ("06:00", "13:00"),
-    "evening": ("13:00", "20:00"),
-}
-
-OPERATING_START = "06:00"
-OPERATING_END = "20:00"
+# Fixed working day and lunch break (D-64, REQ-HRS-01).
+OPERATING_START = "07:00"
+OPERATING_END = "16:30"
+LUNCH_START = "12:00"
+LUNCH_END = "13:00"
 
 # Fixed Asia/Kolkata timezone offset (D-20, REQ-SET-03).
 IST_OFFSET_HOURS = 5

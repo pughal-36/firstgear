@@ -164,20 +164,20 @@ class TestBlueprintsAndNewFeatures(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_owner_courses_activity_logs_and_instructor_shifts_routes(self):
-        # Logged out -> 401
-        for path in ("/courses", "/activity-logs", "/shifts"):
+    def test_owner_courses_activity_logs_and_removed_shifts_routes(self):
+        # Logged out -> 401 on protected routes, /shifts removed (404)
+        for path in ("/courses", "/activity-logs"):
             self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.get("/shifts").status_code, 404)
 
-        # Instructor can open /shifts (200) but cannot open /courses or /activity-logs (403) or POST /shifts (403)
+        # Instructor cannot open /courses or /activity-logs (403); /shifts is removed (404)
         self._login("OPEN-INST-01")
-        self.assertEqual(self.client.get("/shifts").status_code, 200)
-        self.assertEqual(self.client.post("/shifts", data={}).status_code, 403)
+        self.assertEqual(self.client.get("/shifts").status_code, 404)
         self.assertEqual(self.client.get("/courses").status_code, 403)
         self.assertEqual(self.client.get("/activity-logs").status_code, 403)
         self.client.post("/logout")
 
-        # Owner opens /courses, updates a course fee, assigns a shift, and checks /activity-logs
+        # Owner opens /courses, updates a course fee, and checks /activity-logs
         self._login("OPEN-OWNER-1")
         courses_resp = self.client.get("/courses")
         self.assertEqual(courses_resp.status_code, 200)
@@ -186,7 +186,6 @@ class TestBlueprintsAndNewFeatures(unittest.TestCase):
         conn = db.get_db(self.db_path)
         try:
             cid = conn.execute("SELECT id FROM courses WHERE name = 'Refresher'").fetchone()["id"]
-            inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
         finally:
             conn.close()
 
@@ -197,14 +196,6 @@ class TestBlueprintsAndNewFeatures(unittest.TestCase):
         )
         self.assertEqual(upd.status_code, 200)
         self.assertIn("₹750.00", upd.get_data(as_text=True))
-
-        sh = self.client.post(
-            "/shifts",
-            data={"instructor_id": str(inst_id), "shift_date": "2026-12-28", "shift": "evening"},
-            follow_redirects=True,
-        )
-        self.assertEqual(sh.status_code, 200)
-        self.assertIn("2026-12-28", sh.get_data(as_text=True))
 
         logs_resp = self.client.get("/activity-logs?action=update_course")
         self.assertEqual(logs_resp.status_code, 200)

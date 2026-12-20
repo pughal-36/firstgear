@@ -112,20 +112,8 @@ def _check_operating_hours(start_time, end_time):
     return True
 
 
-def _check_instructor_shift(conn, instructor_id, lesson_date, start_time, end_time):
-    shifts = conn.execute(
-        "SELECT shift FROM instructor_shifts WHERE instructor_id = ? AND shift_date = ?",
-        (instructor_id, lesson_date),
-    ).fetchall()
-    if not shifts:
-        return False
-    s_min = _to_minutes(start_time)
-    e_min = _to_minutes(end_time)
-    for row in shifts:
-        win_start, win_end = config.SHIFT_WINDOWS[row["shift"]]
-        if s_min >= _to_minutes(win_start) and e_min <= _to_minutes(win_end):
-            return True
-    return False
+def _overlaps_fixed_lunch(start_time, end_time):
+    return slots_overlap(start_time, end_time, config.LUNCH_START, config.LUNCH_END)
 
 
 def _has_block_overlap(conn, instructor_id, block_date, start_time, end_time):
@@ -165,13 +153,13 @@ def _validate_hhmm(value, label="time"):
 
 
 def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exclude_lesson_id=None):
-    # Only 'cancelled' frees the slot; 'cancelled_late', 'booked', 'completed', 'reassigned' block it.
+    # Only 'cancelled' and 'needs_reschedule' free the slot; 'cancelled_late', 'booked', 'completed', 'reassigned' block it.
     params = (entity_id, lesson_date, exclude_lesson_id, exclude_lesson_id, end_time, start_time)
     if column == "instructor_id":
         rows = conn.execute(
             """
             SELECT id FROM lessons
-            WHERE instructor_id = ? AND lesson_date = ? AND status != 'cancelled'
+            WHERE instructor_id = ? AND lesson_date = ? AND status NOT IN ('cancelled', 'needs_reschedule')
               AND (? IS NULL OR id != ?) AND start_time < ? AND end_time > ?
             """,
             params,
@@ -180,7 +168,7 @@ def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exc
         rows = conn.execute(
             """
             SELECT id FROM lessons
-            WHERE vehicle_id = ? AND lesson_date = ? AND status != 'cancelled'
+            WHERE vehicle_id = ? AND lesson_date = ? AND status NOT IN ('cancelled', 'needs_reschedule')
               AND (? IS NULL OR id != ?) AND start_time < ? AND end_time > ?
             """,
             params,
@@ -189,7 +177,7 @@ def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exc
         rows = conn.execute(
             """
             SELECT id FROM lessons
-            WHERE learner_id = ? AND lesson_date = ? AND status != 'cancelled'
+            WHERE learner_id = ? AND lesson_date = ? AND status NOT IN ('cancelled', 'needs_reschedule')
               AND (? IS NULL OR id != ?) AND start_time < ? AND end_time > ?
             """,
             params,
@@ -276,10 +264,18 @@ def book_lesson(
     if time_err:
         return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(start_time, end_time):
-        return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson must be within {config.OPERATING_START} to {config.OPERATING_END}",
+        }
 
-    if not _check_instructor_shift(conn, instructor_id, lesson_date, start_time, end_time):
-        return {"ok": False, "status": 409, "error": "Lesson is outside instructor shift"}
+    if _overlaps_fixed_lunch(start_time, end_time):
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson cannot overlap lunch break ({config.LUNCH_START} to {config.LUNCH_END})",
+        }
 
     try:
         if _has_block_overlap(conn, instructor_id, lesson_date, start_time, end_time):
@@ -1207,9 +1203,11 @@ def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, 
     if time_err:
         return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(start_time, end_time):
-        return {"ok": False, "status": 409, "error": "Block must be within 06:00 to 20:00"}
-    if not _check_instructor_shift(conn, instructor_id, block_date, start_time, end_time):
-        return {"ok": False, "status": 409, "error": "Block must fit inside instructor shift"}
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Block must be within {config.OPERATING_START} to {config.OPERATING_END}",
+        }
     if _has_overlap(conn, "instructor_id", instructor_id, block_date, start_time, end_time):
         return {"ok": False, "status": 409, "error": "Block overlaps an existing lesson"}
     if _has_block_overlap(conn, instructor_id, block_date, start_time, end_time):
@@ -1265,14 +1263,7 @@ def remove_instructor_block(conn, actor_id, block_id, instructor_id_limit=None, 
 
 
 def build_instructor_day_slots(conn, instructor_id, day_str):
-    """Build 15-minute slots across operating hours with shift, lesson, and block state."""
-    shifts = [
-        row["shift"]
-        for row in conn.execute(
-            "SELECT shift FROM instructor_shifts WHERE instructor_id = ? AND shift_date = ?",
-            (instructor_id, day_str),
-        ).fetchall()
-    ]
+    """Build 15-minute slots across operating hours with lunch, lesson, and block state."""
     lessons = [
         dict(row)
         for row in conn.execute(
@@ -1282,7 +1273,7 @@ def build_instructor_day_slots(conn, instructor_id, day_str):
             JOIN learners l ON l.id = les.learner_id
             JOIN users u ON u.id = l.user_id
             JOIN vehicles v ON v.id = les.vehicle_id
-            WHERE les.instructor_id = ? AND les.lesson_date = ? AND les.status != 'cancelled'
+            WHERE les.instructor_id = ? AND les.lesson_date = ? AND les.status NOT IN ('cancelled', 'needs_reschedule')
             ORDER BY les.start_time
             """,
             (instructor_id, day_str),
@@ -1311,13 +1302,6 @@ def build_instructor_day_slots(conn, instructor_id, day_str):
         e_min = cur + step
         e_str = f"{e_min // 60:02d}:{e_min % 60:02d}"
 
-        in_shift = False
-        for sh in shifts:
-            ws, we = config.SHIFT_WINDOWS[sh]
-            if cur >= _to_minutes(ws) and e_min <= _to_minutes(we):
-                in_shift = True
-                break
-
         matched_lesson = next(
             (les for les in lessons if slots_overlap(s_str, e_str, les["start_time"], les["end_time"])),
             None,
@@ -1333,12 +1317,12 @@ def build_instructor_day_slots(conn, instructor_id, day_str):
         elif matched_block:
             state = matched_block["block_type"]
             label = "Lunch Break" if matched_block["block_type"] == "lunch" else "Unavailable"
-        elif in_shift:
+        elif _overlaps_fixed_lunch(s_str, e_str):
+            state = "lunch"
+            label = f"Lunch Break ({config.LUNCH_START}–{config.LUNCH_END})"
+        else:
             state = "free"
             label = "Free"
-        else:
-            state = "off_shift"
-            label = "Off shift"
 
         slots.append(
             {
@@ -1352,7 +1336,7 @@ def build_instructor_day_slots(conn, instructor_id, day_str):
         )
         cur = e_min
 
-    return {"date": day_str, "shifts": shifts, "blocks": blocks, "lessons": lessons, "slots": slots}
+    return {"date": day_str, "blocks": blocks, "lessons": lessons, "slots": slots}
 
 
 def build_instructor_week_grid(conn, instructor_id, start_date_str):
@@ -1401,12 +1385,6 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
     if not instructors or not vehicles:
         return []
 
-    shifts_by_inst = {}
-    for row in conn.execute(
-        "SELECT instructor_id, shift FROM instructor_shifts WHERE shift_date = ?", (lesson_date,)
-    ).fetchall():
-        shifts_by_inst.setdefault(row["instructor_id"], []).append(row["shift"])
-
     blocks_by_inst = {}
     for row in conn.execute(
         "SELECT instructor_id, start_time, end_time FROM instructor_blocks WHERE block_date = ?",
@@ -1417,7 +1395,7 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
     inst_busy = {}
     veh_busy = {}
     for row in conn.execute(
-        "SELECT instructor_id, vehicle_id, start_time, end_time FROM lessons WHERE lesson_date = ? AND status != 'cancelled'",
+        "SELECT instructor_id, vehicle_id, start_time, end_time FROM lessons WHERE lesson_date = ? AND status NOT IN ('cancelled', 'needs_reschedule')",
         (lesson_date,),
     ).fetchall():
         inst_busy.setdefault(row["instructor_id"], []).append((row["start_time"], row["end_time"]))
@@ -1433,15 +1411,12 @@ def find_free_slots(conn, lesson_date, course_id, female_only=False, limit=60, v
         s_str = f"{cur // 60:02d}:{cur % 60:02d}"
         e_min = cur + duration
         e_str = f"{e_min // 60:02d}:{e_min % 60:02d}"
+        if _overlaps_fixed_lunch(s_str, e_str):
+            cur += step
+            continue
 
         for inst in instructors:
             i_id = inst["id"]
-            i_shifts = shifts_by_inst.get(i_id, [])
-            if not any(
-                cur >= _to_minutes(config.SHIFT_WINDOWS[sh][0]) and e_min <= _to_minutes(config.SHIFT_WINDOWS[sh][1])
-                for sh in i_shifts
-            ):
-                continue
             if any(slots_overlap(s_str, e_str, bs, be) for bs, be in blocks_by_inst.get(i_id, [])):
                 continue
             if any(slots_overlap(s_str, e_str, ls, le) for ls, le in inst_busy.get(i_id, [])):
@@ -1533,9 +1508,17 @@ def move_lesson(
     if time_err:
         return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(new_start_time, new_end_time):
-        return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
-    if not _check_instructor_shift(conn, target_inst_id, new_date, new_start_time, new_end_time):
-        return {"ok": False, "status": 409, "error": "Lesson is outside instructor shift"}
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson must be within {config.OPERATING_START} to {config.OPERATING_END}",
+        }
+    if _overlaps_fixed_lunch(new_start_time, new_end_time):
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson cannot overlap lunch break ({config.LUNCH_START} to {config.LUNCH_END})",
+        }
     if _has_block_overlap(conn, target_inst_id, new_date, new_start_time, new_end_time):
         return {"ok": False, "status": 409, "error": "Instructor is blocked in this slot"}
     if _has_overlap(conn, "instructor_id", target_inst_id, new_date, new_start_time, new_end_time, exclude_lesson_id=lesson_id):
@@ -1677,9 +1660,17 @@ def book_trial_from_enquiry(
     if time_err:
         return {"ok": False, "status": 400, "error": time_err}
     if not _check_operating_hours(start_time, end_time):
-        return {"ok": False, "status": 409, "error": "Lesson must be within 06:00 to 20:00"}
-    if not _check_instructor_shift(conn, instructor_id, lesson_date, start_time, end_time):
-        return {"ok": False, "status": 409, "error": "Lesson is outside instructor shift"}
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson must be within {config.OPERATING_START} to {config.OPERATING_END}",
+        }
+    if _overlaps_fixed_lunch(start_time, end_time):
+        return {
+            "ok": False,
+            "status": 409,
+            "error": f"Lesson cannot overlap lunch break ({config.LUNCH_START} to {config.LUNCH_END})",
+        }
     if _has_block_overlap(conn, instructor_id, lesson_date, start_time, end_time):
         return {"ok": False, "status": 409, "error": "Instructor is blocked in this slot"}
     if _has_overlap(conn, "instructor_id", instructor_id, lesson_date, start_time, end_time):
@@ -3175,46 +3166,6 @@ def get_public_learner_progress(conn, learner_code, today=None):
             "recent_lessons": recent_lessons,
         },
     }
-
-
-def add_instructor_shift(conn, actor_id, instructor_id, shift_date, shift, clock=None):
-    """Assign a morning or evening shift to an instructor on a date."""
-    clean_shift = (shift or "").strip().lower()
-    if clean_shift not in config.SHIFT_WINDOWS:
-        return {"ok": False, "status": 400, "error": "Shift must be morning or evening"}
-    clean_date = (shift_date or "").strip()
-    try:
-        date.fromisoformat(clean_date)
-    except ValueError:
-        return {"ok": False, "status": 400, "error": "Invalid shift date"}
-
-    inst = conn.execute(
-        "SELECT id, name FROM users WHERE id = ? AND role = 'instructor'",
-        (instructor_id,),
-    ).fetchone()
-    if inst is None:
-        return {"ok": False, "status": 404, "error": "Instructor not found"}
-
-    try:
-        conn.execute(
-            "INSERT INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, ?)",
-            (instructor_id, clean_date, clean_shift),
-        )
-        log_activity(
-            conn,
-            actor_id,
-            "assign_shift",
-            f"instructor_id={instructor_id} date={clean_date} shift={clean_shift}",
-            clock=clock,
-        )
-        conn.commit()
-    except sqlite3.IntegrityError:
-        conn.rollback()
-        return {"ok": False, "status": 409, "error": "Shift already assigned for that date"}
-    except Exception:
-        conn.rollback()
-        raise
-    return {"ok": True, "status": 200}
 
 
 def update_course_fee(conn, actor_id, course_id, fee_paise, extra_lesson_rate_paise=None, clock=None):
