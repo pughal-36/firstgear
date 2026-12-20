@@ -4342,3 +4342,31 @@ def get_instructor_learner_view(conn, instructor_id, learner_id):
     }
 
 
+def get_learner_account_overview(conn, learner_id):
+    """Return learner account section: learner_code, access_code, instructor, timeline, payment history (D-74)."""
+    row = conn.execute(
+        """
+        SELECT l.id, l.learner_code, l.access_code, l.stage, l.remaining_lessons,
+               l.preferred_vehicle_type, l.assigned_instructor_id,
+               u.name, u.phone,
+               c.name AS course_name, c.lesson_minutes,
+               iu.name AS instructor_name, iu.phone AS instructor_phone
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        LEFT JOIN users iu ON iu.id = l.assigned_instructor_id
+        WHERE l.id = ?
+        """,
+        (learner_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    timeline = get_learner_timeline(conn, learner_id)
+    payment_history = get_learner_payment_history(conn, learner_id)
+    return {
+        "learner": dict(row),
+        "timeline": timeline,
+        "payment_history": payment_history,
+    }
+
+

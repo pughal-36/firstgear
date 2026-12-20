@@ -733,3 +733,15 @@ def learner_rto_route(learner_id):
     finally:
         conn.close()
     return jsonify({"learner_id": learner_id, "stage": learner["stage"], "rto": rto}), 200
+
+
+@learner_bp.route("/my/account")
+@utils.role_required("learner")
+def my_account_page():
+    conn = utils.get_conn()
+    try:
+        lid = rules.get_primary_learner_id_for_user(conn, g.current_user)
+        account = rules.get_learner_account_overview(conn, lid) if lid is not None else None
+    finally:
+        conn.close()
+    return render_template("my_account.html", user=g.current_user, account=account), 200

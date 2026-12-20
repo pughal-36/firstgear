@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}My Account — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">My Account</h1>
+
+{% if account is none %}
+<div class="alert alert-info">No learner profile is linked to this account yet.</div>
+{% else %}
+{% set l = account.learner %}
+{% set tl = account.timeline %}
+{% set hist = account.payment_history %}
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Learner &amp; Parent Lookup Codes</div>
+      <div class="card-body small">
+        <div class="mb-1"><span class="text-muted">Name:</span> <strong>{{ l.name }}</strong></div>
+        <div class="mb-1"><span class="text-muted">Course:</span> {{ l.course_name }}</div>
+        <div class="mb-1"><span class="text-muted">Stage:</span> <span class="badge text-bg-secondary">{{ l.stage }}</span></div>
+        <div class="mb-1"><span class="text-muted">Learner Code:</span> <code class="fs-6">{{ l.learner_code }}</code></div>
+        <div><span class="text-muted">Parent Access Code:</span> <code class="fs-6">{{ l.access_code }}</code></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Assigned Instructor</div>
+      <div class="card-body small">
+        <div class="mb-1"><span class="text-muted">Instructor:</span> <strong>{{ l.instructor_name or 'Not assigned yet' }}</strong></div>
+        {% if l.instructor_phone %}
+        <div class="mb-1"><span class="text-muted">Contact:</span> {{ l.instructor_phone }}</div>
+        {% endif %}
+        {% if l.remaining_lessons is not none %}
+        <div><span class="text-muted">Remaining Lessons:</span> <strong>{{ l.remaining_lessons }}</strong></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Payment Summary</div>
+      <div class="card-body small">
+        <div class="mb-1"><span class="text-muted">Total Due:</span> <strong>{{ hist.total_due_paise|rupees }}</strong></div>
+        <div class="mb-1"><span class="text-muted">Total Paid:</span> <strong>{{ hist.total_paid_paise|rupees }}</strong></div>
+        <div><span class="text-muted">Balance Due:</span> <strong class="text-primary">{{ hist.balance_due_paise|rupees }}</strong></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Curriculum Plan &amp; Lesson Timeline ({{ tl.plans|length }} items)</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-bordered mb-0 align-middle">
+      <thead class="table-light">
+        <tr><th style="width: 50px;">#</th><th>Type</th><th>Title</th><th>Goals</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for p in tl.plans %}
+        <tr>
+          <td class="small fw-semibold">{{ p.lesson_no }}</td>
+          <td class="small"><span class="badge text-bg-light border">{{ p.lesson_type }}</span></td>
+          <td class="small fw-semibold">{{ p.title }}</td>
+          <td class="small text-muted">{{ p.goals or '—' }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ p.timeline_state }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center small">No curriculum items found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Payment History ({{ hist.payments|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Receipt No</th>
+          <th>Date</th>
+          <th>Method</th>
+          <th class="text-end">School Fee</th>
+          <th class="text-end">GST (18%)</th>
+          <th class="text-end">Govt RTO Fee</th>
+          <th class="text-end">Paid</th>
+          <th>Bill</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in hist.payments %}
+        <tr>
+          <td class="small">{{ p.receipt_no }}</td>
+          <td class="small">{{ p.paid_at }}</td>
+          <td class="small">{{ p.method_label }}</td>
+          <td class="small text-end">{{ p.school_fee_paise|rupees }}</td>
+          <td class="small text-end">{{ p.gst_amount_paise|rupees }}</td>
+          <td class="small text-end">{{ p.govt_rto_fee_paise|rupees }}</td>
+          <td class="small text-end fw-semibold">{{ p.amount_paid_paise|rupees }}</td>
+          <td class="small"><a href="{{ url_for('learner.payment_bill_page', payment_id=p.id) }}" class="btn btn-outline-primary btn-sm">Print Bill</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-muted text-center small py-3">No payments recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

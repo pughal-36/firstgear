@@ -358,6 +358,7 @@ def get_nav_links(role, demo_clock_enabled=False):
             {"label": "My Payments", "url": url_for("learner.my_payments_page")},
             {"label": "My RTO", "url": url_for("learner.my_rto_page")},
             {"label": "Documents", "url": url_for("learner.my_documents_page")},
+            {"label": "My Account", "url": url_for("learner.my_account_page")},
         ]
 
     links = [{"label": "Dashboard", "url": url_for("auth.dashboard")}]

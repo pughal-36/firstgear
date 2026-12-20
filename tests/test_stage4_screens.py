@@ -499,5 +499,71 @@ class TestStage4InstructorScreens(unittest.TestCase):
         self.assertIn(f"/lessons/{les1['id']}/notes", own_html)
 
 
+class TestStage4LearnerAccountScreen(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_s4_learner_acc.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+        self.app = create_app(db_path=self.db_path, testing=True, demo_logins_enabled=True)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _assert_screen_ok(self, resp):
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
+        self.assertIn("bootstrap.min.css", html)
+        for form_tag in re.finditer(r"<form\b[^>]*method=[\"']post[\"'][^>]*>.*?</form>", html, re.IGNORECASE | re.DOTALL):
+            self.assertIn('name="csrf_token"', form_tag.group(0))
+        return html
+
+    def test_req_acc_01_learner_account_section(self):
+        # Logged out -> 401
+        self.assertEqual(self.client.get("/my/account").status_code, 401)
+
+        # Other roles -> 403
+        for phone in ("OPEN-OWNER-1", "OPEN-STAFF-1", "OPEN-INST-01", "OPEN-PARENT-1"):
+            helpers.login_as(self.client, phone)
+            self.assertEqual(self.client.get("/my/account").status_code, 403)
+            self.client.post("/logout")
+
+        conn = db.get_db(self.db_path)
+        try:
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            row1 = conn.execute(
+                """
+                SELECT l.id, l.learner_code, l.access_code, iu.name AS instructor_name
+                FROM learners l
+                JOIN users u ON u.id = l.user_id
+                LEFT JOIN users iu ON iu.id = l.assigned_instructor_id
+                WHERE u.phone = 'OPEN-LEARNER-01'
+                """
+            ).fetchone()
+            rules.record_payment(conn, staff_id, row1["id"], 100000, 0, 100000, "cash", "2026-12-20")
+            row2 = conn.execute(
+                "SELECT l.learner_code, l.access_code FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-02'"
+            ).fetchone()
+            pay_hist = rules.get_learner_payment_history(conn, row1["id"])
+        finally:
+            conn.close()
+
+        helpers.login_as(self.client, "OPEN-LEARNER-01")
+        nav_html = self.client.get("/timeline").get_data(as_text=True)
+        self.assertIn('href="/my/account"', nav_html)
+
+        html = self._assert_screen_ok(self.client.get("/my/account"))
+        self.assertIn(row1["learner_code"], html)
+        self.assertIn(row1["access_code"], html)
+        self.assertIn(row1["instructor_name"], html)
+        self.assertIn("Curriculum Plan", html)
+        self.assertIn(pay_hist["payments"][0]["receipt_no"], html)
+        self.assertIn(rules.rupees(pay_hist["balance_due_paise"]), html)
+
+        # Must not show another learner's codes
+        self.assertNotIn(row2["access_code"], html)
+
+
 if __name__ == "__main__":
     unittest.main()
