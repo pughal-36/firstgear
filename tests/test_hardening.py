@@ -103,12 +103,6 @@ class TestStage3AHardening(unittest.TestCase):
     def test_item1_cancel_lesson_exact_3h_timedelta(self):
         conn = db.get_db(self.db_path)
         try:
-            # Book a lesson on DEMO_DATE + 1 at 10:00 (ensure shift exists in 3A)
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-22', 'morning')",
-                (self.inst_id,),
-            )
-            conn.commit()
             res = rules.book_lesson(
                 conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-22", "10:00"
             )
@@ -179,12 +173,6 @@ class TestStage3AHardening(unittest.TestCase):
                 "SELECT id FROM vehicles WHERE vehicle_type = 'car' AND id != ? ORDER BY id LIMIT 1",
                 (self.car1_id,),
             ).fetchone()["id"]
-            for iid in (self.inst_id, other_inst):
-                conn.execute(
-                    "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-23', 'morning')",
-                    (iid,),
-                )
-            conn.commit()
 
             # Bad date -> 400 (book_lesson, move_lesson, book_trial_from_enquiry)
             bad_date = rules.book_lesson(
@@ -289,10 +277,6 @@ class TestStage3AHardening(unittest.TestCase):
             self.assertEqual(bad_ch_veh["status"], 404)
 
             # Challan ignores cancelled_late and flags multiple booked/completed matches
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-24', 'morning')",
-                (self.inst_id,),
-            )
             l_late = rules.book_lesson(
                 conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-24", "08:00"
             )["lesson"]["id"]
@@ -346,10 +330,6 @@ class TestStage3AHardening(unittest.TestCase):
         # Non-dict ratings in save_skill_notes must return 400, never AttributeError 500
         conn = db.get_db(self.db_path)
         try:
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-25', 'morning')",
-                (self.inst_id,),
-            )
             lid = rules.book_lesson(
                 conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-25", "08:00"
             )["lesson"]["id"]

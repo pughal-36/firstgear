@@ -9,10 +9,11 @@ import seed
 
 EXPECTED_TABLES = {
     "users",
+    "instructors",
+    "instructor_categories",
     "courses",
     "learners",
     "vehicles",
-    "instructor_shifts",
     "lessons",
     "payments",
     "vehicle_incidents",
@@ -62,7 +63,6 @@ class TestSetupAndSeed(unittest.TestCase):
         self.assertEqual(first_counts["learners"], 0)
         self.assertEqual(first_counts["lessons"], 0)
         self.assertEqual(first_counts["payments"], 0)
-        self.assertEqual(first_counts["shifts"], 1)
 
         # Re-running seed must rebuild cleanly without duplicating rows
         seed.seed_db(self.db_path)
@@ -117,9 +117,6 @@ class TestSetupAndSeed(unittest.TestCase):
                 "learners": conn.execute("SELECT COUNT(*) FROM learners").fetchone()[0],
                 "lessons": conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0],
                 "payments": conn.execute("SELECT COUNT(*) FROM payments").fetchone()[0],
-                "shifts": conn.execute(
-                    "SELECT COUNT(*) FROM instructor_shifts"
-                ).fetchone()[0],
             }
         finally:
             conn.close()

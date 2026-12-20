@@ -2989,7 +2989,6 @@ def register_applicant(
     guardian_name=None,
     guardian_phone=None,
     preferred_vehicle_type=None,
-    preferred_time_window=None,
     prefer_female_instructor=False,
     has_existing_ll=False,
     ll_number=None,
@@ -3037,9 +3036,6 @@ def register_applicant(
                 return {"ok": False, "status": 400, "error": "For Two-Wheeler, please choose scooter_gearless or bike_geared"}
         elif selected_course["vehicle_type"] is not None and pv is not None and pv != selected_course["vehicle_type"]:
             return {"ok": False, "status": 400, "error": "Selected vehicle type does not match the chosen course"}
-        pw = (preferred_time_window or "").strip().lower() or None
-        if pw is not None and pw not in ("morning", "evening"):
-            return {"ok": False, "status": 409, "error": "Preferred time window must be morning or evening"}
 
         ll_num = (ll_number or "").strip() or None
         ll_date = (ll_issue_date or "").strip() or None
@@ -3089,7 +3085,6 @@ def register_applicant(
 
         if role == "learner" and selected_course is not None:
             pv = (preferred_vehicle_type or "").strip().lower() or selected_course["vehicle_type"]
-            pw = (preferred_time_window or "").strip().lower() or None
             pickup = (pickup_address or "").strip() or None
             g_name = (guardian_name or "").strip() or None
             g_phone = (guardian_phone or "").strip() or None
@@ -3103,10 +3098,10 @@ def register_applicant(
                     user_id, learner_code, access_code, application_no, course_id, stage, prefer_female_instructor,
                     total_lessons, remaining_lessons, ll_number, ll_issue_date,
                     pickup_address, guardian_name, guardian_phone,
-                    preferred_vehicle_type, preferred_time_window, has_existing_ll,
+                    preferred_vehicle_type, has_existing_ll,
                     consent_accepted, consent_accepted_at, enrolment_locked
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
@@ -3124,7 +3119,6 @@ def register_applicant(
                     g_name,
                     g_phone,
                     pv,
-                    pw,
                     has_ll_flag,
                     1 if consent_accepted else 0,
                     now_str if consent_accepted else None,

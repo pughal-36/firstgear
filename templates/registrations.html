@@ -21,8 +21,8 @@
           {% if u.guardian_name or u.guardian_phone %}
           <div class="small text-muted">Guardian: {{ u.guardian_name or '—' }} ({{ u.guardian_phone or '—' }})</div>
           {% endif %}
-          {% if u.preferred_vehicle_type or u.preferred_time_window %}
-          <div class="small text-muted">Prefs: {{ u.preferred_vehicle_type or '—' }} · {{ u.preferred_time_window or '—' }}</div>
+          {% if u.preferred_vehicle_type %}
+          <div class="small text-muted">Vehicle pref: {{ u.preferred_vehicle_type }}</div>
           {% endif %}
           {% if u.has_existing_ll %}
           <div class="small text-primary">Existing LL: <strong>{{ u.ll_number }}</strong> (issued {{ u.ll_issue_date }})</div>

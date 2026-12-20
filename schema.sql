@@ -7,7 +7,6 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('owner','office_staff','instructor','parent','learner')),
   gender TEXT CHECK (gender IS NULL OR gender IN ('male','female','other')),
-  hourly_rate REAL,
   approval_status TEXT NOT NULL DEFAULT 'approved'
     CHECK (approval_status IN ('pending','approved','rejected'))
 );
@@ -24,7 +23,7 @@ CREATE TABLE IF NOT EXISTS instructors (
 CREATE TABLE IF NOT EXISTS instructor_categories (
   id INTEGER PRIMARY KEY,
   instructor_id INTEGER NOT NULL REFERENCES instructors(user_id) ON DELETE CASCADE,
-  vehicle_type TEXT NOT NULL CHECK (vehicle_type IN ('car','scooter','scooter_gearless','bike_geared')),
+  vehicle_type TEXT NOT NULL CHECK (vehicle_type IN ('car','scooter_gearless','bike_geared')),
   UNIQUE (instructor_id, vehicle_type)
 );
 
@@ -34,7 +33,7 @@ CREATE TABLE IF NOT EXISTS courses (
   fee_paise INTEGER NOT NULL,
   total_lessons INTEGER,
   lesson_minutes INTEGER NOT NULL,
-  vehicle_type TEXT CHECK (vehicle_type IS NULL OR vehicle_type IN ('car','scooter','scooter_gearless','bike_geared')),
+  vehicle_type TEXT CHECK (vehicle_type IS NULL OR vehicle_type IN ('car','scooter_gearless','bike_geared')),
   extra_lesson_rate_paise INTEGER NOT NULL DEFAULT 45000
 );
 
@@ -42,7 +41,7 @@ CREATE TABLE IF NOT EXISTS learners (
   id INTEGER PRIMARY KEY,
   user_id INTEGER UNIQUE NOT NULL REFERENCES users(id),
   learner_code TEXT UNIQUE NOT NULL CHECK (length(learner_code) = 4 AND learner_code GLOB '[0-9][0-9][0-9][0-9]'),
-  access_code TEXT CHECK (access_code IS NULL OR (length(access_code) = 6 AND access_code GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]')),
+  access_code TEXT NOT NULL CHECK (length(access_code) = 6 AND access_code GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]'),
   application_no TEXT UNIQUE NOT NULL,
   course_id INTEGER NOT NULL REFERENCES courses(id),
   stage TEXT NOT NULL DEFAULT 'enrolled'
@@ -57,22 +56,21 @@ CREATE TABLE IF NOT EXISTS learners (
   pickup_address TEXT,
   guardian_name TEXT,
   guardian_phone TEXT,
-  preferred_vehicle_type TEXT CHECK (preferred_vehicle_type IS NULL OR preferred_vehicle_type IN ('car','scooter','scooter_gearless','bike_geared')),
-  preferred_time_window TEXT CHECK (preferred_time_window IS NULL OR preferred_time_window IN ('morning','evening')),
+  preferred_vehicle_type TEXT CHECK (preferred_vehicle_type IS NULL OR preferred_vehicle_type IN ('car','scooter_gearless','bike_geared')),
   has_existing_ll INTEGER NOT NULL DEFAULT 0,
   consent_accepted INTEGER NOT NULL DEFAULT 0,
   consent_accepted_at TEXT,
   enrolment_locked INTEGER NOT NULL DEFAULT 0,
   docs_verified INTEGER NOT NULL DEFAULT 0,
   ll_verified INTEGER NOT NULL DEFAULT 0,
-  assigned_instructor_id INTEGER REFERENCES users(id),
+  assigned_instructor_id INTEGER REFERENCES instructors(user_id),
   CHECK (has_existing_ll = 0 OR (ll_number IS NOT NULL AND ll_issue_date IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (
   id INTEGER PRIMARY KEY,
   label TEXT NOT NULL,
-  vehicle_type TEXT NOT NULL CHECK (vehicle_type IN ('car','scooter','scooter_gearless','bike_geared')),
+  vehicle_type TEXT NOT NULL CHECK (vehicle_type IN ('car','scooter_gearless','bike_geared')),
   reg_no TEXT UNIQUE NOT NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','maintenance')),
   maintenance_reason TEXT CHECK (
@@ -122,7 +120,7 @@ CREATE TABLE IF NOT EXISTS insurance_policies (
 
 CREATE TABLE IF NOT EXISTS instructor_leaves (
   id INTEGER PRIMARY KEY,
-  instructor_id INTEGER NOT NULL REFERENCES users(id),
+  instructor_id INTEGER NOT NULL REFERENCES instructors(user_id),
   start_date TEXT NOT NULL,
   end_date TEXT NOT NULL,
   reason TEXT NOT NULL,
@@ -133,18 +131,10 @@ CREATE TABLE IF NOT EXISTS instructor_leaves (
   CHECK (end_date >= start_date)
 );
 
-CREATE TABLE IF NOT EXISTS instructor_shifts (
-  id INTEGER PRIMARY KEY,
-  instructor_id INTEGER NOT NULL REFERENCES users(id),
-  shift_date TEXT NOT NULL,
-  shift TEXT NOT NULL CHECK (shift IN ('morning','evening')),
-  UNIQUE (instructor_id, shift_date, shift)
-);
-
 CREATE TABLE IF NOT EXISTS lessons (
   id INTEGER PRIMARY KEY,
   learner_id INTEGER NOT NULL REFERENCES learners(id),
-  instructor_id INTEGER NOT NULL REFERENCES users(id),
+  instructor_id INTEGER NOT NULL REFERENCES instructors(user_id),
   vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
   lesson_type TEXT NOT NULL CHECK (lesson_type IN ('trial','driving','simulator','refresher','extra')),
   lesson_date TEXT NOT NULL,
@@ -209,7 +199,7 @@ CREATE TABLE IF NOT EXISTS activity_logs (
 
 CREATE TABLE IF NOT EXISTS instructor_blocks (
   id INTEGER PRIMARY KEY,
-  instructor_id INTEGER NOT NULL REFERENCES users(id),
+  instructor_id INTEGER NOT NULL REFERENCES instructors(user_id),
   block_date TEXT NOT NULL,
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,

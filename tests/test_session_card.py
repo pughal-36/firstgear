@@ -25,11 +25,6 @@ class TestInstructorSessionCard(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
             ).fetchone()["id"]
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (self.inst_id, self.demo_date),
-            )
-            conn.commit()
             rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, self.demo_date, "08:00")
             rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, self.demo_date, "09:00")
         finally:

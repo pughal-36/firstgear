@@ -78,16 +78,6 @@ def _add_roster(conn, password_hash):
                 ),
             )
 
-    today = rules.today_ist()
-    inst_rows = conn.execute("SELECT id FROM users WHERE role = 'instructor' ORDER BY id").fetchall()
-    for idx, row in enumerate(inst_rows):
-        shift = "morning" if idx % 2 == 0 else "evening"
-        conn.execute(
-            "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, ?)",
-            (row["id"], today, shift),
-        )
-
-
 def seed_multi_actor_db(db_path=None):
     """Build base seed + full 10-instructor / 4-learner roster with NO demo lessons/payments."""
     target = Path(db_path) if db_path is not None else db.DATABASE
@@ -167,19 +157,6 @@ def seed_demo_db(db_path=None):
         }
         vehicle_by_label = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM vehicles").fetchall()}
         staff_id = user_by_phone["OPEN-STAFF-1"]
-
-        # All 10 instructors on morning shift for DEMO_DATE and tomorrow
-        for i in range(1, 11):
-            inst_id = user_by_phone[f"OPEN-INST-{i:02d}"]
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (inst_id, demo_date),
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (inst_id, tomorrow),
-            )
-        conn.commit()
 
         # D-35 / REQ-SEED-05: OPEN-PARENT-1 has NO linked learner until staff link one.
 

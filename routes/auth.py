@@ -160,7 +160,6 @@ def register_page():
             guardian_name=data.get("guardian_name"),
             guardian_phone=data.get("guardian_phone"),
             preferred_vehicle_type=data.get("preferred_vehicle_type"),
-            preferred_time_window=data.get("preferred_time_window"),
             prefer_female_instructor=_truthy(data.get("prefer_female_instructor")),
             has_existing_ll=_truthy(data.get("has_existing_ll")),
             ll_number=data.get("ll_number"),

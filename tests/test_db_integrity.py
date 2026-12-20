@@ -43,10 +43,10 @@ class TestDbIntegrity(unittest.TestCase):
         l_cur = conn.execute(
             """
             INSERT INTO learners (
-                user_id, learner_code, application_no, course_id, total_lessons, remaining_lessons,
+                user_id, learner_code, access_code, application_no, course_id, total_lessons, remaining_lessons,
                 has_existing_ll, ll_number, ll_issue_date
             )
-            VALUES (?, ?, ?, ?, 10, ?, ?, ?, ?)
+            VALUES (?, ?, '654321', ?, ?, 10, ?, ?, ?, ?)
             """,
             (
                 u_cur.lastrowid,
@@ -341,7 +341,7 @@ class TestDbIntegrity(unittest.TestCase):
             # learners.user_id is UNIQUE
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute(
-                    "INSERT INTO learners (user_id, learner_code, application_no, course_id) VALUES (?, '9001', 'APP-2026-9001', ?)",
+                    "INSERT INTO learners (user_id, learner_code, access_code, application_no, course_id) VALUES (?, '9001', '654321', 'APP-2026-9001', ?)",
                     (uid, course_id),
                 )
 
@@ -352,14 +352,14 @@ class TestDbIntegrity(unittest.TestCase):
             for bad_code in ("123", "12345", "ABCD"):
                 with self.assertRaises(sqlite3.IntegrityError):
                     conn.execute(
-                        "INSERT INTO learners (user_id, learner_code, application_no, course_id) VALUES (?, ?, 'APP-2026-9002', ?)",
+                        "INSERT INTO learners (user_id, learner_code, access_code, application_no, course_id) VALUES (?, ?, '654321', 'APP-2026-9002', ?)",
                         (u2, bad_code, course_id),
                     )
 
             # ll_number is UNIQUE when non-null
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute(
-                    "INSERT INTO learners (user_id, learner_code, application_no, course_id, has_existing_ll, ll_number, ll_issue_date) VALUES (?, '9002', 'APP-2026-9002', ?, 1, 'OPEN-UNIQ-LL', '2026-12-01')",
+                    "INSERT INTO learners (user_id, learner_code, access_code, application_no, course_id, has_existing_ll, ll_number, ll_issue_date) VALUES (?, '9002', '654322', 'APP-2026-9002', ?, 1, 'OPEN-UNIQ-LL', '2026-12-01')",
                     (u2, course_id),
                 )
 

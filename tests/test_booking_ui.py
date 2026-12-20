@@ -31,15 +31,6 @@ class TestBookingScreens(unittest.TestCase):
             ).fetchone()["id"]
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
             self.car2 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 02'").fetchone()["id"]
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (self.inst_f, self.future_date),
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (self.inst_m, self.future_date),
-            )
-            conn.commit()
         finally:
             conn.close()
         self.app = create_app(db_path=self.db_path, testing=True)

@@ -25,10 +25,9 @@ class TestBreakdownRecovery(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Car Learner'"
             ).fetchone()["id"]
             self.morning_insts = [
-                row["instructor_id"]
+                row["id"]
                 for row in conn.execute(
-                    "SELECT instructor_id FROM instructor_shifts WHERE shift_date = ? AND shift = 'morning'",
-                    (self.today,),
+                    "SELECT u.id FROM users u JOIN instructors i ON i.user_id = u.id WHERE u.role = 'instructor' AND i.status = 'active' ORDER BY u.id LIMIT 5"
                 ).fetchall()
             ]
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]

@@ -46,10 +46,6 @@ class TestRemindersFleetAndRtoUI(unittest.TestCase):
                 "UPDATE learners SET stage = 'll_issued', ll_number = 'OPEN-LL-01', ll_issue_date = ? WHERE id = ?",
                 (self.ll_expiring_issue, self.learner1_id),
             )
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (self.inst_id, self.tomorrow_str),
-            )
             conn.commit()
             rules.book_lesson(
                 conn, self.staff_id, self.learner1_id, self.inst_id, self.car1, self.tomorrow_str, "08:00"

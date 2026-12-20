@@ -30,26 +30,22 @@ class TestBookingRules(unittest.TestCase):
             self.refresher_learner = conn.execute(
                 "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Refresher'"
             ).fetchone()["id"]
-            # Pick a morning-shift female instructor and a morning-shift male instructor
             self.female_inst = conn.execute(
                 """
                 SELECT u.id FROM users u
-                JOIN instructor_shifts s ON s.instructor_id = u.id
-                WHERE u.role = 'instructor' AND u.gender = 'female'
-                  AND s.shift_date = ? AND s.shift = 'morning'
-                LIMIT 1
-                """,
-                (self.today,),
+                JOIN instructors i ON i.user_id = u.id
+                WHERE u.role = 'instructor' AND u.gender = 'female' AND i.status = 'active'
+                ORDER BY u.id LIMIT 1
+                """
             ).fetchone()["id"]
             self.other_morning_inst = conn.execute(
                 """
                 SELECT u.id FROM users u
-                JOIN instructor_shifts s ON s.instructor_id = u.id
-                WHERE u.role = 'instructor' AND u.id != ?
-                  AND s.shift_date = ? AND s.shift = 'morning'
-                LIMIT 1
+                JOIN instructors i ON i.user_id = u.id
+                WHERE u.role = 'instructor' AND u.id != ? AND i.status = 'active'
+                ORDER BY u.id LIMIT 1
                 """,
-                (self.female_inst, self.today),
+                (self.female_inst,),
             ).fetchone()["id"]
             self.car1 = conn.execute(
                 "SELECT id FROM vehicles WHERE label = 'Car 01'"

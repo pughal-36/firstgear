@@ -60,11 +60,6 @@ class TestFoundation(unittest.TestCase):
             ).fetchone()["id"]
             inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
             car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (inst_id, today),
-            )
-            conn.commit()
             booked = rules.book_lesson(conn, staff_id, learner_id, inst_id, car1, today, "10:00")
             self.assertTrue(booked["ok"])
             lesson_id = booked["lesson"]["id"]

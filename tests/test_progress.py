@@ -29,11 +29,6 @@ class TestProgressAndSkillNotes(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-02'"
             ).fetchone()["id"]
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (self.inst_id, self.today),
-            )
-            conn.commit()
             self.lesson_id = rules.book_lesson(
                 conn, self.staff_id, self.learner1_id, self.inst_id, self.car1, self.today, "08:00"
             )["lesson"]["id"]

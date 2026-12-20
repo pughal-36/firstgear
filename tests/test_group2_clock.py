@@ -38,11 +38,6 @@ class TestGroup2ClockAndCleanups(unittest.TestCase):
             learner = conn.execute(
                 "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
             ).fetchone()
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-21', 'morning')",
-                (inst["id"],),
-            )
-            conn.commit()
 
             booked = rules.book_lesson(
                 conn,
@@ -95,11 +90,6 @@ class TestGroup2ClockAndCleanups(unittest.TestCase):
             learner = conn.execute(
                 "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
             ).fetchone()
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-21', 'morning')",
-                (inst["id"],),
-            )
-            conn.commit()
         finally:
             conn.close()
 

@@ -139,18 +139,10 @@ def _seed_vehicles(conn):
     )
 
 
-def _seed_base_shift(conn, user_by_phone):
-    today = rules.today_ist()
-    conn.execute(
-        "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-        (user_by_phone["OPEN-INST-01"], today),
-    )
-
-
 def seed_db(db_path=None):
     """Rebuild DB with base everyday data only (D-30, D-35, D-39, REQ-SEED-04, REQ-SEED-05).
 
-    Loads 4 courses, 55 draft lesson_plans, 4 demo login accounts, 18 vehicles, and 1 shift.
+    Loads 4 courses, 55 draft lesson_plans, 4 demo login accounts, and 18 vehicles.
     Zero learners, zero lessons, zero payments, zero guardians.
     """
     target = Path(db_path) if db_path is not None else db.DATABASE
@@ -165,7 +157,6 @@ def seed_db(db_path=None):
         _seed_lesson_plans(conn, course_ids)
         user_by_phone = _seed_base_users(conn, password_hash)
         _seed_vehicles(conn)
-        _seed_base_shift(conn, user_by_phone)
         conn.execute(
             "INSERT INTO activity_logs (actor_id, action, details, created_at) VALUES (?, ?, ?, ?)",
             (

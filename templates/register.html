@@ -112,7 +112,7 @@
           </div>
 
           <div class="row g-2 mb-2">
-            <div class="col-md-4">
+            <div class="col-md-6">
               <label for="preferred_vehicle_type" class="form-label small mb-1">Vehicle Type</label>
               <select class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'preferred_vehicle_type') }}" id="preferred_vehicle_type" name="preferred_vehicle_type">
                 <option value="car"{% if fh.val(form_data, 'preferred_vehicle_type', 'car') == 'car' %} selected{% endif %}>Car</option>
@@ -121,7 +121,7 @@
               </select>
               {{ fh.field_error(field_errors, 'preferred_vehicle_type') }}
             </div>
-            <div class="col-md-4">
+            <div class="col-md-6">
               <label for="course_id" class="form-label small mb-1">Course Plan</label>
               <select class="form-select form-select-sm{{ fh.invalid_cls(field_errors, 'course_id') }}" id="course_id" name="course_id">
                 <option value="">— Select plan —</option>
@@ -130,13 +130,6 @@
                 {% endfor %}
               </select>
               {{ fh.field_error(field_errors, 'course_id') }}
-            </div>
-            <div class="col-md-4">
-              <label for="preferred_time_window" class="form-label small mb-1">Preferred Window</label>
-              <select class="form-select form-select-sm" id="preferred_time_window" name="preferred_time_window">
-                <option value="morning"{% if fh.val(form_data, 'preferred_time_window', 'morning') == 'morning' %} selected{% endif %}>Morning (06:00–13:00)</option>
-                <option value="evening"{% if fh.val(form_data, 'preferred_time_window') == 'evening' %} selected{% endif %}>Evening (13:00–20:00)</option>
-              </select>
             </div>
           </div>
 

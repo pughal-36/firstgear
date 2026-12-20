@@ -22,11 +22,6 @@ class TestEnquiriesAndTrials(unittest.TestCase):
             self.car_course_id = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
             self.inst_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
-            conn.execute(
-                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, ?, 'morning')",
-                (self.inst_id, self.future_date),
-            )
-            conn.commit()
         finally:
             conn.close()
         self.app = create_app(db_path=self.db_path, testing=True)

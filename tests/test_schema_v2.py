@@ -12,7 +12,7 @@ import seed_demo
 import utils
 
 
-class TestSchemaV2Expand(unittest.TestCase):
+class TestSchemaV2Contract(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "test_v2.db"
@@ -21,7 +21,7 @@ class TestSchemaV2Expand(unittest.TestCase):
     def tearDown(self):
         self.tmpdir.cleanup()
 
-    def test_3b1_new_tables_and_indexes_exist(self):
+    def test_3b9_contract_tables_columns_fks_and_checks(self):
         conn = db.get_db(self.db_path)
         try:
             tables = {
@@ -36,10 +36,32 @@ class TestSchemaV2Expand(unittest.TestCase):
                 "vehicle_fuel_log",
                 "vehicle_expenses",
                 "insurance_policies",
-                # Legacy tables preserved during Expand phase
-                "instructor_shifts",
             ):
                 self.assertIn(expected, tables, f"Missing table {expected}")
+            self.assertNotIn("instructor_shifts", tables)
+
+            user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+            self.assertNotIn("hourly_rate", user_cols)
+
+            learner_info = {r["name"]: r for r in conn.execute("PRAGMA table_info(learners)").fetchall()}
+            self.assertNotIn("preferred_time_window", learner_info)
+            self.assertEqual(learner_info["access_code"]["notnull"], 1)
+
+            # Instructor FKs reference instructors(user_id)
+            for tbl, col in (
+                ("learners", "assigned_instructor_id"),
+                ("lessons", "instructor_id"),
+                ("instructor_blocks", "instructor_id"),
+                ("instructor_leaves", "instructor_id"),
+            ):
+                fks = [
+                    dict(r)
+                    for r in conn.execute(f"PRAGMA foreign_key_list({tbl})").fetchall()
+                    if r["from"] == col
+                ]
+                self.assertEqual(len(fks), 1, f"{tbl}.{col} missing FK")
+                self.assertEqual(fks[0]["table"], "instructors")
+                self.assertEqual(fks[0]["to"], "user_id")
 
             indexes = {
                 r["name"]
@@ -69,7 +91,7 @@ class TestSchemaV2Expand(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_3b1_instructors_categories_and_expanded_checks(self):
+    def test_3b9_instructors_categories_and_contracted_checks(self):
         conn = db.get_db(self.db_path)
         try:
             conn.execute(
@@ -101,14 +123,23 @@ class TestSchemaV2Expand(unittest.TestCase):
                     (uid2,),
                 )
 
-            # Expanded vehicle_type CHECK accepts all 4 values during Expand
-            for idx, vtype in enumerate(("car", "scooter", "scooter_gearless", "bike_geared"), start=1):
+            # Contracted vehicle_type CHECK accepts only 3 values and rejects legacy 'scooter'
+            for idx, vtype in enumerate(("car", "scooter_gearless", "bike_geared"), start=1):
                 conn.execute(
                     "INSERT INTO vehicles (label, vehicle_type, reg_no, status) VALUES (?, ?, ?, 'active')",
                     (f"Veh {idx}", vtype, f"DEMO-PLT-{idx:02d}"),
                 )
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO vehicles (label, vehicle_type, reg_no, status) VALUES ('Old', 'scooter', 'DEMO-OLD-01', 'active')"
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO instructor_categories (instructor_id, vehicle_type) VALUES (?, 'scooter')",
+                    (uid,),
+                )
 
-            # Lessons accept 'needs_reschedule'
+            # Lessons accept 'needs_reschedule'; learners.access_code required (NOT NULL) & 6 digits
             conn.execute(
                 "INSERT INTO courses (name, fee_paise, total_lessons, lesson_minutes, vehicle_type) VALUES ('Car Course', 750000, 20, 45, 'car')"
             )
@@ -117,6 +148,11 @@ class TestSchemaV2Expand(unittest.TestCase):
                 "INSERT INTO users (name, phone, password_hash, role) VALUES ('Lrn', '9000020001', 'h', 'learner')"
             )
             l_uid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO learners (user_id, learner_code, application_no, course_id) VALUES (?, '1233', 'APP-2026-0000', ?)",
+                    (l_uid, cid),
+                )
             conn.execute(
                 "INSERT INTO learners (user_id, learner_code, access_code, application_no, course_id) VALUES (?, '1234', '654321', 'APP-2026-0001', ?)",
                 (l_uid, cid),
@@ -127,12 +163,44 @@ class TestSchemaV2Expand(unittest.TestCase):
                 "INSERT INTO lessons (learner_id, instructor_id, vehicle_id, lesson_type, lesson_date, start_time, end_time, status) VALUES (?, ?, ?, 'driving', '2026-12-22', '08:00', '08:45', 'needs_reschedule')",
                 (lid, uid, vid),
             )
-            # Invalid access_code rejected by CHECK
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute("UPDATE learners SET access_code = '123' WHERE id = ?", (lid,))
             conn.commit()
         finally:
             conn.close()
+
+    def test_3b9_stage1_float_money_and_stale_column_source_checks(self):
+        root = Path(__file__).resolve().parent.parent
+        schema_txt = (root / "schema.sql").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"\bREAL\b", schema_txt))
+        self.assertNotIn("instructor_shifts", schema_txt)
+        self.assertNotIn("preferred_time_window", schema_txt)
+        self.assertNotIn("out_of_service", schema_txt)
+        self.assertIsNone(re.search(r"['\"]scooter['\"]", schema_txt))
+        self.assertIsNone(re.search(r"\bhourly_rate\b(?!_paise)", schema_txt))
+
+        prod_files = [
+            root / "app.py",
+            root / "db.py",
+            root / "rules.py",
+            root / "seed.py",
+            root / "seed_demo.py",
+            root / "utils.py",
+        ]
+        prod_files.extend(sorted((root / "routes").glob("*.py")))
+        prod_files.extend(sorted((root / "templates").glob("*.html")))
+
+        for path in prod_files:
+            txt = path.read_text(encoding="utf-8")
+            self.assertNotIn("float(", txt, f"{path.name} calls float()")
+            self.assertNotIn("instructor_shifts", txt, f"{path.name} references instructor_shifts")
+            self.assertNotIn("preferred_time_window", txt, f"{path.name} references preferred_time_window")
+            self.assertNotIn("out_of_service", txt, f"{path.name} references out_of_service")
+            self.assertIsNone(re.search(r"['\"]scooter['\"]", txt), f"{path.name} uses legacy 'scooter'")
+            self.assertIsNone(
+                re.search(r"(users|u)\.hourly_rate\b", txt),
+                f"{path.name} reads stale users.hourly_rate",
+            )
 
     def test_3b1_access_code_generated_with_secrets_on_enrol(self):
         code = utils.generate_access_code()
@@ -196,9 +264,7 @@ class TestFixedHoursD64(unittest.TestCase):
             lunch2 = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "12:15")
             self.assertEqual(lunch2["status"], 409)
 
-            # 13:00-13:45 and 15:45-16:30 succeed WITHOUT any instructor_shifts row
-            conn.execute("DELETE FROM instructor_shifts")
-            conn.commit()
+            # 13:00-13:45 and 15:45-16:30 succeed for every instructor without shifts
             ok1 = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "13:00")
             self.assertTrue(ok1["ok"])
             ok2 = rules.book_lesson(conn, self.staff_id, self.learner_id, self.inst_id, self.car1, "2026-12-28", "15:45")

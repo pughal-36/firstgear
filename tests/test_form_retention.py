@@ -103,7 +103,6 @@ class TestFormRetention(unittest.TestCase):
                 "guardian_name": "Guardian X (OPEN)",
                 "guardian_phone": "OPEN-GUARD-X",
                 "preferred_vehicle_type": "car",
-                "preferred_time_window": "evening",
                 "prefer_female_instructor": "1",
                 "course_id": str(car_id),
                 "has_existing_ll": "yes",
@@ -228,7 +227,7 @@ class TestFormRetention(unittest.TestCase):
             ).fetchone()["id"]
             cid = conn.execute("SELECT id FROM courses WHERE name = 'Car Learner'").fetchone()["id"]
             conn.execute(
-                "INSERT INTO learners (user_id, learner_code, application_no, course_id, total_lessons, remaining_lessons) VALUES (?, '9875', 'APP-2026-9875', ?, 20, 20)",
+                "INSERT INTO learners (user_id, learner_code, access_code, application_no, course_id, total_lessons, remaining_lessons) VALUES (?, '9875', '654321', 'APP-2026-9875', ?, 20, 20)",
                 (pend_uid, cid),
             )
             conn.commit()

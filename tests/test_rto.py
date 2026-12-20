@@ -25,9 +25,8 @@ class TestRtoAndChallans(unittest.TestCase):
                 "SELECT l.id FROM learners l JOIN courses c ON c.id = l.course_id WHERE c.name = 'Car Learner'"
             ).fetchone()["id"]
             self.inst_id = conn.execute(
-                "SELECT instructor_id FROM instructor_shifts WHERE shift_date = ? AND shift = 'morning' LIMIT 1",
-                (self.today,),
-            ).fetchone()["instructor_id"]
+                "SELECT u.id FROM users u JOIN instructors i ON i.user_id = u.id WHERE u.role = 'instructor' AND i.status = 'active' ORDER BY u.id LIMIT 1"
+            ).fetchone()["id"]
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
         finally:
             conn.close()

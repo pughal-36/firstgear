@@ -33,12 +33,10 @@ class TestCountdownAndCancellation(unittest.TestCase):
             self.female_inst = conn.execute(
                 """
                 SELECT u.id FROM users u
-                JOIN instructor_shifts s ON s.instructor_id = u.id
-                WHERE u.role = 'instructor' AND u.gender = 'female'
-                  AND s.shift_date = ? AND s.shift = 'morning'
-                LIMIT 1
-                """,
-                (self.today,),
+                JOIN instructors i ON i.user_id = u.id
+                WHERE u.role = 'instructor' AND u.gender = 'female' AND i.status = 'active'
+                ORDER BY u.id LIMIT 1
+                """
             ).fetchone()["id"]
             self.car1 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 01'").fetchone()["id"]
             self.car2 = conn.execute("SELECT id FROM vehicles WHERE label = 'Car 02'").fetchone()["id"]

@@ -82,7 +82,6 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
             "guardian_name",
             "guardian_phone",
             "preferred_vehicle_type",
-            "preferred_time_window",
             "has_existing_ll",
             "ll_number",
             "ll_issue_date",
@@ -101,7 +100,6 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "course_id": cids["Two-Wheeler"],
                 "pickup_address": "OPEN Lane 1",
                 "preferred_vehicle_type": "scooter_gearless",
-                "preferred_time_window": "morning",
                 "has_existing_ll": "no",
                 "consent_accepted": "1",
             },
@@ -121,7 +119,6 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "course_id": cids["Two-Wheeler"],
                 "pickup_address": "OPEN Lane 1",
                 "preferred_vehicle_type": "scooter_gearless",
-                "preferred_time_window": "morning",
                 "has_existing_ll": "no",
                 "signature_data": SIG_DATA_URL,
             },
@@ -141,7 +138,6 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "course_id": cids["Two-Wheeler"],
                 "pickup_address": "OPEN Lane 1",
                 "preferred_vehicle_type": "bike_geared",
-                "preferred_time_window": "morning",
                 "has_existing_ll": "yes",
                 "signature_data": SIG_DATA_URL,
                 "consent_accepted": "1",
@@ -164,7 +160,6 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "guardian_name": "OPEN Guardian",
                 "guardian_phone": "OPEN-G-01",
                 "preferred_vehicle_type": "car",
-                "preferred_time_window": "evening",
                 "prefer_female_instructor": "1",
                 "has_existing_ll": "yes",
                 "ll_number": "OPEN-LL-99",
@@ -188,7 +183,6 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
             self.assertEqual(row["guardian_name"], "OPEN Guardian")
             self.assertEqual(row["guardian_phone"], "OPEN-G-01")
             self.assertEqual(row["preferred_vehicle_type"], "car")
-            self.assertEqual(row["preferred_time_window"], "evening")
             self.assertEqual(row["prefer_female_instructor"], 1)
             self.assertEqual(row["has_existing_ll"], 1)
             self.assertEqual(row["ll_number"], "OPEN-LL-99")
@@ -216,7 +210,6 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "course_id": cids["Car Learner"],
                 "pickup_address": "OPEN St 5",
                 "preferred_vehicle_type": "car",
-                "preferred_time_window": "morning",
                 "has_existing_ll": "yes",
                 "ll_number": "OPEN-LL-77",
                 "ll_issue_date": "2026-11-10",
@@ -292,7 +285,7 @@ class TestGroup1RegistrationAndApproval(unittest.TestCase):
                 "INSERT INTO users (name, phone, password_hash, role) VALUES ('Unlocked', 'OPEN-UNL-1', 'x', 'learner')"
             )
             l_cur = conn.execute(
-                "INSERT INTO learners (user_id, learner_code, application_no, course_id, total_lessons, remaining_lessons, enrolment_locked) VALUES (?, '9876', 'APP-2026-9876', ?, 20, 20, 0)",
+                "INSERT INTO learners (user_id, learner_code, access_code, application_no, course_id, total_lessons, remaining_lessons, enrolment_locked) VALUES (?, '9876', '654321', 'APP-2026-9876', ?, 20, 20, 0)",
                 (u_cur.lastrowid, cids["Car Learner"]),
             )
             conn.commit()

@@ -15,7 +15,7 @@ def registrations_context(conn):
                l.id AS learner_id, l.learner_code, l.application_no,
                c.name AS course_name,
                l.pickup_address, l.guardian_name, l.guardian_phone,
-               l.preferred_vehicle_type, l.preferred_time_window,
+               l.preferred_vehicle_type,
                l.prefer_female_instructor, l.has_existing_ll,
                l.ll_number, l.ll_issue_date, l.signature_path,
                l.docs_verified, l.ll_verified, l.assigned_instructor_id
