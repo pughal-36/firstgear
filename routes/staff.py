@@ -549,7 +549,7 @@ def book_enquiry_trial_route(enquiry_id):
 
 
 @staff_bp.route("/enrol", methods=["GET", "POST"])
-@utils.role_required("owner", "office_staff")
+@utils.role_required("office_staff")
 def enrol_page():
     conn = utils.get_conn()
     try:
@@ -777,7 +777,7 @@ def create_lesson():
 
 
 @staff_bp.route("/payments", methods=["GET", "POST"])
-@utils.role_required("owner", "office_staff")
+@utils.role_required("office_staff")
 def record_payment_route():
     conn = utils.get_conn()
     try:
@@ -846,7 +846,7 @@ def record_payment_route():
 
 
 @staff_bp.route("/reminders")
-@utils.role_required("owner", "office_staff")
+@utils.role_required("office_staff")
 def reminders_page():
     today_str = utils.safe_query_date(request.args.get("today"), rules.today_ist(utils.get_clock()))
     conn = utils.get_conn()

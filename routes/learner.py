@@ -567,7 +567,7 @@ def get_signature_file(learner_id):
 
 
 @learner_bp.route("/progress")
-@utils.role_required("owner", "office_staff", "instructor", "learner", "parent")
+@utils.role_required("office_staff", "instructor", "learner", "parent")
 def progress_page():
     conn = utils.get_conn()
     try:
@@ -609,7 +609,7 @@ def progress_page():
 
 
 @learner_bp.route("/learners/<int:learner_id>/progress")
-@utils.role_required("owner", "office_staff", "instructor", "learner", "parent")
+@utils.role_required("office_staff", "instructor", "learner", "parent")
 def learner_progress_page(learner_id):
     conn = utils.get_conn()
     try:

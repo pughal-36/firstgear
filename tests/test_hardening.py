@@ -630,7 +630,7 @@ class TestStage3AHardening(unittest.TestCase):
         self.assertIn('name="school_fee"', pay_html)
 
         # P5-09: HTML POST to /lessons for another learner returns HTML 403, not JSON
-        helpers.login_as(self.client, "OPEN-OWNER-1")
+        helpers.login_as(self.client, "OPEN-STAFF-1")
         # Create a learner login via enrol to test learner HTML 403
         self.client.post(
             "/enrol",

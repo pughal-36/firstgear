@@ -122,22 +122,29 @@ class TestRemindersFleetAndRtoUI(unittest.TestCase):
         self._login("OPEN-OWNER-1")
         owner_pages = [
             "/dashboard",
-            "/bookings",
-            "/enquiries",
-            "/enrol",
-            "/progress",
-            "/payments",
             "/vehicles",
-            "/reminders",
-            "/rto",
             "/owner",
             "/owner/reports",
             "/staff",
+            "/courses",
+            "/leave-approvals",
+            "/activity-logs",
             "/backups",
         ]
         for path in owner_pages:
             resp = self.client.get(path)
             self.assertEqual(resp.status_code, 200, f"{path} returned {resp.status_code}")
+            html = resp.get_data(as_text=True)
+            self.assertIn("bootstrap.min.css", html, f"{path} missing local Bootstrap")
+            self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE), f"{path} has external URL")
+        for forbidden_for_owner in ("/enrol", "/progress", "/payments", "/reminders"):
+            self.assertEqual(self.client.get(forbidden_for_owner).status_code, 403)
+        self.client.post("/logout")
+
+        self._login("OPEN-STAFF-1")
+        for path in ("/bookings", "/enquiries", "/enrol", "/progress", "/payments", "/reminders", "/rto"):
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200, f"staff {path} returned {resp.status_code}")
             html = resp.get_data(as_text=True)
             self.assertIn("bootstrap.min.css", html, f"{path} missing local Bootstrap")
             self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE), f"{path} has external URL")

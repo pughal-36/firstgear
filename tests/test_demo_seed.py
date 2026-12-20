@@ -100,6 +100,10 @@ class TestDemoSeed(unittest.TestCase):
 
         client.post("/demo-login/owner")
         self.assertEqual(client.get(f"/owner?month={config.DEMO_DATE[:7]}").status_code, 200)
+        self.assertEqual(client.get(f"/reminders?today={config.DEMO_DATE}").status_code, 403)
+        client.post("/logout")
+
+        client.post("/demo-login/office_staff")
         self.assertEqual(client.get(f"/reminders?today={config.DEMO_DATE}").status_code, 200)
 
 

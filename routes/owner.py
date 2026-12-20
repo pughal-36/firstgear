@@ -189,48 +189,164 @@ def staff_page():
     return render_template("staff.html", **ctx), 200
 
 
-@owner_bp.route("/staff/<int:instructor_id>/edit", methods=["POST"])
+def _instructor_edit_context(conn, instructor_id):
+    row = conn.execute(
+        """
+        SELECT u.id, u.name, u.phone, u.role, u.gender,
+               i.licence_no, i.joined_on, i.status AS instructor_status, i.hourly_rate_paise
+        FROM users u
+        JOIN instructors i ON i.user_id = u.id
+        WHERE u.id = ? AND u.role = 'instructor'
+        """,
+        (instructor_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    inst = dict(row)
+    inst["categories"] = [
+        r["vehicle_type"]
+        for r in conn.execute(
+            "SELECT vehicle_type FROM instructor_categories WHERE instructor_id = ? ORDER BY vehicle_type",
+            (instructor_id,),
+        ).fetchall()
+    ]
+    return {
+        "user": g.current_user,
+        "inst": inst,
+        "all_categories": list(rules.VALID_INSTRUCTOR_CATEGORIES),
+    }
+
+
+def _leave_approvals_context(conn):
+    pending_rows = conn.execute(
+        """
+        SELECT lv.*, u.name AS instructor_name, u.phone AS instructor_phone
+        FROM instructor_leaves lv
+        JOIN users u ON u.id = lv.instructor_id
+        WHERE lv.status = 'pending'
+        ORDER BY lv.start_date, lv.id
+        """
+    ).fetchall()
+    reviewed_rows = conn.execute(
+        """
+        SELECT lv.*, u.name AS instructor_name, ru.name AS reviewed_by_name
+        FROM instructor_leaves lv
+        JOIN users u ON u.id = lv.instructor_id
+        LEFT JOIN users ru ON ru.id = lv.reviewed_by
+        WHERE lv.status != 'pending'
+        ORDER BY lv.id DESC
+        LIMIT 30
+        """
+    ).fetchall()
+    return {
+        "user": g.current_user,
+        "pending_leaves": [dict(r) for r in pending_rows],
+        "reviewed_leaves": [dict(r) for r in reviewed_rows],
+    }
+
+
+@owner_bp.route("/staff/<int:instructor_id>/edit", methods=["GET", "POST"])
 @utils.role_required("owner")
 def edit_staff_instructor_route(instructor_id):
     conn = utils.get_conn()
     try:
-        data, payload_err = utils.get_payload()
-        if payload_err is not None:
-            return payload_err
-        if request.is_json:
-            cats = data.get("categories")
-        elif data.get("categories_submitted") == "1" or "categories" in request.form:
-            cats = request.form.getlist("categories")
-        else:
-            cats = None
-        clear_rate = (not request.is_json) and ("hourly_rate" in data) and (str(data.get("hourly_rate") or "").strip() == "")
-        res = rules.update_instructor_profile(
+        ctx = _instructor_edit_context(conn, instructor_id)
+        if ctx is None:
+            if utils.wants_json():
+                return jsonify({"ok": False, "status": 404, "error": "Instructor not found"}), 404
+            return render_template("error.html", code=404, message="Instructor not found."), 404
+
+        if request.method == "POST":
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
+            if request.is_json:
+                cats = data.get("categories")
+            elif data.get("categories_submitted") == "1" or "categories" in request.form:
+                cats = request.form.getlist("categories")
+            else:
+                cats = None
+            clear_rate = (not request.is_json) and ("hourly_rate" in data) and (str(data.get("hourly_rate") or "").strip() == "")
+            res = rules.update_instructor_profile(
+                conn,
+                actor_id=g.current_user["id"],
+                instructor_user_id=instructor_id,
+                name=data.get("name"),
+                phone=data.get("phone"),
+                gender=data.get("gender"),
+                hourly_rate=data.get("hourly_rate"),
+                hourly_rate_paise=data.get("hourly_rate_paise"),
+                clear_rate=clear_rate,
+                status=data.get("status"),
+                licence_no=data.get("licence_no"),
+                categories=cats,
+                clock=utils.get_clock(),
+            )
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            if res["ok"]:
+                flash(f"Updated instructor {res['instructor']['name']}.", "success")
+                return redirect(url_for("owner.staff_page"))
+            sticky = dict(data)
+            if cats is not None:
+                sticky["categories"] = cats
+            return utils.render_form_error(
+                "staff_edit.html",
+                sticky,
+                res["error"],
+                status=400,
+                **ctx,
+            )
+    finally:
+        conn.close()
+    return render_template("staff_edit.html", **ctx), 200
+
+
+@owner_bp.route("/leave-approvals")
+@utils.role_required("owner")
+def leave_approvals_page():
+    conn = utils.get_conn()
+    try:
+        ctx = _leave_approvals_context(conn)
+    finally:
+        conn.close()
+    return render_template("leave_approvals.html", **ctx), 200
+
+
+@owner_bp.route("/leave-approvals/<int:leave_id>/review", methods=["POST"])
+@utils.role_required("owner")
+def review_leave_route(leave_id):
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
+    conn = utils.get_conn()
+    try:
+        res = rules.review_instructor_leave(
             conn,
             actor_id=g.current_user["id"],
-            instructor_user_id=instructor_id,
-            name=data.get("name"),
-            phone=data.get("phone"),
-            gender=data.get("gender"),
-            hourly_rate=data.get("hourly_rate"),
-            hourly_rate_paise=data.get("hourly_rate_paise"),
-            clear_rate=clear_rate,
-            status=data.get("status"),
-            licence_no=data.get("licence_no"),
-            categories=cats,
+            leave_id=leave_id,
+            decision=data.get("decision"),
             clock=utils.get_clock(),
         )
         if utils.wants_json():
             return jsonify(res), res["status"]
         if res["ok"]:
-            flash(f"Updated instructor {res['instructor']['name']}.", "success")
-            return redirect(url_for("owner.staff_page"))
+            if res["leave"]["status"] == "approved":
+                flash(
+                    f"Leave approved ({len(res['rescheduled'])} moved/reassigned, {len(res['needs_reschedule'])} sent to reschedule queue).",
+                    "success",
+                )
+            else:
+                flash("Leave request rejected.", "info")
+            return redirect(url_for("owner.leave_approvals_page"))
         return utils.render_form_error(
-            "staff.html",
+            "leave_approvals.html",
             data,
             res["error"],
+            error_field="decision",
             status=400,
-            active_form=f"edit_{instructor_id}",
-            **_staff_context(conn),
+            active_form=f"leave_{leave_id}",
+            **_leave_approvals_context(conn),
         )
     finally:
         conn.close()
