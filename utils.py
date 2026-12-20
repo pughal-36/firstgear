@@ -402,6 +402,8 @@ def get_nav_links(role, demo_clock_enabled=False):
                 {"label": "Calendar", "url": url_for("instructor.calendar_page")},
                 {"label": "Timeline", "url": url_for("learner.timeline_page")},
                 {"label": "Progress", "url": url_for("learner.progress_page")},
+                {"label": "Learner Search", "url": url_for("instructor.search_learners_page")},
+                {"label": "Leave", "url": url_for("instructor.leave_page")},
             ]
         )
     elif role == "parent":

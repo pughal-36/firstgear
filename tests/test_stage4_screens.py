@@ -333,5 +333,171 @@ class TestStage4OfficeScreens(unittest.TestCase):
             conn.close()
 
 
+class TestStage4InstructorScreens(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_s4_inst.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+        self.app = create_app(db_path=self.db_path, testing=True, demo_logins_enabled=True)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _assert_screen_ok(self, resp):
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
+        self.assertIn("bootstrap.min.css", html)
+        for form_tag in re.finditer(r"<form\b[^>]*method=[\"']post[\"'][^>]*>.*?</form>", html, re.IGNORECASE | re.DOTALL):
+            self.assertIn('name="csrf_token"', form_tag.group(0))
+        return html
+
+    def test_4_3_instructor_leave_screen(self):
+        # Logged out -> 401
+        self.assertEqual(self.client.get("/leave").status_code, 401)
+        self.assertEqual(self.client.post("/leave", data={}).status_code, 401)
+
+        # Wrong roles -> 403
+        for phone in ("OPEN-OWNER-1", "OPEN-STAFF-1", "OPEN-LEARNER-01"):
+            helpers.login_as(self.client, phone)
+            self.assertEqual(self.client.get("/leave").status_code, 403)
+            self.assertEqual(self.client.post("/leave", data={}).status_code, 403)
+            self.client.post("/logout")
+
+        helpers.login_as(self.client, "OPEN-INST-01")
+        nav_html = self.client.get("/dashboard").get_data(as_text=True)
+        self.assertIn('href="/leave"', nav_html)
+        self.assertIn('href="/instructor/learners"', nav_html)
+
+        html = self._assert_screen_ok(self.client.get("/leave"))
+        self.assertIn('name="start_date"', html)
+        self.assertIn('name="end_date"', html)
+        self.assertIn('name="reason"', html)
+
+        # Invalid leave (end_date < start_date) -> 400 keeping submitted values
+        bad = self.client.post(
+            "/leave",
+            data={"start_date": "2026-12-28", "end_date": "2026-12-27", "reason": "Family event"},
+        )
+        self.assertEqual(bad.status_code, 400)
+        bad_html = bad.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", bad_html, re.IGNORECASE))
+        self.assertIn('value="2026-12-28"', bad_html)
+        self.assertIn('value="2026-12-27"', bad_html)
+        self.assertIn("Family event", bad_html)
+
+        # Valid leave -> pending row visible and activity_logs written
+        ok = self.client.post(
+            "/leave",
+            data={"start_date": "2026-12-28", "end_date": "2026-12-29", "reason": "Family function"},
+            follow_redirects=True,
+        )
+        ok_html = self._assert_screen_ok(ok)
+        self.assertIn("2026-12-28", ok_html)
+        self.assertIn("Family function", ok_html)
+        self.assertIn("pending", ok_html.lower())
+
+        conn = db.get_db(self.db_path)
+        try:
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM activity_logs WHERE action = 'apply_leave'").fetchone()[0],
+                1,
+            )
+        finally:
+            conn.close()
+
+    def test_req_srch_01_instructor_search_and_readonly(self):
+        conn = db.get_db(self.db_path)
+        try:
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            inst1_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            inst2_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-02'").fetchone()["id"]
+            l1 = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            car_id = helpers.get_first_vehicle_id(conn, "car")
+            course_id = conn.execute("SELECT id FROM courses WHERE vehicle_type = 'car' LIMIT 1").fetchone()["id"]
+
+            # Create an unassigned learner belonging to inst2 with distinct PII
+            res_u = rules.enrol_learner(
+                conn,
+                actor_id=staff_id,
+                name="Rohan Unassigned",
+                phone="9000088881",
+                course_id=course_id,
+            )
+            self.assertTrue(res_u["ok"])
+            unassigned_id = res_u["learner"]["id"]
+            conn.execute(
+                """
+                UPDATE learners
+                SET assigned_instructor_id = ?, pickup_address = ?, guardian_phone = ?,
+                    ll_number = ?, ll_issue_date = ?
+                WHERE id = ?
+                """,
+                (inst2_id, "22 Secret Lane", "9000088882", "MH12-LL-SECRET-99", "2026-10-01", unassigned_id),
+            )
+            conn.commit()
+
+            # Completed lesson + notes + rating for assigned learner (l1 -> inst1)
+            les1 = rules.book_lesson(conn, staff_id, l1, inst1_id, car_id, "2026-12-22", "07:00")["lesson"]
+            rules.complete_lesson(conn, inst1_id, les1["id"], instructor_id_limit=inst1_id)
+            rules.save_skill_notes(
+                conn, inst1_id, les1["id"], "Own mirror check", instructor_id_limit=inst1_id, ratings={"steering": 4}
+            )
+
+            # Completed lesson + notes + rating for unassigned learner (unassigned_id -> inst2)
+            les2 = rules.book_lesson(conn, staff_id, unassigned_id, inst2_id, car_id, "2026-12-22", "08:00")["lesson"]
+            rules.complete_lesson(conn, inst2_id, les2["id"], instructor_id_limit=inst2_id)
+            rules.save_skill_notes(
+                conn, inst2_id, les2["id"], "Smooth gear shifts", instructor_id_limit=inst2_id, ratings={"clutch": 5}
+            )
+        finally:
+            conn.close()
+
+        # Logged out -> 401
+        self.assertEqual(self.client.get("/instructor/learners").status_code, 401)
+        self.assertEqual(self.client.get(f"/instructor/learners/{unassigned_id}").status_code, 401)
+
+        # Wrong roles -> 403
+        for phone in ("OPEN-OWNER-1", "OPEN-STAFF-1", "OPEN-LEARNER-01"):
+            helpers.login_as(self.client, phone)
+            self.assertEqual(self.client.get("/instructor/learners").status_code, 403)
+            self.assertEqual(self.client.get(f"/instructor/learners/{unassigned_id}").status_code, 403)
+            self.client.post("/logout")
+
+        # Instructor search by name shows unassigned learner without PII
+        helpers.login_as(self.client, "OPEN-INST-01")
+        search_html = self._assert_screen_ok(self.client.get("/instructor/learners?q=Rohan"))
+        self.assertIn("Rohan Unassigned", search_html)
+        self.assertIn('value="Rohan"', search_html)
+        for pii in ("9000088881", "22 Secret Lane", "9000088882", "MH12-LL-SECRET-99"):
+            self.assertNotIn(pii, search_html)
+
+        # Unassigned learner detail is read-only (name, course, timeline, notes, ratings only; NO PII; NO note edit form)
+        ro_html = self._assert_screen_ok(self.client.get(f"/instructor/learners/{unassigned_id}"))
+        self.assertIn("Rohan Unassigned", ro_html)
+        self.assertIn("Curriculum Plan", ro_html)
+        self.assertIn("Smooth gear shifts", ro_html)
+        self.assertIn("clutch: 5", ro_html)
+        self.assertIn("Read-only", ro_html)
+        self.assertNotIn(f"/lessons/{les2['id']}/notes", ro_html)
+        for pii in ("9000088881", "22 Secret Lane", "9000088882", "MH12-LL-SECRET-99"):
+            self.assertNotIn(pii, ro_html)
+
+        # Attempting to edit notes/ratings on unassigned learner's lesson returns 403
+        edit_resp = self.client.post(
+            f"/lessons/{les2['id']}/notes",
+            data={"skill_notes": "Tampered", "rating_clutch": "1"},
+        )
+        self.assertEqual(edit_resp.status_code, 403)
+
+        # Own assigned learner shows editable notes form with CSRF token
+        own_html = self._assert_screen_ok(self.client.get(f"/instructor/learners/{l1}"))
+        self.assertIn("Own mirror check", own_html)
+        self.assertIn(f"/lessons/{les1['id']}/notes", own_html)
+
+
 if __name__ == "__main__":
     unittest.main()

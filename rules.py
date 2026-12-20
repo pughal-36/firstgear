@@ -4204,3 +4204,141 @@ def rebook_reschedule_lesson(conn, actor_id, lesson_id, instructor_id, vehicle_i
     updated = dict(conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone())
     return {"ok": True, "status": 200, "lesson": updated}
 
+
+def list_instructor_leaves(conn, instructor_id):
+    """List all leave requests submitted by an instructor ordered newest first (D-67)."""
+    rows = conn.execute(
+        """
+        SELECT il.*, ru.name AS reviewed_by_name
+        FROM instructor_leaves il
+        LEFT JOIN users ru ON ru.id = il.reviewed_by
+        WHERE il.instructor_id = ?
+        ORDER BY il.id DESC
+        """,
+        (instructor_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def is_learner_assigned_to_instructor(conn, learner_id, instructor_id):
+    """Return True if learner is assigned to or has had a lesson with instructor_id (D-71)."""
+    row = conn.execute("SELECT assigned_instructor_id FROM learners WHERE id = ?", (learner_id,)).fetchone()
+    if row is None:
+        return False
+    if row["assigned_instructor_id"] == instructor_id:
+        return True
+    taught = conn.execute(
+        "SELECT 1 FROM lessons WHERE learner_id = ? AND instructor_id = ? LIMIT 1",
+        (learner_id, instructor_id),
+    ).fetchone()
+    return taught is not None
+
+
+def search_learners_for_instructor(conn, instructor_id, query=""):
+    """Search all learners by name without exposing PII (phone, address, guardian phone, LL) (D-71)."""
+    clean = (query or "").strip()
+    base_sql = """
+        SELECT l.id, u.name, c.name AS course_name, l.stage, l.assigned_instructor_id
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+    """
+    if clean:
+        rows = conn.execute(base_sql + " WHERE u.name LIKE ? ORDER BY u.name, l.id", (f"%{clean}%",)).fetchall()
+    else:
+        rows = conn.execute(base_sql + " ORDER BY u.name, l.id").fetchall()
+
+    taught_ids = {
+        r["learner_id"]
+        for r in conn.execute(
+            "SELECT DISTINCT learner_id FROM lessons WHERE instructor_id = ?",
+            (instructor_id,),
+        ).fetchall()
+    }
+    results = []
+    for r in rows:
+        is_assigned = (r["assigned_instructor_id"] == instructor_id) or (r["id"] in taught_ids)
+        results.append(
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "course_name": r["course_name"],
+                "stage": r["stage"],
+                "is_assigned": is_assigned,
+            }
+        )
+    return results
+
+
+def get_instructor_learner_view(conn, instructor_id, learner_id):
+    """PII-safe learner timeline + notes + ratings view for instructors (D-71)."""
+    row = conn.execute(
+        """
+        SELECT l.id, u.name, c.name AS course_name, c.id AS course_id, l.stage
+        FROM learners l
+        JOIN users u ON u.id = l.user_id
+        JOIN courses c ON c.id = l.course_id
+        WHERE l.id = ?
+        """,
+        (learner_id,),
+    ).fetchone()
+    if row is None:
+        return None
+
+    is_assigned = is_learner_assigned_to_instructor(conn, learner_id, instructor_id)
+    plans = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT lesson_no, lesson_type, title, goals, status FROM lesson_plans WHERE course_id = ? ORDER BY lesson_no",
+            (row["course_id"],),
+        ).fetchall()
+    ]
+    completed_count = conn.execute(
+        "SELECT COUNT(*) FROM lessons WHERE learner_id = ? AND status = 'completed'",
+        (learner_id,),
+    ).fetchone()[0]
+    current_no = min(completed_count + 1, len(plans)) if plans else None
+    for p in plans:
+        if p["lesson_type"] == "topic":
+            p["timeline_state"] = "topic"
+        elif p["lesson_no"] <= completed_count:
+            p["timeline_state"] = "completed"
+        elif p["lesson_no"] == current_no:
+            p["timeline_state"] = "current"
+        else:
+            p["timeline_state"] = "upcoming"
+
+    lessons = []
+    for r in conn.execute(
+        """
+        SELECT les.id, les.lesson_date, les.start_time, les.end_time, les.lesson_type,
+               les.status, les.skill_notes, les.instructor_id,
+               iu.name AS instructor_name, v.label AS vehicle_label
+        FROM lessons les
+        JOIN users iu ON iu.id = les.instructor_id
+        JOIN vehicles v ON v.id = les.vehicle_id
+        WHERE les.learner_id = ?
+        ORDER BY les.lesson_date DESC, les.start_time DESC, les.id DESC
+        """,
+        (learner_id,),
+    ).fetchall():
+        item = dict(r)
+        item["ratings"] = get_lesson_ratings(conn, item["id"])
+        item["can_edit"] = is_assigned and item["instructor_id"] == instructor_id and item["status"] == "completed"
+        lessons.append(item)
+
+    return {
+        "learner": {
+            "id": row["id"],
+            "name": row["name"],
+            "course_name": row["course_name"],
+            "stage": row["stage"],
+            "is_assigned": is_assigned,
+        },
+        "plans": plans,
+        "completed_count": completed_count,
+        "current_lesson_no": current_no,
+        "lessons": lessons,
+    }
+
+

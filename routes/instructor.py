@@ -196,6 +196,8 @@ def complete_lesson_route(lesson_id):
         if not res["ok"]:
             if utils.wants_json():
                 return jsonify(res), res["status"]
+            if res["status"] in (403, 404):
+                return render_template("error.html", code=res["status"], message=res["error"]), res["status"]
             ctx = (
                 instructor_progress_context(conn, g.current_user["id"])
                 if g.current_user["role"] == "instructor"
@@ -239,6 +241,8 @@ def save_skill_notes_route(lesson_id):
         if not res["ok"]:
             if utils.wants_json():
                 return jsonify(res), res["status"]
+            if res["status"] in (403, 404):
+                return render_template("error.html", code=res["status"], message=res["error"]), res["status"]
             ctx = (
                 instructor_progress_context(conn, g.current_user["id"])
                 if g.current_user["role"] == "instructor"
@@ -359,3 +363,99 @@ def close_assessment_route(request_id):
         return jsonify(res), res["status"]
     flash("Assessment request closed.", "success")
     return redirect(url_for("instructor.assessments_page"))
+
+
+@instructor_bp.route("/leave", methods=["GET", "POST"])
+@utils.role_required("instructor")
+def leave_page():
+    conn = utils.get_conn()
+    try:
+        if request.method == "POST":
+            data, payload_err = utils.get_payload()
+            if payload_err is not None:
+                return payload_err
+            res = rules.apply_instructor_leave(
+                conn,
+                actor_id=g.current_user["id"],
+                instructor_id=g.current_user["id"],
+                start_date=(data.get("start_date") or "").strip(),
+                end_date=(data.get("end_date") or "").strip(),
+                reason=(data.get("reason") or "").strip(),
+                clock=utils.get_clock(),
+            )
+            if not res["ok"]:
+                if utils.wants_json():
+                    return jsonify(res), res["status"]
+                leaves = rules.list_instructor_leaves(conn, g.current_user["id"])
+                err_msg = res["error"]
+                lower_err = err_msg.lower()
+                err_field = "reason" if "reason" in lower_err else ("end_date" if "end" in lower_err else "start_date")
+                return utils.render_form_error(
+                    "instructor_leave.html",
+                    data,
+                    err_msg,
+                    error_field=err_field,
+                    status=res["status"] if res["status"] in (400, 409) else 400,
+                    user=g.current_user,
+                    leaves=leaves,
+                    today=rules.today_ist(utils.get_clock()),
+                )
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            flash("Leave request submitted for owner approval.", "success")
+            return redirect(url_for("instructor.leave_page"))
+
+        leaves = rules.list_instructor_leaves(conn, g.current_user["id"])
+    finally:
+        conn.close()
+    return (
+        render_template(
+            "instructor_leave.html",
+            user=g.current_user,
+            leaves=leaves,
+            today=rules.today_ist(utils.get_clock()),
+        ),
+        200,
+    )
+
+
+@instructor_bp.route("/instructor/learners")
+@utils.role_required("instructor")
+def search_learners_page():
+    q = (request.args.get("q") or "").strip()
+    conn = utils.get_conn()
+    try:
+        learners = rules.search_learners_for_instructor(conn, g.current_user["id"], query=q)
+    finally:
+        conn.close()
+    return (
+        render_template(
+            "instructor_learners.html",
+            user=g.current_user,
+            q=q,
+            learners=learners,
+        ),
+        200,
+    )
+
+
+@instructor_bp.route("/instructor/learners/<int:learner_id>")
+@utils.role_required("instructor")
+def instructor_learner_detail_page(learner_id):
+    conn = utils.get_conn()
+    try:
+        view = rules.get_instructor_learner_view(conn, g.current_user["id"], learner_id)
+        if view is None:
+            return render_template("error.html", code=404, message="Learner not found."), 404
+    finally:
+        conn.close()
+    return (
+        render_template(
+            "instructor_learner_detail.html",
+            user=g.current_user,
+            view=view,
+            skill_list=rules.SKILL_LIST,
+        ),
+        200,
+    )
+

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% import "_form_helpers.html" as fh %}
+{% block title %}{{ view.learner.name }} — Learner View — FirstGear{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h1 class="h4 mb-1">{{ view.learner.name }}</h1>
+    <p class="text-muted small mb-0">
+      Course: <strong>{{ view.learner.course_name }}</strong> ·
+      Completed: <strong>{{ view.completed_count }}</strong>
+      {% if view.current_lesson_no %}· Current lesson: <span class="badge text-bg-primary">#{{ view.current_lesson_no }}</span>{% endif %}
+    </p>
+  </div>
+  <div>
+    {% if view.learner.is_assigned %}
+    <span class="badge text-bg-success">Assigned Learner</span>
+    {% else %}
+    <span class="badge text-bg-secondary">Read-only</span>
+    {% endif %}
+    <a href="{{ url_for('instructor.search_learners_page') }}" class="btn btn-outline-secondary btn-sm ms-2">Back to Search</a>
+  </div>
+</div>
+
+{{ fh.form_alerts(error, file_notice) }}
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold">Curriculum Plan ({{ view.plans|length }} items)</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-bordered mb-0 align-middle">
+      <thead class="table-light">
+        <tr><th style="width: 50px;">#</th><th>Type</th><th>Title</th><th>Goals</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for p in view.plans %}
+        <tr>
+          <td class="small fw-semibold">{{ p.lesson_no }}</td>
+          <td class="small"><span class="badge text-bg-light border">{{ p.lesson_type }}</span></td>
+          <td class="small fw-semibold">{{ p.title }}</td>
+          <td class="small text-muted">{{ p.goals or '—' }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ p.timeline_state }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center small">No curriculum items found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Lesson History, Skill Notes &amp; Ratings ({{ view.lessons|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr><th>Date</th><th>Time</th><th>Instructor</th><th>Vehicle</th><th>Status</th><th>Skill Notes &amp; Ratings</th></tr>
+      </thead>
+      <tbody>
+        {% for les in view.lessons %}
+        <tr>
+          <td class="small">{{ les.lesson_date }}</td>
+          <td class="small">{{ les.start_time }}–{{ les.end_time }}</td>
+          <td class="small">{{ les.instructor_name }}</td>
+          <td class="small">{{ les.vehicle_label }}</td>
+          <td class="small"><span class="badge text-bg-secondary">{{ les.status }}</span></td>
+          <td class="small">
+            <div>{{ les.skill_notes or '—' }}</div>
+            {% if les.ratings %}
+            <div class="d-flex flex-wrap gap-1 mt-1">
+              {% for skill, score in les.ratings.items() %}
+              <span class="badge text-bg-light border">{{ skill }}: {{ score }}/5</span>
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% if les.can_edit %}
+            <form method="post" action="{{ url_for('instructor.save_skill_notes_route', lesson_id=les.id) }}" class="mt-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <div class="d-flex gap-1 mb-1">
+                <input type="text" name="skill_notes" value="{{ les.skill_notes or '' }}" class="form-control form-control-sm" placeholder="Update skill notes...">
+                <button type="submit" class="btn btn-primary btn-sm">Save</button>
+              </div>
+              <div class="d-flex flex-wrap gap-1">
+                {% for skill in skill_list %}
+                {% set rkey = 'rating_' ~ (skill|replace(' ', '_')) %}
+                {% set saved_r = les.ratings.get(skill)|string if (les.ratings and les.ratings.get(skill) is not none) else '' %}
+                <select name="{{ rkey }}" class="form-select form-select-sm" style="width: auto;" title="{{ skill }}">
+                  <option value="">{{ skill }} (-)</option>
+                  {% for n in range(1, 6) %}
+                  <option value="{{ n }}"{% if saved_r == (n|string) %} selected{% endif %}>{{ skill }}: {{ n }}</option>
+                  {% endfor %}
+                </select>
+                {% endfor %}
+              </div>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-muted text-center small py-3">No lessons recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

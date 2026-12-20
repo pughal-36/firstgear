@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Learner Search — FirstGear{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Learner Search</h1>
+<p class="text-muted small mb-3">Search all learners by name. Learners not assigned to you open in read-only mode without contact or licence details (D-71).</p>
+
+<form method="get" action="{{ url_for('instructor.search_learners_page') }}" class="row g-2 align-items-end mb-3">
+  <div class="col-auto">
+    <label for="q" class="form-label small mb-1">Learner name</label>
+    <input type="text" id="q" name="q" value="{{ q }}" placeholder="Search by name..." class="form-control form-control-sm">
+  </div>
+  <div class="col-auto">
+    <button type="submit" class="btn btn-primary btn-sm">Search</button>
+    <a href="{{ url_for('instructor.search_learners_page') }}" class="btn btn-outline-secondary btn-sm">All</a>
+  </div>
+</form>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">Learners ({{ learners|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped mb-0 align-middle">
+      <thead>
+        <tr><th>Learner</th><th>Course</th><th>Stage</th><th>Access</th><th>Open</th></tr>
+      </thead>
+      <tbody>
+        {% for l in learners %}
+        <tr>
+          <td class="small fw-semibold">{{ l.name }}</td>
+          <td class="small">{{ l.course_name }}</td>
+          <td class="small"><span class="badge text-bg-light border">{{ l.stage }}</span></td>
+          <td class="small">
+            {% if l.is_assigned %}
+            <span class="badge text-bg-success">Assigned</span>
+            {% else %}
+            <span class="badge text-bg-secondary">Read-only</span>
+            {% endif %}
+          </td>
+          <td class="small">
+            <a href="{{ url_for('instructor.instructor_learner_detail_page', learner_id=l.id) }}" class="btn btn-outline-primary btn-sm">View</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-muted text-center small py-3">No matching learners found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
