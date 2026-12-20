@@ -50,6 +50,8 @@ def vehicles_context(conn, today_str=None):
         "user": g.current_user,
         "vehicles": vehicles,
         "incidents": incidents,
+        "logs": rules.get_vehicle_logs_summary(conn),
+        "category_labels": rules.VEHICLE_CATEGORY_LABELS,
         "today": today_str,
         "window_days": config.REMINDER_WINDOW_DAYS,
         "maintenance_reasons": [
@@ -494,6 +496,209 @@ def vehicle_activate_route(vehicle_id):
         return jsonify(res), res["status"]
     flash("Vehicle returned to Active status.", "success")
     return redirect(url_for("owner.vehicles_page"))
+
+
+def _parse_rupee_form_amount(raw_val, label):
+    clean = (str(raw_val or "")).strip()
+    if not clean:
+        raise ValueError(f"{label} is required")
+    try:
+        return rules.to_paise(clean)
+    except Exception as exc:
+        raise ValueError(f"Invalid {label.lower()}") from exc
+
+
+def _handle_vehicle_fuel(vehicle_id=None):
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
+    conn = utils.get_conn()
+    try:
+        try:
+            vid = vehicle_id if vehicle_id is not None else utils.safe_int(data, "vehicle_id", "vehicle")
+            amount_paise = _parse_rupee_form_amount(data.get("amount"), "Fuel amount")
+            odo = data.get("odometer")
+        except ValueError as exc:
+            res = {"ok": False, "status": 400, "error": str(exc)}
+        else:
+            res = rules.add_vehicle_fuel_log(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=vid,
+                log_date=(data.get("log_date") or "").strip(),
+                litres=data.get("litres"),
+                amount_paise=amount_paise,
+                odometer=odo,
+                clock=utils.get_clock(),
+            )
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            err_msg = res["error"]
+            low = err_msg.lower()
+            err_field = (
+                "vehicle_id"
+                if "vehicle" in low
+                else ("log_date" if "date" in low else ("litres" if "litre" in low else ("odometer" if "odometer" in low else "amount")))
+            )
+            return utils.render_form_error(
+                "vehicles.html",
+                data,
+                err_msg,
+                error_field=err_field,
+                status=400 if res["status"] == 400 else res["status"],
+                active_form="fuel",
+                **vehicles_context(conn),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash("Fuel log recorded.", "success")
+    return redirect(url_for("owner.vehicles_page"))
+
+
+def _handle_vehicle_expense(vehicle_id=None):
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
+    conn = utils.get_conn()
+    try:
+        try:
+            vid = vehicle_id if vehicle_id is not None else utils.safe_int(data, "vehicle_id", "vehicle")
+            amount_paise = _parse_rupee_form_amount(data.get("amount"), "Expense amount")
+        except ValueError as exc:
+            res = {"ok": False, "status": 400, "error": str(exc)}
+        else:
+            res = rules.add_vehicle_expense(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=vid,
+                expense_date=(data.get("expense_date") or "").strip(),
+                category=data.get("category"),
+                amount_paise=amount_paise,
+                note=data.get("note", ""),
+                clock=utils.get_clock(),
+            )
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            err_msg = res["error"]
+            low = err_msg.lower()
+            err_field = (
+                "vehicle_id"
+                if "vehicle" in low
+                else ("expense_date" if "date" in low else ("category" if "category" in low else "amount"))
+            )
+            return utils.render_form_error(
+                "vehicles.html",
+                data,
+                err_msg,
+                error_field=err_field,
+                status=400 if res["status"] == 400 else res["status"],
+                active_form="expense",
+                **vehicles_context(conn),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash("Vehicle expense recorded.", "success")
+    return redirect(url_for("owner.vehicles_page"))
+
+
+def _handle_vehicle_insurance(vehicle_id=None):
+    data, payload_err = utils.get_payload()
+    if payload_err is not None:
+        return payload_err
+    conn = utils.get_conn()
+    try:
+        try:
+            vid = vehicle_id if vehicle_id is not None else utils.safe_int(data, "vehicle_id", "vehicle")
+            premium_paise = _parse_rupee_form_amount(data.get("premium"), "Premium amount")
+        except ValueError as exc:
+            res = {"ok": False, "status": 400, "error": str(exc)}
+        else:
+            res = rules.add_insurance_policy(
+                conn,
+                actor_id=g.current_user["id"],
+                vehicle_id=vid,
+                provider=data.get("provider"),
+                policy_no=data.get("policy_no"),
+                start_date=(data.get("start_date") or "").strip(),
+                renewal_date=(data.get("renewal_date") or "").strip(),
+                premium_paise=premium_paise,
+                clock=utils.get_clock(),
+            )
+        if not res["ok"]:
+            if utils.wants_json():
+                return jsonify(res), res["status"]
+            err_msg = res["error"]
+            low = err_msg.lower()
+            err_field = (
+                "vehicle_id"
+                if "vehicle" in low
+                else (
+                    "provider"
+                    if "provider" in low
+                    else (
+                        "policy_no"
+                        if "policy" in low
+                        else ("start_date" if "start" in low else ("renewal_date" if "renewal" in low else "premium"))
+                    )
+                )
+            )
+            return utils.render_form_error(
+                "vehicles.html",
+                data,
+                err_msg,
+                error_field=err_field,
+                status=400 if res["status"] == 400 else res["status"],
+                active_form="insurance",
+                **vehicles_context(conn),
+            )
+    finally:
+        conn.close()
+    if utils.wants_json():
+        return jsonify(res), res["status"]
+    flash("Insurance policy recorded.", "success")
+    return redirect(url_for("owner.vehicles_page"))
+
+
+@owner_bp.route("/vehicles/fuel", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def add_vehicle_fuel_generic_route():
+    return _handle_vehicle_fuel()
+
+
+@owner_bp.route("/vehicles/<int:vehicle_id>/fuel", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def add_vehicle_fuel_route(vehicle_id):
+    return _handle_vehicle_fuel(vehicle_id)
+
+
+@owner_bp.route("/vehicles/expenses", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def add_vehicle_expense_generic_route():
+    return _handle_vehicle_expense()
+
+
+@owner_bp.route("/vehicles/<int:vehicle_id>/expenses", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def add_vehicle_expense_route(vehicle_id):
+    return _handle_vehicle_expense(vehicle_id)
+
+
+@owner_bp.route("/vehicles/insurance", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def add_vehicle_insurance_generic_route():
+    return _handle_vehicle_insurance()
+
+
+@owner_bp.route("/vehicles/<int:vehicle_id>/insurance", methods=["POST"])
+@utils.role_required("owner", "office_staff")
+def add_vehicle_insurance_route(vehicle_id):
+    return _handle_vehicle_insurance(vehicle_id)
 
 
 @owner_bp.route("/challans", methods=["POST"])

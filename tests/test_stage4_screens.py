@@ -565,5 +565,235 @@ class TestStage4LearnerAccountScreen(unittest.TestCase):
         self.assertNotIn(row2["access_code"], html)
 
 
+class TestStage4VehicleCostScreens(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_s4_vehicles.db"
+        seed_demo.seed_multi_actor_db(self.db_path)
+        self.app = create_app(db_path=self.db_path, testing=True, demo_logins_enabled=True)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _assert_screen_ok(self, resp):
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", html, re.IGNORECASE))
+        self.assertIn("bootstrap.min.css", html)
+        for form_tag in re.finditer(r"<form\b[^>]*method=[\"']post[\"'][^>]*>.*?</form>", html, re.IGNORECASE | re.DOTALL):
+            self.assertIn('name="csrf_token"', form_tag.group(0))
+        return html
+
+    def test_req_veh_03_fuel_and_expenses(self):
+        conn = db.get_db(self.db_path)
+        try:
+            car1 = helpers.get_first_vehicle_id(conn, "car")
+            scooter1 = helpers.get_first_vehicle_id(conn, "scooter_gearless")
+        finally:
+            conn.close()
+
+        # Logged out -> 401
+        self.assertEqual(self.client.post("/vehicles/fuel", data={}).status_code, 401)
+        self.assertEqual(self.client.post("/vehicles/expenses", data={}).status_code, 401)
+
+        # Wrong roles -> 403
+        for phone in ("OPEN-INST-01", "OPEN-LEARNER-01"):
+            helpers.login_as(self.client, phone)
+            self.assertEqual(self.client.post("/vehicles/fuel", data={}).status_code, 403)
+            self.assertEqual(self.client.post("/vehicles/expenses", data={}).status_code, 403)
+            self.client.post("/logout")
+
+        # Owner GET /vehicles -> 200 with category + fuel & expense forms
+        helpers.login_as(self.client, "OPEN-OWNER-1")
+        v_html = self._assert_screen_ok(self.client.get("/vehicles"))
+        self.assertIn("scooter_gearless", v_html)
+        self.assertIn('action="/vehicles/fuel"', v_html)
+        self.assertIn('action="/vehicles/expenses"', v_html)
+
+        # Invalid negative fuel amount -> 400 keeping entered values
+        bad_fuel = self.client.post(
+            "/vehicles/fuel",
+            data={
+                "vehicle_id": str(car1),
+                "log_date": "2026-12-20",
+                "litres": "10.5",
+                "amount": "-500",
+                "odometer": "12345",
+            },
+        )
+        self.assertEqual(bad_fuel.status_code, 400)
+        bf_html = bad_fuel.get_data(as_text=True)
+        self.assertIsNone(re.search(r"https?://", bf_html, re.IGNORECASE))
+        self.assertIn('value="2026-12-20"', bf_html)
+        self.assertIn('value="10.5"', bf_html)
+        self.assertIn('value="-500"', bf_html)
+        self.assertIn('value="12345"', bf_html)
+
+        # Invalid negative expense amount -> 400 keeping entered values
+        bad_exp = self.client.post(
+            "/vehicles/expenses",
+            data={
+                "vehicle_id": str(scooter1),
+                "expense_date": "2026-12-20",
+                "category": "Tyre repair",
+                "amount": "-100",
+                "note": "Rear tube",
+            },
+        )
+        self.assertEqual(bad_exp.status_code, 400)
+        be_html = bad_exp.get_data(as_text=True)
+        self.assertIn('value="Tyre repair"', be_html)
+        self.assertIn('value="Rear tube"', be_html)
+
+        # Valid fuel log (owner) and expense (office_staff) persist integer paise and log activity_logs
+        ok_fuel = self.client.post(
+            "/vehicles/fuel",
+            data={
+                "vehicle_id": str(car1),
+                "log_date": "2026-12-20",
+                "litres": "15.0",
+                "amount": "1500.50",
+                "odometer": "24000",
+            },
+            follow_redirects=True,
+        )
+        ok_f_html = self._assert_screen_ok(ok_fuel)
+        self.assertIn("₹1500.50", ok_f_html)
+
+        self.client.post("/logout")
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        ok_exp = self.client.post(
+            f"/vehicles/{scooter1}/expenses",
+            data={
+                "expense_date": "2026-12-20",
+                "category": "Servicing",
+                "amount": "850",
+                "note": "Engine oil",
+            },
+            follow_redirects=True,
+        )
+        ok_e_html = self._assert_screen_ok(ok_exp)
+        self.assertIn("₹850.00", ok_e_html)
+
+        conn = db.get_db(self.db_path)
+        try:
+            f_row = conn.execute("SELECT amount_paise, odometer FROM vehicle_fuel_log WHERE vehicle_id = ?", (car1,)).fetchone()
+            self.assertEqual(f_row["amount_paise"], 150050)
+            self.assertEqual(f_row["odometer"], 24000)
+            e_row = conn.execute("SELECT amount_paise, category FROM vehicle_expenses WHERE vehicle_id = ?", (scooter1,)).fetchone()
+            self.assertEqual(e_row["amount_paise"], 85000)
+            self.assertEqual(e_row["category"], "Servicing")
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM activity_logs WHERE action IN ('add_vehicle_fuel', 'add_vehicle_expense')"
+                ).fetchone()[0],
+                2,
+            )
+        finally:
+            conn.close()
+
+    def test_req_veh_04_insurance_and_vehicle_costs(self):
+        conn = db.get_db(self.db_path)
+        try:
+            car1 = helpers.get_first_vehicle_id(conn, "car")
+            bike1 = helpers.get_first_vehicle_id(conn, "bike_geared")
+            inst1_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-INST-01'").fetchone()["id"]
+            staff_id = conn.execute("SELECT id FROM users WHERE phone = 'OPEN-STAFF-1'").fetchone()["id"]
+            l1 = conn.execute(
+                "SELECT l.id FROM learners l JOIN users u ON u.id = l.user_id WHERE u.phone = 'OPEN-LEARNER-01'"
+            ).fetchone()["id"]
+            # Completed 45m car lesson at 40000 paise/hr => 30000 paise instructor cost
+            conn.execute("UPDATE instructors SET hourly_rate_paise = 40000 WHERE user_id = ?", (inst1_id,))
+            conn.commit()
+            les = rules.book_lesson(conn, staff_id, l1, inst1_id, car1, "2026-12-20", "08:00")["lesson"]
+            rules.complete_lesson(conn, inst1_id, les["id"])
+        finally:
+            conn.close()
+
+        # Logged out -> 401
+        self.assertEqual(self.client.post("/vehicles/insurance", data={}).status_code, 401)
+
+        # Wrong role -> 403
+        helpers.login_as(self.client, "OPEN-INST-01")
+        self.assertEqual(self.client.post("/vehicles/insurance", data={}).status_code, 403)
+        self.client.post("/logout")
+
+        # Owner logs fuel (100000 paise) + expense (50000 paise) + insurance (120000 paise) on car1,
+        # and insurance on bike1 due within 14 days
+        helpers.login_as(self.client, "OPEN-OWNER-1")
+
+        # Invalid renewal_date <= start_date -> 400 keeping submitted inputs
+        bad_ins = self.client.post(
+            "/vehicles/insurance",
+            data={
+                "vehicle_id": str(car1),
+                "provider": "Demo General Insurance",
+                "policy_no": "POL-BAD-01",
+                "start_date": "2026-12-20",
+                "renewal_date": "2026-12-20",
+                "premium": "1200",
+            },
+        )
+        self.assertEqual(bad_ins.status_code, 400)
+        bi_html = bad_ins.get_data(as_text=True)
+        self.assertIn('value="Demo General Insurance"', bi_html)
+        self.assertIn('value="POL-BAD-01"', bi_html)
+
+        self.client.post(
+            "/vehicles/fuel",
+            data={"vehicle_id": str(car1), "log_date": "2026-12-20", "litres": "10", "amount": "1000"},
+            follow_redirects=True,
+        )
+        self.client.post(
+            "/vehicles/expenses",
+            data={"vehicle_id": str(car1), "expense_date": "2026-12-20", "category": "Wash", "amount": "500"},
+            follow_redirects=True,
+        )
+        ok_ins = self.client.post(
+            "/vehicles/insurance",
+            data={
+                "vehicle_id": str(car1),
+                "provider": "Demo General Insurance",
+                "policy_no": "POL-FG-CAR-01",
+                "start_date": "2026-12-20",
+                "renewal_date": "2027-12-20",
+                "premium": "1200",
+            },
+            follow_redirects=True,
+        )
+        self._assert_screen_ok(ok_ins)
+
+        # Also add a policy on bike1 expiring within 10 days to check office-only reminders
+        today_str = rules.today_ist()
+        self.client.post(
+            f"/vehicles/{bike1}/insurance",
+            data={
+                "provider": "Demo Two-Wheeler Cover",
+                "policy_no": "POL-FG-BIKE-01",
+                "start_date": "2025-12-25",
+                "renewal_date": today_str,
+                "premium": "600",
+            },
+            follow_redirects=True,
+        )
+
+        # Owner dashboard shows total cost per vehicle:
+        # car1: 30000 (lesson) + 100000 (fuel) + 50000 (expense) + 120000 (ins) = 300000 paise (₹3000.00)
+        # bike1: 0 (when period is 2026-12, start_date 2025-12-25 is outside 2026-12!)
+        dash_html = self._assert_screen_ok(self.client.get("/owner?period=month&month=2026-12"))
+        self.assertIn("Cost per Vehicle", dash_html)
+        self.assertIn("₹3000.00", dash_html)
+        # Insurance & service reminders must NOT appear on owner dashboard
+        self.assertNotIn("Expiring Learners Licences", dash_html)
+        self.assertNotIn("Vehicle Alerts", dash_html)
+
+        # Office reminders page shows bike1 due insurance alert
+        self.client.post("/logout")
+        helpers.login_as(self.client, "OPEN-STAFF-1")
+        rem_html = self._assert_screen_ok(self.client.get("/reminders"))
+        self.assertIn("Bike 01", rem_html)
+
+
 if __name__ == "__main__":
     unittest.main()

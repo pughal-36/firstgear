@@ -22,6 +22,7 @@
       </thead>
       <tbody>
         <tr><td>Total Income</td><td class="text-end">{{ summary.total_income_paise|rupees }}</td></tr>
+        <tr><td>Total Vehicle Cost</td><td class="text-end">{{ summary.total_vehicle_cost_paise|rupees }}</td></tr>
         <tr><td>Estimated Car Lesson Cost</td><td class="text-end">{{ summary.total_cost_paise|rupees }}</td></tr>
         <tr><td>First-Attempt Pass Rate</td><td class="text-end">{{ "%.1f"|format(summary.first_attempt_pass.rate_pct) }}% ({{ summary.first_attempt_pass.passed }}/{{ summary.first_attempt_pass.total }})</td></tr>
         <tr><td>Enquiry-to-Learner Conversion</td><td class="text-end">{{ "%.1f"|format(summary.enquiry_conversion.rate_pct) }}% ({{ summary.enquiry_conversion.enrolled }}/{{ summary.enquiry_conversion.total }})</td></tr>
@@ -46,19 +47,32 @@
       </tbody>
     </table>
 
-    <h3 class="h6">Cost per Car</h3>
+    <h3 class="h6">Cost per Vehicle</h3>
     <table class="table table-sm table-bordered mb-4">
-      <thead class="table-light"><tr><th>Vehicle</th><th class="text-end">Hours</th><th class="text-end">Est. Cost</th><th class="text-end">Missing Rate Lessons</th></tr></thead>
-      <tbody>
-        {% for r in summary.cost_per_car %}
+      <thead class="table-light">
         <tr>
-          <td>{{ r.label }}</td>
+          <th>Vehicle</th>
+          <th class="text-end">Hours</th>
+          <th class="text-end">Lessons</th>
+          <th class="text-end">Fuel</th>
+          <th class="text-end">Expenses</th>
+          <th class="text-end">Insurance</th>
+          <th class="text-end">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in summary.cost_per_vehicle %}
+        <tr>
+          <td>{{ r.label }} ({{ r.category_label }})</td>
           <td class="text-end">{{ "%.2f"|format(r.hours) }}</td>
-          <td class="text-end">{{ r.cost_paise|rupees }}</td>
-          <td class="text-end">{{ r.missing_rate_lessons }}</td>
+          <td class="text-end">{{ r.lesson_cost_paise|rupees }}</td>
+          <td class="text-end">{{ r.fuel_paise|rupees }}</td>
+          <td class="text-end">{{ r.expense_paise|rupees }}</td>
+          <td class="text-end">{{ r.insurance_paise|rupees }}</td>
+          <td class="text-end fw-semibold">{{ r.total_cost_paise|rupees }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="4" class="text-muted text-center">No completed car lessons in period.</td></tr>
+        <tr><td colspan="7" class="text-muted text-center">No vehicle costs in period.</td></tr>
         {% endfor %}
       </tbody>
     </table>

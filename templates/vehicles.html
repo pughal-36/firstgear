@@ -25,7 +25,10 @@
         {% for v in vehicles %}
         <tr{% if v.flagged %} class="table-warning"{% elif v.status == 'maintenance' %} class="table-danger"{% endif %}>
           <td class="small fw-semibold">{{ v.label }}</td>
-          <td class="small">{{ v.vehicle_type }}</td>
+          <td class="small">
+            <div>{{ v.category_label }}</div>
+            <div class="text-muted"><code>{{ v.vehicle_type }}</code></div>
+          </td>
           <td class="small">{{ v.reg_no }}</td>
           <td class="small">
             <span class="badge {% if v.status == 'active' %}text-bg-success{% else %}text-bg-danger{% endif %}">{{ v.status_label }}</span>
@@ -52,6 +55,9 @@
             <div class="small text-muted">
               {% if v.insurance_days_left is not none %}Ins: {{ v.insurance_days_left }}d{% else %}Ins: OPEN{% endif %} ·
               {% if v.service_days_left is not none %}Svc: {{ v.service_days_left }}d{% else %}Svc: OPEN{% endif %}
+              {% if v.latest_policy %}
+              <div>Policy: {{ v.latest_policy.policy_no }} ({{ v.latest_policy.provider }}, {{ v.latest_policy.premium_paise|rupees }})</div>
+              {% endif %}
             </div>
           </td>
           <td>
@@ -109,6 +115,228 @@
         {% endfor %}
       </tbody>
     </table>
+  </div>
+</div>
+
+<div class="row g-3 mt-3 mb-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Log Fuel</div>
+      <div class="card-body">
+        {% set f_active = (active_form == 'fuel') %}
+        {% set f_fd = form_data if f_active else {} %}
+        {% set f_err = field_errors if f_active else {} %}
+        {% set f_vid = fh.val(f_fd, 'vehicle_id') %}
+        <form method="post" action="{{ url_for('owner.add_vehicle_fuel_generic_route') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-2">
+            <label for="fuel_vehicle_id" class="form-label small mb-1">Vehicle</label>
+            <select id="fuel_vehicle_id" name="vehicle_id" class="form-select form-select-sm{{ fh.invalid_cls(f_err, 'vehicle_id') }}" required>
+              {% for v in vehicles %}
+              <option value="{{ v.id }}"{% if f_vid == (v.id|string) %} selected{% endif %}>{{ v.label }} ({{ v.category_label }})</option>
+              {% endfor %}
+            </select>
+            {{ fh.field_error(f_err, 'vehicle_id') }}
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="log_date" class="form-label small mb-1">Date</label>
+              <input type="date" id="log_date" name="log_date" value="{{ fh.val(f_fd, 'log_date', today) }}" class="form-control form-control-sm{{ fh.invalid_cls(f_err, 'log_date') }}" required>
+              {{ fh.field_error(f_err, 'log_date') }}
+            </div>
+            <div class="col-6">
+              <label for="litres" class="form-label small mb-1">Litres</label>
+              <input type="text" id="litres" name="litres" value="{{ fh.val(f_fd, 'litres') }}" placeholder="e.g. 12.5" class="form-control form-control-sm{{ fh.invalid_cls(f_err, 'litres') }}" required>
+              {{ fh.field_error(f_err, 'litres') }}
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="fuel_amount" class="form-label small mb-1">Amount (₹)</label>
+              <input type="text" id="fuel_amount" name="amount" value="{{ fh.val(f_fd, 'amount') }}" placeholder="e.g. 1250" class="form-control form-control-sm{{ fh.invalid_cls(f_err, 'amount') }}" required>
+              {{ fh.field_error(f_err, 'amount') }}
+            </div>
+            <div class="col-6">
+              <label for="odometer" class="form-label small mb-1">Odometer (opt)</label>
+              <input type="text" id="odometer" name="odometer" value="{{ fh.val(f_fd, 'odometer') }}" placeholder="km" class="form-control form-control-sm{{ fh.invalid_cls(f_err, 'odometer') }}">
+              {{ fh.field_error(f_err, 'odometer') }}
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Save Fuel Log</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Log Expense</div>
+      <div class="card-body">
+        {% set e_active = (active_form == 'expense') %}
+        {% set e_fd = form_data if e_active else {} %}
+        {% set e_err = field_errors if e_active else {} %}
+        {% set e_vid = fh.val(e_fd, 'vehicle_id') %}
+        <form method="post" action="{{ url_for('owner.add_vehicle_expense_generic_route') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-2">
+            <label for="exp_vehicle_id" class="form-label small mb-1">Vehicle</label>
+            <select id="exp_vehicle_id" name="vehicle_id" class="form-select form-select-sm{{ fh.invalid_cls(e_err, 'vehicle_id') }}" required>
+              {% for v in vehicles %}
+              <option value="{{ v.id }}"{% if e_vid == (v.id|string) %} selected{% endif %}>{{ v.label }} ({{ v.category_label }})</option>
+              {% endfor %}
+            </select>
+            {{ fh.field_error(e_err, 'vehicle_id') }}
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="expense_date" class="form-label small mb-1">Date</label>
+              <input type="date" id="expense_date" name="expense_date" value="{{ fh.val(e_fd, 'expense_date', today) }}" class="form-control form-control-sm{{ fh.invalid_cls(e_err, 'expense_date') }}" required>
+              {{ fh.field_error(e_err, 'expense_date') }}
+            </div>
+            <div class="col-6">
+              <label for="exp_amount" class="form-label small mb-1">Amount (₹)</label>
+              <input type="text" id="exp_amount" name="amount" value="{{ fh.val(e_fd, 'amount') }}" placeholder="e.g. 850" class="form-control form-control-sm{{ fh.invalid_cls(e_err, 'amount') }}" required>
+              {{ fh.field_error(e_err, 'amount') }}
+            </div>
+          </div>
+          <div class="mb-2">
+            <label for="exp_category" class="form-label small mb-1">Category</label>
+            <input type="text" id="exp_category" name="category" value="{{ fh.val(e_fd, 'category') }}" placeholder="e.g. Servicing, Tyre" class="form-control form-control-sm{{ fh.invalid_cls(e_err, 'category') }}" required>
+            {{ fh.field_error(e_err, 'category') }}
+          </div>
+          <div class="mb-3">
+            <label for="exp_note" class="form-label small mb-1">Note</label>
+            <input type="text" id="exp_note" name="note" value="{{ fh.val(e_fd, 'note') }}" placeholder="Optional note" class="form-control form-control-sm">
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Save Expense</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Add Insurance Policy</div>
+      <div class="card-body">
+        {% set i_active = (active_form == 'insurance') %}
+        {% set i_fd = form_data if i_active else {} %}
+        {% set i_err = field_errors if i_active else {} %}
+        {% set i_vid = fh.val(i_fd, 'vehicle_id') %}
+        <form method="post" action="{{ url_for('owner.add_vehicle_insurance_generic_route') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-2">
+            <label for="ins_vehicle_id" class="form-label small mb-1">Vehicle</label>
+            <select id="ins_vehicle_id" name="vehicle_id" class="form-select form-select-sm{{ fh.invalid_cls(i_err, 'vehicle_id') }}" required>
+              {% for v in vehicles %}
+              <option value="{{ v.id }}"{% if i_vid == (v.id|string) %} selected{% endif %}>{{ v.label }} ({{ v.category_label }})</option>
+              {% endfor %}
+            </select>
+            {{ fh.field_error(i_err, 'vehicle_id') }}
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="provider" class="form-label small mb-1">Provider</label>
+              <input type="text" id="provider" name="provider" value="{{ fh.val(i_fd, 'provider') }}" class="form-control form-control-sm{{ fh.invalid_cls(i_err, 'provider') }}" required>
+              {{ fh.field_error(i_err, 'provider') }}
+            </div>
+            <div class="col-6">
+              <label for="policy_no" class="form-label small mb-1">Policy No</label>
+              <input type="text" id="policy_no" name="policy_no" value="{{ fh.val(i_fd, 'policy_no') }}" class="form-control form-control-sm{{ fh.invalid_cls(i_err, 'policy_no') }}" required>
+              {{ fh.field_error(i_err, 'policy_no') }}
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="ins_start" class="form-label small mb-1">Start Date</label>
+              <input type="date" id="ins_start" name="start_date" value="{{ fh.val(i_fd, 'start_date', today) }}" class="form-control form-control-sm{{ fh.invalid_cls(i_err, 'start_date') }}" required>
+              {{ fh.field_error(i_err, 'start_date') }}
+            </div>
+            <div class="col-6">
+              <label for="ins_renewal" class="form-label small mb-1">Annual Renewal</label>
+              <input type="date" id="ins_renewal" name="renewal_date" value="{{ fh.val(i_fd, 'renewal_date') }}" class="form-control form-control-sm{{ fh.invalid_cls(i_err, 'renewal_date') }}" required>
+              {{ fh.field_error(i_err, 'renewal_date') }}
+            </div>
+          </div>
+          <div class="mb-3">
+            <label for="premium" class="form-label small mb-1">Annual Premium (₹)</label>
+            <input type="text" id="premium" name="premium" value="{{ fh.val(i_fd, 'premium') }}" placeholder="e.g. 6500" class="form-control form-control-sm{{ fh.invalid_cls(i_err, 'premium') }}" required>
+            {{ fh.field_error(i_err, 'premium') }}
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Save Policy</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Fuel Logs ({{ logs.fuel_logs|length }})</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+          <thead><tr><th>Date</th><th>Vehicle</th><th>Litres</th><th class="text-end">Amount</th></tr></thead>
+          <tbody>
+            {% for fl in logs.fuel_logs %}
+            <tr>
+              <td class="small">{{ fl.log_date }}</td>
+              <td class="small">{{ fl.vehicle_label }}</td>
+              <td class="small">{{ fl.litres }}</td>
+              <td class="small text-end">{{ fl.amount_paise|rupees }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-muted text-center small">No fuel logs yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Vehicle Expenses ({{ logs.expenses|length }})</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+          <thead><tr><th>Date</th><th>Vehicle</th><th>Category</th><th class="text-end">Amount</th></tr></thead>
+          <tbody>
+            {% for ex in logs.expenses %}
+            <tr>
+              <td class="small">{{ ex.expense_date }}</td>
+              <td class="small">{{ ex.vehicle_label }}</td>
+              <td class="small">{{ ex.category }}</td>
+              <td class="small text-end">{{ ex.amount_paise|rupees }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-muted text-center small">No expenses logged yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Insurance Policies ({{ logs.policies|length }})</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+          <thead><tr><th>Vehicle</th><th>Policy</th><th>Renewal</th><th class="text-end">Premium</th></tr></thead>
+          <tbody>
+            {% for pol in logs.policies %}
+            <tr>
+              <td class="small">{{ pol.vehicle_label }}</td>
+              <td class="small">{{ pol.policy_no }}</td>
+              <td class="small">{{ pol.renewal_date }}</td>
+              <td class="small text-end">{{ pol.premium_paise|rupees }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-muted text-center small">No policies recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}

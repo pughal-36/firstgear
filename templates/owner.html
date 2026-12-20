@@ -24,8 +24,9 @@
   </div>
   <div class="col-md-3">
     <div class="card shadow-sm"><div class="card-body">
-      <div class="text-muted small">Est. Car Lesson Cost</div>
-      <div class="fs-5 fw-semibold">{{ summary.total_cost_paise|rupees }}</div>
+      <div class="text-muted small">Total Vehicle Cost</div>
+      <div class="fs-5 fw-semibold">{{ summary.total_vehicle_cost_paise|rupees }}</div>
+      <div class="small text-muted">Lesson cost: {{ summary.total_cost_paise|rupees }}</div>
     </div></div>
   </div>
   <div class="col-md-3">
@@ -70,23 +71,38 @@
   </div>
   <div class="col-md-6">
     <div class="card shadow-sm">
-      <div class="card-header fw-semibold">Lessons / Cost per Car ({{ summary.month }})</div>
+      <div class="card-header fw-semibold">Cost per Vehicle ({{ summary.month }})</div>
       <div class="card-body p-0">
-        <table class="table table-sm mb-0">
-          <thead><tr><th>Vehicle</th><th class="text-end">Hours</th><th class="text-end">Est. Cost</th><th class="text-end">Missing Rate</th></tr></thead>
-          <tbody>
-            {% for row in summary.cost_per_car %}
-            <tr>
-              <td class="small">{{ row.label }}</td>
-              <td class="small text-end">{{ "%.2f"|format(row.hours) }}</td>
-              <td class="small text-end">{{ row.cost_paise|rupees }}</td>
-              <td class="small text-end">{{ row.missing_rate_lessons }}</td>
-            </tr>
-            {% else %}
-            <tr><td colspan="4" class="text-muted text-center small">No completed car lessons for this period.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr>
+                <th>Vehicle</th>
+                <th class="text-end">Hours</th>
+                <th class="text-end">Lessons</th>
+                <th class="text-end">Fuel</th>
+                <th class="text-end">Expenses</th>
+                <th class="text-end">Insurance</th>
+                <th class="text-end">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in summary.cost_per_vehicle %}
+              <tr>
+                <td class="small">{{ row.label }} <span class="text-muted">({{ row.category_label }})</span></td>
+                <td class="small text-end">{{ "%.2f"|format(row.hours) }}</td>
+                <td class="small text-end">{{ row.lesson_cost_paise|rupees }}</td>
+                <td class="small text-end">{{ row.fuel_paise|rupees }}</td>
+                <td class="small text-end">{{ row.expense_paise|rupees }}</td>
+                <td class="small text-end">{{ row.insurance_paise|rupees }}</td>
+                <td class="small text-end fw-semibold">{{ row.total_cost_paise|rupees }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="7" class="text-muted text-center small">No vehicle costs for this period.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

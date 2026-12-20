@@ -5,7 +5,7 @@ import re
 import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -1187,11 +1187,15 @@ def get_owner_monthly_summary(conn, year_month):
     ).fetchall()
 
     cost_per_car = _accumulate_vehicle_costs(lesson_rows)
+    cost_per_vehicle = get_vehicle_costs_summary(conn, f"{year_month}-01", f"{year_month}-31")
+    total_vehicle_cost_paise = sum(int(r["total_cost_paise"] or 0) for r in cost_per_vehicle)
 
     return {
         "month": year_month,
         "income_per_course": [dict(row) for row in income_rows],
         "cost_per_car": cost_per_car,
+        "cost_per_vehicle": cost_per_vehicle,
+        "total_vehicle_cost_paise": total_vehicle_cost_paise,
     }
 
 
@@ -2704,6 +2708,8 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
     income_list = [dict(r) for r in income_rows]
     total_income_paise = sum(int(r["total_paid_paise"] or 0) for r in income_list)
     total_cost_paise = sum(int(r["cost_paise"] or 0) for r in cost_per_car)
+    cost_per_vehicle = get_vehicle_costs_summary(conn, d_from, d_to)
+    total_vehicle_cost_paise = sum(int(r["total_cost_paise"] or 0) for r in cost_per_vehicle)
 
     return {
         "period": period,
@@ -2713,8 +2719,10 @@ def get_owner_dashboard_metrics(conn, period="month", ref_date=None, year_month=
         "date_to": d_to,
         "income_per_course": income_list,
         "cost_per_car": cost_per_car,
+        "cost_per_vehicle": cost_per_vehicle,
         "total_income_paise": total_income_paise,
         "total_cost_paise": total_cost_paise,
+        "total_vehicle_cost_paise": total_vehicle_cost_paise,
         "first_attempt_pass": {
             "passed": first_attempt_passed,
             "total": tested_total,
@@ -2799,18 +2807,39 @@ def get_all_instructor_payouts(conn, year_month):
     return rows
 
 
+VEHICLE_CATEGORY_LABELS = {
+    "car": "Car",
+    "scooter_gearless": "Gearless Scooter",
+    "bike_geared": "Geared Bike (<150 cc)",
+}
+
+
 def get_vehicle_papers(conn, today=None, window_days=None):
-    """List vehicles with insurance/service dates and 14-day warning flags (REQ-VEH-01, D-18)."""
+    """List vehicles with insurance/service dates and 14-day warning flags (REQ-VEH-01, D-18, D-69)."""
     ref = date.fromisoformat(today) if today else date.fromisoformat(today_ist())
     win = config.REMINDER_WINDOW_DAYS if window_days is None else int(window_days)
+    latest_policies = {}
+    for pol in conn.execute(
+        "SELECT * FROM insurance_policies ORDER BY renewal_date DESC, id DESC"
+    ).fetchall():
+        vid = pol["vehicle_id"]
+        if vid not in latest_policies:
+            latest_policies[vid] = dict(pol)
+
     rows = conn.execute("SELECT * FROM vehicles ORDER BY id").fetchall()
     items = []
     for r in rows:
         item = dict(r)
+        pol = latest_policies.get(item["id"])
+        effective_ins = item["insurance_expiry"]
+        if pol is not None and (not effective_ins or pol["renewal_date"] > effective_ins):
+            effective_ins = pol["renewal_date"]
+        item["latest_policy"] = pol
+        item["effective_insurance_expiry"] = effective_ins
         ins_days = None
         ins_flag = False
-        if item["insurance_expiry"]:
-            ins_days = (date.fromisoformat(item["insurance_expiry"]) - ref).days
+        if effective_ins:
+            ins_days = (date.fromisoformat(effective_ins) - ref).days
             ins_flag = ins_days <= win
         svc_days = None
         svc_flag = False
@@ -2823,6 +2852,7 @@ def get_vehicle_papers(conn, today=None, window_days=None):
         item["service_flagged"] = svc_flag
         item["flagged"] = ins_flag or svc_flag
         item["status_label"] = "Active" if item["status"] == "active" else "Maintenance"
+        item["category_label"] = VEHICLE_CATEGORY_LABELS.get(item["vehicle_type"], item["vehicle_type"])
         item["maintenance_reason_label"] = MAINTENANCE_REASON_LABELS.get(item.get("maintenance_reason"))
         items.append(item)
     return items
@@ -4368,5 +4398,289 @@ def get_learner_account_overview(conn, learner_id):
         "timeline": timeline,
         "payment_history": payment_history,
     }
+
+
+def add_vehicle_fuel_log(conn, actor_id, vehicle_id, log_date, litres, amount_paise, odometer=None, clock=None):
+    """Record a vehicle fuel log in integer paise and write activity_logs (D-69, REQ-VEH-03)."""
+    vehicle = conn.execute("SELECT id, label FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None:
+        return {"ok": False, "status": 404, "error": "Vehicle not found"}
+    clean_date, date_err = _validate_iso_date(log_date, "fuel log date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    clean_litres = (str(litres or "")).strip()
+    if not clean_litres:
+        return {"ok": False, "status": 400, "error": "Fuel litres is required"}
+    try:
+        dec_litres = Decimal(clean_litres)
+    except (InvalidOperation, ValueError):
+        return {"ok": False, "status": 400, "error": "Fuel litres must be a valid number"}
+    if not dec_litres.is_finite() or dec_litres <= 0:
+        return {"ok": False, "status": 400, "error": "Fuel litres must be positive"}
+    if not isinstance(amount_paise, int) or isinstance(amount_paise, bool) or amount_paise <= 0:
+        return {"ok": False, "status": 400, "error": "Fuel amount must be positive"}
+    odo_val = None
+    if odometer not in (None, ""):
+        try:
+            odo_val = int(odometer)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": 400, "error": "Odometer must be an integer"}
+        if odo_val < 0:
+            return {"ok": False, "status": 400, "error": "Odometer cannot be negative"}
+
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO vehicle_fuel_log (vehicle_id, log_date, litres, amount_paise, odometer, recorded_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (vehicle_id, clean_date, clean_litres, amount_paise, odo_val, actor_id, now_str),
+        )
+        log_id = cur.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "add_vehicle_fuel",
+            f"fuel_id={log_id} vehicle_id={vehicle_id} amount_paise={amount_paise} litres={clean_litres}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    row = dict(conn.execute("SELECT * FROM vehicle_fuel_log WHERE id = ?", (log_id,)).fetchone())
+    return {"ok": True, "status": 200, "fuel_log": row}
+
+
+def add_vehicle_expense(conn, actor_id, vehicle_id, expense_date, category, amount_paise, note="", clock=None):
+    """Record a vehicle expense in integer paise and write activity_logs (D-69, REQ-VEH-03)."""
+    vehicle = conn.execute("SELECT id, label FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None:
+        return {"ok": False, "status": 404, "error": "Vehicle not found"}
+    clean_date, date_err = _validate_iso_date(expense_date, "expense date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    clean_cat = (category or "").strip()
+    if not clean_cat:
+        return {"ok": False, "status": 400, "error": "Expense category is required"}
+    if not isinstance(amount_paise, int) or isinstance(amount_paise, bool) or amount_paise <= 0:
+        return {"ok": False, "status": 400, "error": "Expense amount must be positive"}
+    clean_note = (note or "").strip() or None
+
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO vehicle_expenses (vehicle_id, expense_date, category, amount_paise, note, recorded_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (vehicle_id, clean_date, clean_cat, amount_paise, clean_note, actor_id, now_str),
+        )
+        exp_id = cur.lastrowid
+        log_activity(
+            conn,
+            actor_id,
+            "add_vehicle_expense",
+            f"expense_id={exp_id} vehicle_id={vehicle_id} amount_paise={amount_paise} category={clean_cat}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    row = dict(conn.execute("SELECT * FROM vehicle_expenses WHERE id = ?", (exp_id,)).fetchone())
+    return {"ok": True, "status": 200, "expense": row}
+
+
+def add_insurance_policy(conn, actor_id, vehicle_id, provider, policy_no, start_date, renewal_date, premium_paise, clock=None):
+    """Record an annual vehicle insurance policy in integer paise and write activity_logs (D-69, REQ-VEH-04)."""
+    vehicle = conn.execute("SELECT id, label, insurance_expiry FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None:
+        return {"ok": False, "status": 404, "error": "Vehicle not found"}
+    clean_provider = (provider or "").strip()
+    clean_policy = (policy_no or "").strip()
+    if not clean_provider:
+        return {"ok": False, "status": 400, "error": "Insurance provider is required"}
+    if not clean_policy:
+        return {"ok": False, "status": 400, "error": "Policy number is required"}
+    s_date, s_err = _validate_iso_date(start_date, "start date")
+    if s_err:
+        return {"ok": False, "status": 400, "error": s_err}
+    r_date, r_err = _validate_iso_date(renewal_date, "renewal date")
+    if r_err:
+        return {"ok": False, "status": 400, "error": r_err}
+    if r_date <= s_date:
+        return {"ok": False, "status": 400, "error": "Renewal date must be after start date"}
+    if not isinstance(premium_paise, int) or isinstance(premium_paise, bool) or premium_paise <= 0:
+        return {"ok": False, "status": 400, "error": "Premium amount must be positive"}
+
+    dup = conn.execute("SELECT id FROM insurance_policies WHERE policy_no = ?", (clean_policy,)).fetchone()
+    if dup is not None:
+        return {"ok": False, "status": 409, "error": "Policy number already exists"}
+
+    now_str = now_ist(clock).replace(microsecond=0).isoformat()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO insurance_policies (
+                vehicle_id, provider, policy_no, start_date, renewal_date, premium_paise, recorded_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (vehicle_id, clean_provider, clean_policy, s_date, r_date, premium_paise, actor_id, now_str),
+        )
+        pol_id = cur.lastrowid
+        if not vehicle["insurance_expiry"] or r_date > vehicle["insurance_expiry"]:
+            conn.execute("UPDATE vehicles SET insurance_expiry = ? WHERE id = ?", (r_date, vehicle_id))
+        log_activity(
+            conn,
+            actor_id,
+            "add_insurance_policy",
+            f"policy_id={pol_id} vehicle_id={vehicle_id} policy_no={clean_policy} premium_paise={premium_paise}",
+            clock=clock,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    row = dict(conn.execute("SELECT * FROM insurance_policies WHERE id = ?", (pol_id,)).fetchone())
+    return {"ok": True, "status": 200, "policy": row}
+
+
+def get_vehicle_logs_summary(conn):
+    """Return recent fuel logs, expenses, and insurance policies for the vehicles screen."""
+    fuel_logs = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT f.*, v.label AS vehicle_label
+            FROM vehicle_fuel_log f
+            JOIN vehicles v ON v.id = f.vehicle_id
+            ORDER BY f.log_date DESC, f.id DESC
+            LIMIT 30
+            """
+        ).fetchall()
+    ]
+    expenses = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT e.*, v.label AS vehicle_label
+            FROM vehicle_expenses e
+            JOIN vehicles v ON v.id = e.vehicle_id
+            ORDER BY e.expense_date DESC, e.id DESC
+            LIMIT 30
+            """
+        ).fetchall()
+    ]
+    policies = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT ip.*, v.label AS vehicle_label
+            FROM insurance_policies ip
+            JOIN vehicles v ON v.id = ip.vehicle_id
+            ORDER BY ip.renewal_date ASC, ip.id DESC
+            LIMIT 30
+            """
+        ).fetchall()
+    ]
+    return {"fuel_logs": fuel_logs, "expenses": expenses, "policies": policies}
+
+
+def get_vehicle_costs_summary(conn, d_from, d_to):
+    """Aggregate completed lesson cost + fuel + expenses + insurance per vehicle in integer paise (D-69)."""
+    by_vehicle = {}
+
+    def _ensure(vid, label, vtype):
+        if vid not in by_vehicle:
+            by_vehicle[vid] = {
+                "vehicle_id": vid,
+                "label": label,
+                "vehicle_type": vtype,
+                "category_label": VEHICLE_CATEGORY_LABELS.get(vtype, vtype),
+                "total_minutes": 0,
+                "hours": 0,
+                "lesson_cost_paise": 0,
+                "fuel_paise": 0,
+                "expense_paise": 0,
+                "insurance_paise": 0,
+                "total_cost_paise": 0,
+                "missing_rate_lessons": 0,
+            }
+        return by_vehicle[vid]
+
+    lesson_rows = conn.execute(
+        """
+        SELECT v.id AS vehicle_id, v.label, v.vehicle_type, les.start_time, les.end_time, i.hourly_rate_paise
+        FROM lessons les
+        JOIN vehicles v ON v.id = les.vehicle_id
+        JOIN instructors i ON i.user_id = les.instructor_id
+        WHERE les.status = 'completed'
+          AND les.lesson_date >= ? AND les.lesson_date <= ?
+        ORDER BY v.id, les.id
+        """,
+        (d_from, d_to),
+    ).fetchall()
+    for row in lesson_rows:
+        entry = _ensure(row["vehicle_id"], row["label"], row["vehicle_type"])
+        dur_min = _to_minutes(row["end_time"]) - _to_minutes(row["start_time"])
+        entry["total_minutes"] += dur_min
+        if row["hourly_rate_paise"] is None:
+            entry["missing_rate_lessons"] += 1
+        else:
+            entry["lesson_cost_paise"] += (dur_min * int(row["hourly_rate_paise"]) + 30) // 60
+
+    for row in conn.execute(
+        """
+        SELECT v.id AS vehicle_id, v.label, v.vehicle_type, COALESCE(SUM(f.amount_paise), 0) AS total_paise
+        FROM vehicle_fuel_log f
+        JOIN vehicles v ON v.id = f.vehicle_id
+        WHERE f.log_date >= ? AND f.log_date <= ?
+        GROUP BY v.id, v.label, v.vehicle_type
+        """,
+        (d_from, d_to),
+    ).fetchall():
+        entry = _ensure(row["vehicle_id"], row["label"], row["vehicle_type"])
+        entry["fuel_paise"] += int(row["total_paise"] or 0)
+
+    for row in conn.execute(
+        """
+        SELECT v.id AS vehicle_id, v.label, v.vehicle_type, COALESCE(SUM(e.amount_paise), 0) AS total_paise
+        FROM vehicle_expenses e
+        JOIN vehicles v ON v.id = e.vehicle_id
+        WHERE e.expense_date >= ? AND e.expense_date <= ?
+        GROUP BY v.id, v.label, v.vehicle_type
+        """,
+        (d_from, d_to),
+    ).fetchall():
+        entry = _ensure(row["vehicle_id"], row["label"], row["vehicle_type"])
+        entry["expense_paise"] += int(row["total_paise"] or 0)
+
+    for row in conn.execute(
+        """
+        SELECT v.id AS vehicle_id, v.label, v.vehicle_type, COALESCE(SUM(ip.premium_paise), 0) AS total_paise
+        FROM insurance_policies ip
+        JOIN vehicles v ON v.id = ip.vehicle_id
+        WHERE ip.start_date >= ? AND ip.start_date <= ?
+        GROUP BY v.id, v.label, v.vehicle_type
+        """,
+        (d_from, d_to),
+    ).fetchall():
+        entry = _ensure(row["vehicle_id"], row["label"], row["vehicle_type"])
+        entry["insurance_paise"] += int(row["total_paise"] or 0)
+
+    results = []
+    for vid in sorted(by_vehicle):
+        entry = by_vehicle[vid]
+        entry["hours"] = round(entry["total_minutes"] / 60, 2)
+        entry["total_cost_paise"] = (
+            entry["lesson_cost_paise"]
+            + entry["fuel_paise"]
+            + entry["expense_paise"]
+            + entry["insurance_paise"]
+        )
+        results.append(entry)
+    return results
 
 
