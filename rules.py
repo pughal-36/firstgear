@@ -151,6 +151,18 @@ def _validate_iso_date(value, label="date"):
     return clean, None
 
 
+def _validate_hhmm(value, label="time"):
+    """Validate HH:MM 24-hour time string; return (clean_str, error_msg)."""
+    clean = (value or "").strip() if isinstance(value, str) else ""
+    if len(clean) != 5 or clean[2] != ":":
+        return None, f"Invalid {label} (expected HH:MM)"
+    try:
+        datetime.strptime(clean, "%H:%M")
+    except ValueError:
+        return None, f"Invalid {label} (expected HH:MM)"
+    return clean, None
+
+
 def _has_overlap(conn, column, entity_id, lesson_date, start_time, end_time, exclude_lesson_id=None):
     # Only 'cancelled' frees the slot; 'cancelled_late', 'booked', 'completed', 'reassigned' block it.
     params = (entity_id, lesson_date, exclude_lesson_id, exclude_lesson_id, end_time, start_time)
@@ -414,6 +426,15 @@ def report_vehicle_breakdown(
     clock=None,
 ):
     """Mark a vehicle maintenance and reassign its booked lessons for the day atomically."""
+    clean_date, date_err = _validate_iso_date(incident_date, "incident date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    clean_time, time_err = _validate_hhmm(incident_time, "incident time")
+    if time_err:
+        return {"ok": False, "status": 400, "error": time_err}
+    incident_date = clean_date
+    incident_time = clean_time
+
     vehicle = conn.execute("SELECT * FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
     if vehicle is None:
         return {"ok": False, "status": 404, "error": "Vehicle not found"}
@@ -661,7 +682,16 @@ def ll_expiry_status(ll_issue_date_str, today=None):
 
 
 def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_time, amount_paise, clock=None):
-    """Match a challan to lessons covering [start_time, end_time) and store the challan in integer paise."""
+    """Match a challan to booked/completed lessons covering [start_time, end_time) in integer paise."""
+    clean_date, date_err = _validate_iso_date(challan_date, "challan date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    clean_time, time_err = _validate_hhmm(challan_time, "challan time")
+    if time_err:
+        return {"ok": False, "status": 400, "error": time_err}
+    challan_date = clean_date
+    challan_time = clean_time
+
     if isinstance(amount_paise, (bool, float)):
         return {"ok": False, "status": 400, "error": "Challan amount must be integer paise"}
     try:
@@ -671,13 +701,17 @@ def match_and_record_challan(conn, actor_id, vehicle_id, challan_date, challan_t
     if amt_val < 0:
         return {"ok": False, "status": 400, "error": "Challan amount cannot be negative"}
 
+    vehicle = conn.execute("SELECT id FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if vehicle is None:
+        return {"ok": False, "status": 404, "error": "Vehicle not found"}
+
     matches = conn.execute(
         """
         SELECT id, learner_id, instructor_id, vehicle_id, lesson_date, start_time, end_time
         FROM lessons
         WHERE vehicle_id = ? AND lesson_date = ?
           AND start_time <= ? AND ? < end_time
-          AND status != 'cancelled'
+          AND status IN ('booked', 'completed')
         ORDER BY id
         """,
         (vehicle_id, challan_date, challan_time, challan_time),
@@ -1156,6 +1190,16 @@ def add_instructor_block(conn, actor_id, instructor_id, block_date, start_time, 
     """Add a lunch (default 60 min) or unavailable block inside the instructor's shift."""
     if block_type not in ("lunch", "unavailable"):
         return {"ok": False, "status": 409, "error": "Invalid block type"}
+    clean_date, date_err = _validate_iso_date(block_date, "block date")
+    if date_err:
+        return {"ok": False, "status": 400, "error": date_err}
+    block_date = clean_date
+    inst = conn.execute(
+        "SELECT id FROM users WHERE id = ? AND role = 'instructor'",
+        (instructor_id,),
+    ).fetchone()
+    if inst is None:
+        return {"ok": False, "status": 404, "error": "Instructor not found"}
     dur = int(duration_minutes) if duration_minutes not in (None, "") else config.LUNCH_BLOCK_MINUTES
     end_time, time_err = _validate_time_range(start_time, dur)
     if time_err:
@@ -2321,6 +2365,14 @@ def update_vehicle_papers(conn, actor_id, vehicle_id, insurance_expiry=None, nex
         return {"ok": False, "status": 404, "error": "Vehicle not found"}
     ins_val = (insurance_expiry or "").strip() or None
     svc_val = (next_service_date or "").strip() or None
+    if ins_val is not None:
+        ins_val, ins_err = _validate_iso_date(ins_val, "insurance expiry date")
+        if ins_err:
+            return {"ok": False, "status": 400, "error": ins_err}
+    if svc_val is not None:
+        svc_val, svc_err = _validate_iso_date(svc_val, "next service date")
+        if svc_err:
+            return {"ok": False, "status": 400, "error": svc_err}
     try:
         conn.execute(
             "UPDATE vehicles SET insurance_expiry = ?, next_service_date = ? WHERE id = ?",

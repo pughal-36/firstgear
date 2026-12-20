@@ -242,3 +242,89 @@ class TestStage3AHardening(unittest.TestCase):
             self.assertEqual(bad_trial["status"], 400)
         finally:
             conn.close()
+
+    def test_item5_vehicle_block_and_challan_validation_and_multiple_matches(self):
+        conn = db.get_db(self.db_path)
+        try:
+            # Vehicle papers bad date -> 400
+            bad_papers = rules.update_vehicle_papers(
+                conn, self.staff_id, self.car1_id, insurance_expiry="bad-date"
+            )
+            self.assertFalse(bad_papers["ok"])
+            self.assertEqual(bad_papers["status"], 400)
+
+            # Breakdown bad date / time -> 400
+            bad_bd = rules.report_vehicle_breakdown(
+                conn, self.staff_id, self.car1_id, "bad-date", "99:99"
+            )
+            self.assertFalse(bad_bd["ok"])
+            self.assertEqual(bad_bd["status"], 400)
+
+            # Block bad date -> 400, nonexistent instructor -> 404
+            bad_blk_date = rules.add_instructor_block(
+                conn, self.staff_id, self.inst_id, "bad-date", "11:00", "unavailable"
+            )
+            self.assertFalse(bad_blk_date["ok"])
+            self.assertEqual(bad_blk_date["status"], 400)
+            bad_blk_inst = rules.add_instructor_block(
+                conn, self.staff_id, 999999, "2026-12-24", "11:00", "unavailable"
+            )
+            self.assertFalse(bad_blk_inst["ok"])
+            self.assertEqual(bad_blk_inst["status"], 404)
+
+            # Challan bad date / nonexistent vehicle -> 400 / 404
+            bad_ch_date = rules.match_and_record_challan(
+                conn, self.staff_id, self.car1_id, "bad-date", "10:15", 50000
+            )
+            self.assertFalse(bad_ch_date["ok"])
+            self.assertEqual(bad_ch_date["status"], 400)
+            bad_ch_veh = rules.match_and_record_challan(
+                conn, self.staff_id, 999999, "2026-12-24", "10:15", 50000
+            )
+            self.assertFalse(bad_ch_veh["ok"])
+            self.assertEqual(bad_ch_veh["status"], 404)
+
+            # Challan ignores cancelled_late and flags multiple booked/completed matches
+            conn.execute(
+                "INSERT OR IGNORE INTO instructor_shifts (instructor_id, shift_date, shift) VALUES (?, '2026-12-24', 'morning')",
+                (self.inst_id,),
+            )
+            l_late = rules.book_lesson(
+                conn, self.staff_id, self.learner1_id, self.inst_id, self.car1_id, "2026-12-24", "08:00"
+            )["lesson"]["id"]
+            rules.cancel_lesson(
+                conn, self.staff_id, l_late, now=datetime(2026, 12, 24, 7, 30, tzinfo=rules.IST)
+            )
+            ch_late = rules.match_and_record_challan(
+                conn, self.staff_id, self.car1_id, "2026-12-24", "08:15", 50000
+            )
+            self.assertTrue(ch_late["ok"])
+            self.assertEqual(ch_late["match_status"], "no match")
+
+            # Multiple overlapping booked/completed lessons on same vehicle/time (inserted directly to simulate legacy/corrupt overlap)
+            other_inst = conn.execute(
+                "SELECT id FROM users WHERE role = 'instructor' AND id != ? ORDER BY id LIMIT 1",
+                (self.inst_id,),
+            ).fetchone()["id"]
+            conn.execute(
+                "INSERT INTO lessons (learner_id, instructor_id, vehicle_id, lesson_type, lesson_date, start_time, end_time, status) VALUES (?, ?, ?, 'driving', '2026-12-24', '09:00', '09:45', 'booked')",
+                (self.learner1_id, self.inst_id, self.car1_id),
+            )
+            conn.execute(
+                "INSERT INTO lessons (learner_id, instructor_id, vehicle_id, lesson_type, lesson_date, start_time, end_time, status) VALUES (?, ?, ?, 'driving', '2026-12-24', '09:00', '09:45', 'completed')",
+                (self.learner2_id, other_inst, self.car1_id),
+            )
+            conn.commit()
+            ch_multi = rules.match_and_record_challan(
+                conn, self.staff_id, self.car1_id, "2026-12-24", "09:15", 50000
+            )
+            self.assertTrue(ch_multi["ok"])
+            self.assertEqual(ch_multi["match_status"], "multiple")
+            self.assertTrue(ch_multi["flagged_for_owner"])
+            self.assertEqual(len(ch_multi["matches"]), 2)
+        finally:
+            conn.close()
+
+        helpers.login_as(self.client, "OPEN-OWNER-1")
+        rto_html = self.client.get("/rto").get_data(as_text=True)
+        self.assertIn("Multiple matches", rto_html)

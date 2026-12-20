@@ -262,23 +262,41 @@ def rto_context(conn):
         )
         learners.append(item)
     vehicles = [dict(r) for r in conn.execute("SELECT id, label, reg_no FROM vehicles ORDER BY id").fetchall()]
-    challans = [
-        dict(r)
-        for r in conn.execute(
-            """
-            SELECT ch.*, v.label AS vehicle_label,
-                   lu.name AS matched_learner_name, iu.name AS matched_instructor_name
-            FROM challans ch
-            JOIN vehicles v ON v.id = ch.vehicle_id
-            LEFT JOIN lessons les ON les.id = ch.matched_lesson_id
-            LEFT JOIN learners l ON l.id = les.learner_id
-            LEFT JOIN users lu ON lu.id = l.user_id
-            LEFT JOIN users iu ON iu.id = les.instructor_id
-            ORDER BY ch.id DESC
-            LIMIT 50
-            """
-        ).fetchall()
-    ]
+    challans = []
+    for r in conn.execute(
+        """
+        SELECT ch.*, v.label AS vehicle_label,
+               lu.name AS matched_learner_name, iu.name AS matched_instructor_name
+        FROM challans ch
+        JOIN vehicles v ON v.id = ch.vehicle_id
+        LEFT JOIN lessons les ON les.id = ch.matched_lesson_id
+        LEFT JOIN learners l ON l.id = les.learner_id
+        LEFT JOIN users lu ON lu.id = l.user_id
+        LEFT JOIN users iu ON iu.id = les.instructor_id
+        ORDER BY ch.id DESC
+        LIMIT 50
+        """
+    ).fetchall():
+        item = dict(r)
+        item["multiple_matches"] = []
+        if item["matched_lesson_id"] is None:
+            overlaps = conn.execute(
+                """
+                SELECT lu.name AS learner_name, iu.name AS instructor_name
+                FROM lessons les
+                JOIN learners l ON l.id = les.learner_id
+                JOIN users lu ON lu.id = l.user_id
+                JOIN users iu ON iu.id = les.instructor_id
+                WHERE les.vehicle_id = ? AND les.lesson_date = ?
+                  AND les.start_time <= ? AND ? < les.end_time
+                  AND les.status IN ('booked', 'completed')
+                ORDER BY les.id
+                """,
+                (item["vehicle_id"], item["challan_date"], item["challan_time"], item["challan_time"]),
+            ).fetchall()
+            if len(overlaps) > 1:
+                item["multiple_matches"] = [dict(m) for m in overlaps]
+        challans.append(item)
     return {
         "user": g.current_user,
         "learners": learners,

@@ -112,6 +112,11 @@
               <td class="small">
                 {% if ch.matched_learner_name %}
                   {{ ch.matched_learner_name }} / {{ ch.matched_instructor_name }}
+                {% elif ch.multiple_matches %}
+                  <span class="badge text-bg-warning">Multiple matches ({{ ch.multiple_matches|length }})</span>
+                  {% for m in ch.multiple_matches %}
+                    <div class="text-muted">{{ m.learner_name }} / {{ m.instructor_name }}</div>
+                  {% endfor %}
                 {% else %}
                   <span class="text-muted">No match</span>
                 {% endif %}
